@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { decide, gapChoices, linesOf, mergedEntry, nextClock, planMerge, splitItem } from "../src/day.js";
+import { decide, gapChoices, keyStep, linesOf, mergedEntry, nextClock, planMerge, splitItem } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -142,4 +142,20 @@ it("finds a clock time after the start, on the next day if it has to", () => {
   const start = new Date(2026, 0, 5, 23, 30).getTime();
   expect(nextClock(start, "23:45")).toBe(new Date(2026, 0, 5, 23, 45).getTime());
   expect(nextClock(start, "00:15")).toBe(new Date(2026, 0, 6, 0, 15).getTime());
+});
+
+describe("keys on the timesheet", () => {
+  const date = new Date(2026, 11, 16);
+  const now = new Date(2026, 11, 24, 9);
+
+  it("steps a week, or a day where one day shows", () => {
+    expect(keyStep("ArrowLeft", "calendar", date, now)).toEqual(new Date(2026, 11, 9));
+    expect(keyStep("ArrowRight", "week", date, now)).toEqual(new Date(2026, 11, 23));
+    expect(keyStep("ArrowLeft", "day", date, now)).toEqual(new Date(2026, 11, 15));
+  });
+
+  it("comes back to today, and leaves other keys alone", () => {
+    expect(keyStep("t", "day", date, now)).toBe(now);
+    expect(keyStep("a", "day", date, now)).toBeUndefined();
+  });
 });

@@ -613,9 +613,13 @@ export async function activate(extension: vscode.ExtensionContext) {
   async function chooseSkippedRepos() {
     const { skipRepos } = readSettings();
     const here = currentContext();
-    // Timers can have any label, so only recorded activity is sure to be a repo.
-    const recent = loaded ? loaded.review.drafts.filter((draft) => draft.source === "activity" && draft.actor.type === "person") : [];
-    const repos = [...new Set([...(here ? [here.key] : []), ...skipRepos, ...recent.map((draft) => draft.context.key)])];
+    // Timers can have any label, so only recorded activity, or a label with a branch, is sure to be a repo.
+    const recent = loaded
+      ? [...loaded.review.drafts.filter((draft) => draft.source === "activity"), ...loaded.review.entries.filter((entry) => entry.automatic && entry.context.branch)].filter(
+          ({ actor }) => actor.type === "person",
+        )
+      : [];
+    const repos = [...new Set([...(here ? [here.key] : []), ...skipRepos, ...recent.map(({ context }) => context.key)])];
     if (repos.length === 0) {
       void vscode.window.showInformationMessage("Open a repo first, then choose it here.");
       return;

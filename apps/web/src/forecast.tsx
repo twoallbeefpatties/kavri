@@ -31,9 +31,9 @@ export function ForecastPage() {
           </button>
         </div>
       </PageHead>
-      <p className="muted">
-        Hours planned for each person, against the hours they work in a week. Approved time off lowers the hours they have
-        free. Plans never change recorded time.
+      <p className="intro">
+        Planned hours against each person's working week. Approved time off lowers the hours they have free. Plans never
+        change recorded time.
       </p>
       <Problem text={problem} />
       {loaded && (

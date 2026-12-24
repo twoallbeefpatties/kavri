@@ -159,11 +159,11 @@ npm run server
 | `GET /openapi.json` | The same description, for tools |
 | `POST /v1/events` | Saves activity. Sending the same event twice is safe |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
-| `POST /v1/marks` | Starts or stops a timer, adds a note or commit, marks a pause in recording, or says when you left and came back. Safe to repeat |
+| `POST /v1/marks` | Starts or stops a timer, adds or changes a note or commit, marks a pause in recording, or says when you left and came back. Safe to repeat |
 | `GET /v1/timer` | Returns the running timer and the last one that ended |
 | `GET /v1/timer-tasks` | Returns the tasks a timer can be started for |
 | `PUT /v1/repos` | Says which first commit a repo has, so the same repo under two names can be noticed |
-| `GET /v1/review?from=&to=` | Returns what is left to accept and what was decided |
+| `GET /v1/review?from=&to=` | Returns recorded time and entries, after accepting what is over and needs no review |
 | `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time |
 | `DELETE /v1/entries/:id` | Undoes a decision |
 | `POST /v1/entries/import` | Adds up to 500 entries, and never changes one that is there. Safe to repeat |
@@ -184,17 +184,19 @@ See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and 
 
 ## Timesheet
 
-**Calendar** shows the week by the hour, **Week** adds it up by repo or label, and **Day** lists one day in full. Recorded time has a dashed outline until you accept it.
+**Calendar** shows the week by the hour, **Week** adds it up by repo or label, and **Day** lists one day in full. Recorded time counts by itself once you have moved on from it. On a project that needs review, it has a dashed outline until you accept it.
 
-- **Accept** keeps a session as it is. **Accept all** does the week or day on screen. Agent time is only shown, and accepted, in Day.
-- **Edit** changes the repo, branch, times, project, task, or work type, and accepts it. Recorded time you cut off is there to accept again.
+- **Accept** is only for projects that need review, and keeps a session as it is. **Accept all** does the week or day on screen. Agent time is only shown in Day.
+- **Edit** changes the repo, branch, times, project, task, or work type, and accepts it. Recorded time you cut off is deleted, and Day lists it under Deleted.
 - **Split**, in Day, cuts time in two and lets you say what the second part was for.
 - A gap between sessions has buttons to count it as the work before or after it, or as something else. Your git commits from VS Code show between them, to help you remember.
-- **Add time** enters time by hand. It takes the place of anything recorded then, but never of time you already accepted.
+- **⋯** beside a note edits or deletes it, and beside a commit deletes it. This only takes it off the timesheet. Deleting its time for good removes it from the database.
+- **Long: check this** marks 5 hours or more recorded without a break, in case you were not there the whole time. It counts either way. **Edit** or **Split** it, or choose **Time is right** under ⋯.
+- **Add time** enters time by hand. It takes the place of anything recorded then, but never of time you entered, changed, or accepted yourself.
 - **Start timer** and **Stop timer** work on the same timer as VS Code and the CLI.
 - **Merge**, in Day, joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
-- **Undo** takes back your last change. In Day, it also puts any accepted time back up to accept.
+- **Undo** takes back your last change. In Day, it also takes back any decision, so the time is as it was recorded.
 
 Agent time has its own section and total.
 
@@ -208,13 +210,13 @@ All of this is optional, and time never needs a project. Hide pages you do not u
 
 - **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners add clients and projects.
 - **Probably the same repo** appears on the Projects page when one repo has several names, such as `local/app` before it moved to GitHub and `github.com/you/app` after. Put them in one project, or keep them apart. Nothing is combined until you choose, since a fork looks the same. Time from before devices sent this, or from a folder that no longer exists, has to be added to the project by hand.
-- **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, suggests the task, and accepting the time links it. You can also start a timer from a task, or choose one in **Edit**.
+- **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, links its time to the task. You can also start a timer from a task, or choose one in **Edit**.
 - **Dashboards** compares accepted time by project, client, work type, and person.
 - **Forecast** plans hours for each person and project by week. **Time off** lowers the hours they have free.
 
 ### Review
 
-A project can need review. It is off unless an owner turns it on when editing the project, so time you record for yourself never needs an OK.
+A project can need review. It is off unless an owner turns it on when editing the project, so time you record for yourself never needs an OK, not even your own.
 
 When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. Owners see only that time, never the rest of the week or the activity behind it.
 
@@ -244,7 +246,7 @@ kavri connect
 | `kavri note Fixed rounding` | Adds a note to your day |
 
 - Starting a timer stops the last one.
-- A stopped timer waits in the daily review. It takes the place of recorded activity at the same time.
+- A stopped timer's time is saved by itself, unless its project needs review. It takes the place of recorded activity at the same time.
 - If the server cannot be reached, commands are saved and sent by the next one. `status` then ends with code 1. You can still pick a task this computer has seen before.
 - `--json` prints one JSON object. `--agent <name>` keeps an agent's timer and notes apart from yours.
 - Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`.
@@ -273,6 +275,7 @@ The defaults are in `packages/core/src/sessions.ts`.
 ```sh
 npm install
 npm run check   # build, types, and tests
+npx playwright install chromium --only-shell && npm run test:browser   # the pages, in a browser
 ```
 
 ## Next

@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, shortKey, type Item } from "@kavri/core";
+import { dayRange, formatDuration, isWaiting, shortKey, type Item } from "@kavri/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shiftDay, type TimeFields } from "./day.js";
 import { dateText } from "./format.js";
@@ -92,7 +92,7 @@ export function TimeForm(props: {
         {fields}
         {item && (item.projectId || item.taskId) && (
           <p className="muted">
-            {item.status === "draft" ? "Suggested: " : "Linked to: "}
+            {isWaiting(item) ? "Suggested: " : "Linked to: "}
             <LinkText links={item} />
           </p>
         )}
@@ -113,7 +113,7 @@ export function TimeForm(props: {
         <p className="muted">
           {end > start ? formatDuration(end - start) : " "}
           {item && end > start && (start > item.start || end < item.end) && item.status !== "deleted" &&
-            ". Recorded time you cut off goes back to the time to accept."}
+            ". The time you cut off is deleted."}
         </p>
         {props.fixed && (
           <p className="notice">
@@ -128,7 +128,7 @@ export function TimeForm(props: {
         )}
         <div className="buttons">
           <button className="primary" disabled={busy}>
-            {!item ? "Add time" : item.status === "draft" ? "Save and accept" : "Save"}
+            {!item ? "Add time" : isWaiting(item) ? "Save and accept" : "Save"}
           </button>
           {item && item.status !== "deleted" && (
             <button type="button" className="danger" disabled={busy} onClick={props.onDelete}>

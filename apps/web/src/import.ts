@@ -230,7 +230,7 @@ export interface ImportPlan {
   skipped: Partial<Record<SkipReason, number>>;
   /** How many had a day but no times, so they were given some. */
   placed: number;
-  /** Recorded time, not accepted yet, that these replace. */
+  /** Recorded time that is not an entry yet, which these replace. */
   covered: number;
   /** Projects in the file that are not here, with their clients. */
   missing: { client: string; project: string }[];
@@ -240,8 +240,8 @@ const START_HOUR = 9;
 const MAX_LENGTH = 31 * 86_400_000;
 
 /**
- * Works out what a file would add. Nothing that is already there changes, apart from recorded time nobody has
- * accepted, which gives way as it does to any time entered by hand.
+ * Works out what a file would add. Nothing that is already there changes, apart from recorded time that is
+ * not an entry yet. Time that was accepted by itself is one, so a file can never write over what was recorded.
  */
 export function planImport(
   file: CsvFile,
@@ -261,7 +261,7 @@ export function planImport(
   const { order, who, existing, catalog, known, now } = options;
   const actor = { type: "person" as const };
   const mine = existing.filter((item) => sameActor(item.actor, actor));
-  const drafts = mine.filter((item) => item.status === "draft");
+  const recorded = mine.filter((item) => item.status === "draft");
   const taken: Range[] = mine.filter((item) => item.status !== "draft");
   const ids = new Set(mine.map((item) => item.id));
   const skipped: ImportPlan["skipped"] = {};
@@ -317,7 +317,7 @@ export function planImport(
       skip("future");
       continue;
     }
-    const busy = [...taken, ...drafts];
+    const busy = [...taken, ...recorded];
     const from = (at: number): Range | undefined => {
       for (;;) {
         const spot = { start: at, end: at + length };
@@ -340,7 +340,7 @@ export function planImport(
     entries: entries.sort((a, b) => a.start - b.start),
     skipped,
     placed,
-    covered: entries.reduce((sum, entry) => sum + total(drafts, entry), 0),
+    covered: entries.reduce((sum, entry) => sum + total(recorded, entry), 0),
     missing: [...missing.values()],
   };
 }

@@ -148,6 +148,12 @@ describe("review", () => {
     expect(held([review({ status: "returned" })])).toEqual([]);
   });
 
+  it("keep each day whole in a week when the clocks go forward", () => {
+    const HOUR = 3_600_000;
+    const late = { id: "a", personId: "me", key: "app", start: 4 * 24 * HOUR + 23.9 * HOUR, end: 5 * 24 * HOUR };
+    expect(weekRows([late], { start: 0, end: 167 * HOUR })[0]!.days.findIndex(Boolean)).toBe(4);
+  });
+
   it("shows every minute on the day it starts", () => {
     const entry = (id: string, start: number, end: number, taskId?: string) => ({
       id,

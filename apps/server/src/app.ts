@@ -15,7 +15,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { addAccountRoutes } from "./accounts.js";
 import type { BackupStatus } from "./daily.js";
 import { addDataRoutes } from "./data-routes.js";
-import { draftsBetween, sessionsBetween, timersOf, setAside } from "./drafts.js";
+import { MAX_ENTRY_DAYS, reopenAround, reviewBetween, sessionsBetween, timersOf, setAside } from "./drafts.js";
 import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
 import type { RepoId } from "./repos.js";
 import { addWorkRoutes, checkRepos } from "./work-routes.js";
@@ -23,7 +23,6 @@ import { SIGN_IN_MS, type Store } from "./store.js";
 
 const DAY = 86_400_000;
 const MAX_RANGE_DAYS = 93;
-const MAX_ENTRY_DAYS = 31;
 /** Latest instant a JavaScript Date can hold, less room for padding. */
 const MAX_TIME = 8.64e15 - 2 * DAY;
 
@@ -99,16 +98,17 @@ const marksBody = {
           id: { ...text(100), description: "Unique on this device. Sending it again is safe." },
           kind: {
             type: "string",
-            enum: ["start", "stop", "note", "pause", "commit", "away", "back"],
+            enum: ["start", "stop", "note", "pause", "commit", "away", "back", "edit", "remove", "restore"],
             description:
-              "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone. Away is when the device last had input before a break, and back is when input returned. A commit is shown beside time and never counts as time. Its ID is the commit's hash",
+              "Edit changes the text of a note. Remove takes a note or commit off the timesheet, and restore puts it back. The last of these to arrive counts. Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone. Away is when the device last had input before a break, and back is when input returned. A commit is shown beside time and never counts as time. Its ID is the commit's hash",
           },
           at: time,
           timeZone: { ...text(100), description: "IANA zone, such as America/Chicago" },
           actor,
           context: { ...context, description: "Required for a start or a commit, and for nothing else" },
-          text: { ...text(2000), description: "Required for a note or a commit, and for nothing else. For a commit, the first line of its message" },
+          text: { ...text(2000), description: "Required for a note, a commit, or an edit, and for nothing else. For a commit, the first line of its message" },
           taskId: { ...link, description: "For a start: the task its time belongs to" },
+          target: { ...text(200), description: "Required for an edit, remove, or restore, and for nothing else: the ID that the note or commit has in a review" },
         },
       },
     },
@@ -166,13 +166,15 @@ const entryFields = {
   ...links,
 };
 
+const automatic = { type: "boolean", description: "Recorded time that was accepted by itself. It gives way to any other entry" };
+
 const entryId = {
   type: "object",
   required: ["id"],
   properties: { id: { ...text(100), description: "Chosen by the client. Sending the same request again is safe." } },
 };
 
-const entry = { type: "object", properties: { id: { type: "string" }, ...entryFields } };
+const entry = { type: "object", properties: { id: { type: "string" }, ...entryFields, automatic } };
 
 const secured = [{ deviceToken: [] }, { signIn: [] }];
 
@@ -309,6 +311,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
             checkZoneAndActor(event, `events/${index}/`);
           });
           const added = store.addEvents(request.caller.deviceId, events, now());
+          if (added > 0) reopenAround(store, request.caller.userId, events);
           return { added, duplicates: events.length - added };
         },
       );
@@ -318,7 +321,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
         {
           bodyLimit: 5 * 1_048_576,
           schema: {
-            summary: "Start or stop a timer, add a note or commit, or pause recording",
+            summary: "Start or stop a timer, add or change a note or commit, or pause recording",
             security: secured,
             body: marksBody,
             response: {
@@ -339,12 +342,15 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           marks.forEach((mark, index) => {
             checkZoneAndActor(mark, `marks/${index}/`);
             const isCommit = mark.kind === "commit";
-            if ((mark.kind === "start" || isCommit) !== "context" in mark || (mark.kind === "note" || isCommit) !== "text" in mark) {
+            if ((mark.kind === "start" || isCommit) !== "context" in mark || (mark.kind === "note" || mark.kind === "edit" || isCommit) !== "text" in mark) {
               throw new ApiError(
                 400,
                 "invalid_mark",
-                `marks/${index} must have a context only for a start or commit, and text only for a note or commit`,
+                `marks/${index} must have a context only for a start or commit, and text only for a note, commit, or edit`,
               );
+            }
+            if (["edit", "remove", "restore"].includes(mark.kind) !== "target" in mark) {
+              throw new ApiError(400, "invalid_mark", `marks/${index} must have a target only for an edit, remove, or restore`);
             }
             if (isCommit && !/^[0-9a-f]{7,64}$/.test(mark.id)) {
               throw new ApiError(400, "invalid_mark", `marks/${index}/id must be the commit's hash`);
@@ -361,6 +367,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
             return rest;
           });
           const added = store.addMarks(request.caller.deviceId, linked, now());
+          if (added > 0) reopenAround(store, request.caller.userId, linked);
           const unlinked = marks.filter(isLost).length;
           return { added, duplicates: marks.length - added, ...(unlinked && { unlinked }) };
         },
@@ -550,11 +557,16 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
                         start: time,
                         end: time,
                         timeZone: text(100),
+                        toAccept: { type: "boolean", description: "Its project needs review, so you accept it yourself. Other time is accepted once it is over" },
                         ...links,
                       },
                     },
                   },
-                  running: { type: "array", items: timer, description: "Timers to review once they stop" },
+                  running: {
+                    type: "array",
+                    items: { ...timer, properties: { ...timer.properties, ...links, toAccept: { type: "boolean", description: "Its project needs review" } } },
+                    description: "Timers that have not stopped, and what they are probably for",
+                  },
                   notes: {
                     type: "array",
                     items: {
@@ -601,9 +613,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           const { from, to } = request.query;
           checkRange(from, to);
           const person = request.caller.userId;
-          const { drafts, entries, timers, rejected, away, returns } = draftsBetween(store, person, from, to);
+          const { drafts, entries, running, rejected, away, returns } = reviewBetween(store, person, from, to, now());
           const notes = store.notesBetween(person, from, to);
-          const suggest = store.work.suggester();
           const inRange = (at: number) => at >= from && at < to;
           const aside = [
             ...rejected.map(({ event }) => event),
@@ -612,9 +623,9 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
               .map((mark) => ({ ...mark, deviceId: mark.id.slice(0, mark.id.indexOf(":")) })),
           ].filter(({ at }) => inRange(at));
           return {
-            drafts: drafts.map((draft) => ({ ...draft, ...suggest(draft.context, draft.taskId) })),
+            drafts,
             entries,
-            running: timers.filter((item) => item.end === undefined && item.start < to && now() > from),
+            running,
             notes: notes.filter((note) => !isClockAhead(note)),
             commits: store.commitsBetween(request.caller.userId, from, to).filter((commit) => !isClockAhead(commit)),
             idleMinutes: store.limit("idle_times", person),
@@ -642,6 +653,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
               additionalProperties: false,
               properties: {
                 ...entryFields,
+                automatic,
                 replaces: {
                   type: "array",
                   maxItems: 500,

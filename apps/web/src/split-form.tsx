@@ -1,4 +1,4 @@
-import { formatDuration, shortKey, type Item, type Links, type WorkContext } from "@kavri/core";
+import { formatDuration, isWaiting, shortKey, type Item, type Links, type WorkContext } from "@kavri/core";
 import { useState } from "react";
 import { nextClock } from "./day.js";
 import { timesOf } from "./format.js";
@@ -60,7 +60,7 @@ export function SplitForm(props: {
         <Problem text={mistake} />
         <div className="buttons">
           <button className="primary" disabled={props.busy || !fits}>
-            {item.status === "draft" ? "Split and accept both" : "Split"}
+            {isWaiting(item) ? "Split and accept both" : "Split"}
           </button>
         </div>
       </form>

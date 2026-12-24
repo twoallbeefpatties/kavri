@@ -1,5 +1,8 @@
 import {
-  formatDuration, gapKind,
+  formatDuration,
+  gapKind,
+  isLong,
+  isWaiting,
   shortKey,
   total,
   type Commit,
@@ -10,7 +13,8 @@ import {
   type Timer,
   type WorkContext,
 } from "@kavri/core";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useDismiss } from "./ui.js";
 import type { ProjectReview } from "./work.js";
 import { gapChoices, linesOf, type Line } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
@@ -46,6 +50,8 @@ export interface DayListProps {
   onErase: (entry: TimeEntry) => void;
   onStart: (context: WorkContext, taskId?: string) => void;
   onStop: () => void;
+  onEditNote: (note: Note) => void;
+  onRemoveNoted: (noted: Note | Commit) => void;
 }
 
 export function DayList(props: DayListProps) {
@@ -54,7 +60,7 @@ export function DayList(props: DayListProps) {
   const deleted = items.filter((item) => item.status === "deleted");
   const mine = kept.filter((item) => item.actor.type === "person");
   const agents = kept.filter((item) => item.actor.type === "agent");
-  const agentDrafts = agents.filter((item) => item.status === "draft");
+  const agentDrafts = agents.filter(isWaiting);
   const myNotes = notes.filter((note) => note.actor.type === "person");
   const agentNotes = notes.filter((note) => note.actor.type === "agent");
   const timer = running.find((item) => item.actor.type === "person" && live.length > 0);
@@ -75,6 +81,7 @@ export function DayList(props: DayListProps) {
         <li key={`commit-${id}`} className="aside note">
           <span className="times">{clock.format(at)}</span> <span className="commit">{id.slice(0, 7)}</span> {subject}
           <span className="muted"> in {shortKey(context.key)}</span>
+          <MoreMenu name={subject} busy={props.busy} choices={[{ text: "Delete", danger: true, run: () => props.onRemoveNoted(entry.commit) }]} />
         </li>
       );
     }
@@ -82,6 +89,14 @@ export function DayList(props: DayListProps) {
       <li key={entry.note.id} className="aside note">
         <span className="times">{clock.format(entry.note.at)}</span> {entry.note.text}
         {entry.note.actor.type === "agent" && <span className="muted"> by {entry.note.actor.id}</span>}
+        <MoreMenu
+          name={`note at ${clock.format(entry.note.at)}`}
+          busy={props.busy}
+          choices={[
+            { text: "Edit", run: () => props.onEditNote(entry.note) },
+            { text: "Delete", danger: true, run: () => props.onRemoveNoted(entry.note) },
+          ]}
+        />
       </li>
     );
   };
@@ -93,8 +108,8 @@ export function DayList(props: DayListProps) {
           <div>
             <strong>{shortKey(timer.context.key)}</strong> {timer.context.branch}
             <div className="muted">
-              Running since {(timer.start < day.start ? dateAndClock : clock).format(timer.start)}. You can accept it once
-              it stops.
+              Running since {(timer.start < day.start ? dateAndClock : clock).format(timer.start)}. It is saved once it
+              stops.
             </div>
           </div>
           <Elapsed since={timer.start} />
@@ -200,6 +215,45 @@ function EraseButton({ busy, name, onErase }: { busy: boolean; name: string; onE
   );
 }
 
+interface Choice {
+  text: string;
+  danger?: boolean;
+  run: () => void;
+}
+
+/** What is done to a row less often, behind one button, so a long day stays quiet. */
+function MoreMenu({ name, busy, choices }: { name: string; busy: boolean; choices: Choice[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+  if (choices.length === 0) return null;
+  return (
+    <span className="more" ref={box}>
+      <button className="icon" aria-expanded={open} aria-label={`More for ${name}`} title="More" disabled={busy} onClick={() => setOpen(!open)}>
+        ⋯
+      </button>
+      {open && (
+        <span className="more-menu" role="group" aria-label={`More for ${name}`}>
+          {choices.map(({ text, danger, run }) => (
+            <button
+              key={text}
+              className={danger ? "danger" : undefined}
+              aria-label={`${text} ${name}`}
+              onClick={() => {
+                setOpen(false);
+                run();
+              }}
+            >
+              {text}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Shorter time than this is not worth cutting in two. */
 const MIN_SPLIT_MS = 2 * 60_000;
 
@@ -210,8 +264,24 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
   const fixed = review && item.status === "accepted";
   const crossesMidnight = item.start < day.start || item.end > day.end;
   const inDay = Math.min(item.end, day.end) - Math.max(item.start, day.start);
+  const recorded = item.status === "draft" || item.automatic === true;
+  const long = !review && isLong(item);
+  const canSplit = !review && item.end - item.start >= MIN_SPLIT_MS;
+  // Said once under the time, so the buttons beside it are only things to do.
+  const state =
+    item.status === "deleted"
+      ? "Deleted"
+      : recorded
+        ? review
+          ? "Week submitted"
+          : isWaiting(item)
+            ? ""
+            : "✓ Recorded"
+        : review
+          ? `✓ ${review.status === "reviewed" ? "Reviewed" : "In review"}`
+          : "✓ Accepted";
   return (
-    <li className={`item ${item.status}`}>
+    <li className={`item ${item.status === "draft" && !isWaiting(item) ? "accepted" : item.status}`}>
       {item.status === "deleted" ? (
         <span />
       ) : (
@@ -237,12 +307,21 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
         </span>
         {(item.projectId || item.taskId || item.workTypeId) && (
           <span className="part">
-            {item.status === "draft" && "Suggested: "}
+            {isWaiting(item) && "Suggested: "}
             <LinkText links={item} />
           </span>
         )}
       </span>
-      <span className="duration">{formatDuration(item.end - item.start)}</span>
+      <span className="duration">
+        {formatDuration(item.end - item.start)}
+        {long ? (
+          <span className="long" title="Recorded without a break. Check that you were there the whole time.">
+            Long: check this
+          </span>
+        ) : (
+          state && <span className="done">{state}</span>
+        )}
+      </span>
       <span className="actions">
         {item.status === "deleted" ? (
           <>
@@ -269,34 +348,29 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
                 Edit
               </button>
             )}
-            {!review && item.end - item.start >= MIN_SPLIT_MS && (
+            {long && canSplit && (
               <button disabled={busy} onClick={() => on.onSplit(item)} aria-label={`Split ${name}`}>
                 Split
               </button>
             )}
-            {item.status === "draft" ? (
-              <>
-                <button disabled={busy} onClick={() => on.onDecide(item, "deleted")} aria-label={`Delete ${name}`}>
-                  Delete
-                </button>
-                {review ? (
-                  <span className="done">Week submitted</span>
-                ) : (
-                  <button disabled={busy} onClick={() => on.onDecide(item, "accepted")} aria-label={`Accept ${name}`}>
-                    Accept
-                  </button>
-                )}
-              </>
-            ) : fixed ? (
-              <span className="done">✓ {review.status === "reviewed" ? "Reviewed" : "In review"}</span>
-            ) : (
-              <>
-                <button disabled={busy} onClick={() => on.onUndo(item)} aria-label={`Undo ${name}`}>
-                  Undo
-                </button>
-                <span className="done">✓ Accepted</span>
-              </>
+            {!review && isWaiting(item) && (
+              <button className="primary" disabled={busy} onClick={() => on.onDecide(item, "accepted")} aria-label={`Accept ${name}`}>
+                Accept
+              </button>
             )}
+            <MoreMenu
+              name={name}
+              busy={busy}
+              choices={[
+                ...(canSplit && !long ? [{ text: "Split", run: () => on.onSplit(item) }] : []),
+                ...(long && !isWaiting(item) ? [{ text: "Time is right", run: () => on.onDecide(item, "accepted") }] : []),
+                ...(recorded
+                  ? [{ text: "Delete", danger: true, run: () => on.onDecide(item, "deleted") }]
+                  : fixed
+                    ? []
+                    : [{ text: "Undo", run: () => on.onUndo(item) }]),
+              ]}
+            />
           </>
         )}
       </span>

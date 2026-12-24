@@ -24,6 +24,10 @@ export type NewMark = {
   | { kind: "note"; text: string }
   /** A git commit, to show beside the time. Its ID is the commit's, and its text the first line of the message. It is never time. */
   | { kind: "commit"; context: WorkContext; text: string }
+  /** Changes a note, without touching the mark that made it. The target is the note's ID in a review. */
+  | { kind: "edit"; target: string; text: string }
+  /** Takes a note or commit off the timesheet, and puts it back. */
+  | { kind: "remove" | "restore"; target: string }
 );
 
 export interface Timer {

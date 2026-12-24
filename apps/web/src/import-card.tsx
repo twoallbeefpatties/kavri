@@ -48,7 +48,7 @@ export function ImportCard() {
   return (
     <section className="card">
       <h2>Import time</h2>
-      <p>
+      <p className="muted">
         Bring in time from a CSV file. Detailed exports from Harvest, Toggl, Clockify, and Kavri work, and so does your
         own file with a date, a project, and either hours or start and end times.
       </p>
@@ -245,7 +245,7 @@ function Preview(props: {
             </p>
           )}
           {plan.covered > 0 && (
-            <p className="notice">These take the place of {formatDuration(plan.covered)} that was recorded and not accepted yet.</p>
+            <p className="notice">These take the place of {formatDuration(plan.covered)} that was recorded and is not saved yet.</p>
           )}
           <Skips skipped={plan.skipped} />
           {plan.missing.length > 0 &&
@@ -263,7 +263,7 @@ function Preview(props: {
               </p>
             ))}
           {plan.entries.length > 0 && (
-            <Table plain head={["Day", "When", "Label", "For"]}>
+            <Table plain head={["Day", "When", "Label", "For"]} text={[2, 3, 4]}>
               {plan.entries.slice(0, SAMPLE).map((entry) => (
                 <tr key={entry.id}>
                   <td>{fullDate.format(entry.start)}</td>

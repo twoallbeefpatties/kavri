@@ -12,6 +12,8 @@ import {
   sidebarOf,
   styleOf,
   SWATCHES,
+  tabTitle,
+  timerText,
   textOn,
 } from "../src/look.js";
 
@@ -125,5 +127,21 @@ describe("colors", () => {
   it("set light, dark, or both", () => {
     expect(styleOf(DEFAULT_LOOK)["color-scheme"]).toBe("light dark");
     expect(styleOf({ ...DEFAULT_LOOK, theme: "dark" })["color-scheme"]).toBe("dark");
+  });
+});
+
+describe("the browser tab", () => {
+  it("names the page", () => {
+    expect(tabTitle("reports")).toBe("Reports · Kavri");
+    expect(tabTitle("profile")).toBe("Profile · Kavri");
+  });
+
+  it("points out a timer that ran very long", () => {
+    expect(timerText(4 * 3_600_000)).toBe("4h 00m");
+    expect(timerText(6 * 3_600_000)).toBe("Long: 6h 00m");
+  });
+
+  it("puts a running timer first", () => {
+    expect(tabTitle("timesheet", "1h 05m")).toBe("1h 05m · Timesheet · Kavri");
   });
 });

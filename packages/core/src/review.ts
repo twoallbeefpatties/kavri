@@ -14,12 +14,16 @@ export interface TimeEntry extends Links {
   timeZone: string;
   /** The recording was wrong: it had to be merged, relabeled, moved, or deleted, or the time was added by hand. */
   corrected: boolean;
+  /** Recorded time that was accepted by itself. It still gives way to time a person enters. */
+  automatic?: boolean;
 }
 
-/** Recorded time that nobody has decided on yet. */
+/** Recorded time that is not an entry yet. */
 export type Draft = Pick<Session, "id" | "actor" | "context" | "start" | "end" | "timeZone"> & {
   source: "activity" | "timer";
-  /** What it is probably for. Nothing is linked until a person accepts it. */
+  /** Its project needs review, so a person has to accept it. Otherwise that happens by itself. Missing from an older server. */
+  toAccept?: boolean;
+  /** What it is probably for. Nothing is linked until it is accepted. */
 } & Links;
 
 export interface Note {
@@ -54,8 +58,8 @@ export interface SetAside {
 export interface Review {
   drafts: Draft[];
   entries: TimeEntry[];
-  /** Timers that have not stopped, so they cannot be reviewed yet. */
-  running: Timer[];
+  /** Timers that have not stopped, and what they are probably for. An older server leaves that out. */
+  running: (Timer & Links & { toAccept?: boolean })[];
   notes: Note[];
   commits: Commit[];
   /** Records set aside because the device clock ran ahead. */
@@ -73,6 +77,21 @@ export interface Review {
 
 /** One line of a day: time still to review, or a decision already made. */
 export type Item = ({ status: "draft" } & Draft) | TimeEntry;
+
+/** Whether a person has to accept it. */
+export const isWaiting = (item: Item): boolean => item.status === "draft" && item.toAccept !== false;
+
+/** Time that was only recorded, so what a person enters takes its place. */
+export const isRecorded = (item: Item): boolean => item.status === "draft" || item.automatic === true;
+
+/** Few people work this long without a break. A guess, to be set by what the trial shows. */
+export const LONG_MS = 5 * 3_600_000;
+
+/**
+ * Whether a person should look at this time, since it may have run on with nobody there. It says nothing about
+ * whether the time counts. What a person decided on, and what agents did, is never questioned.
+ */
+export const isLong = (item: Item): boolean => item.actor.type === "person" && isRecorded(item) && item.end - item.start >= LONG_MS;
 
 export interface Range {
   start: Timestamp;

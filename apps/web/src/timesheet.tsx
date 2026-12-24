@@ -1,10 +1,13 @@
 import {
   dayRange,
   formatDuration,
+  isWaiting,
   itemsOf,
   shortKey,
   total,
+  type Commit,
   type Item,
+  type Note,
   type Range,
   type Review,
   type TimeEntry,
@@ -20,6 +23,7 @@ import { DayList } from "./day-list.js";
 import {
   dayOf,
   decide,
+  keyStep,
   mergedEntry,
   planMerge,
   planSave,
@@ -31,8 +35,8 @@ import {
   type TimeFields,
 } from "./day.js";
 import { Icon } from "./icons.js";
-import { dateAndClock, longDate, timesOf, weekText } from "./format.js";
-import { mayOpen, type Look } from "./look.js";
+import { dateAndClock, dateText, longDate, timesOf, weekText } from "./format.js";
+import { mayOpen, tabTitle, timerText, type Look } from "./look.js";
 import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
 import { DevicesPage } from "./devices.js";
@@ -48,7 +52,8 @@ import { TasksPage } from "./tasks.js";
 import { TeamPage } from "./team.js";
 import { TimeForm, type Editing } from "./time-form.js";
 import { TimeOffPage } from "./time-off.js";
-import { TimerPanel, useTimerMarks } from "./timer.js";
+import { correctionMark, TimerPanel, useTimerMarks, type Correction } from "./timer.js";
+import { Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 import { usePlace } from "./use-look.js";
 import { liveItems, overlapping, recentRange, tonesOf, weekOf } from "./week.js";
 import { linksOf, mondayText, NOTHING, reviewOver, type Catalog, type ProjectReview } from "./work.js";
@@ -73,6 +78,8 @@ interface Loaded {
 interface Message {
   text: string;
   changes?: Change[];
+  /** Undoes a change to a note or commit. */
+  correction?: Correction;
 }
 
 const isMine = (item: { actor: Item["actor"] }) => item.actor.type === "person";
@@ -108,19 +115,28 @@ export function TimesheetPage(props: {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<Editing>();
   const [splitting, setSplitting] = useState<Item>();
+  const [noteEditing, setNoteEditing] = useState<Note>();
   const [formProblem, setFormProblem] = useState("");
   const [message, setMessage] = useState<Message>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const latest = useRef(0);
+  const datePicker = useRef<HTMLInputElement>(null);
   const sendMark = useTimerMarks(api);
 
   const today = dayRange(new Date(now));
-  const days = weekOf(date);
+  const askedDays = weekOf(date);
+  const askedWeek: Range = { start: askedDays[0]!.start, end: askedDays[6]!.end };
+  // Until another week arrives, the one that is loaded stays on screen, so the page does not jump.
+  const stale = loaded !== undefined && loaded.weekStart !== askedWeek.start;
+  const lastShown = useRef(date);
+  if (!stale) lastShown.current = date;
+  const shownDate = stale ? lastShown.current : date;
+  const days = weekOf(shownDate);
   const week: Range = { start: days[0]!.start, end: days[6]!.end };
-  const day = dayRange(date);
+  const day = dayRange(shownDate);
   const recent = recentRange(new Date(now));
-  const isThisWeek = today.start >= week.start && today.start < week.end;
+  const isThisWeek = today.start >= askedWeek.start && today.start < askedWeek.end;
 
   const fail = useCallback(
     (error: unknown) => {
@@ -135,9 +151,9 @@ export function TimesheetPage(props: {
   const load = useCallback(async () => {
     const request = ++latest.current;
     try {
-      const monday = mondayText(new Date(week.start));
+      const monday = mondayText(new Date(askedWeek.start));
       const [weekReview, recentReview, timer, catalog, { reviews }] = await Promise.all([
-        api.review(week.start, week.end),
+        api.review(askedWeek.start, askedWeek.end),
         api.review(recent.start, recent.end),
         api.timer(),
         api.catalog(),
@@ -145,13 +161,13 @@ export function TimesheetPage(props: {
       ]);
       // Moving quickly between weeks can bring answers back out of order.
       if (request !== latest.current) return;
-      setLoaded({ weekStart: week.start, week: weekReview, recent: recentReview, ...timer, catalog, reviews: reviews.filter((one) => one.personId === me.id) });
+      setLoaded({ weekStart: askedWeek.start, week: weekReview, recent: recentReview, ...timer, catalog, reviews: reviews.filter((one) => one.personId === me.id) });
       setNow(Date.now());
       setProblem("");
     } catch (error) {
       if (request === latest.current) fail(error);
     }
-  }, [api, week.start, week.end, recent.start, recent.end, me.id, fail]);
+  }, [api, askedWeek.start, askedWeek.end, recent.start, recent.end, me.id, fail]);
 
   useEffect(() => {
     void load();
@@ -184,6 +200,27 @@ export function TimesheetPage(props: {
     go(dayOf(item), "day");
   }, [place, item]);
 
+  const timerStart = loaded?.running?.start;
+  useEffect(() => {
+    document.title = tabTitle(place, timerStart === undefined ? undefined : timerText(now - timerStart));
+  }, [place, timerStart, now]);
+
+  useEffect(() => {
+    if (place !== "timesheet") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      // Keys typed into a field, or with a form open, belong there.
+      const target = event.target as Element | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+      const to = keyStep(event.key, view, date, new Date());
+      if (!to) return;
+      event.preventDefault();
+      go(to);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [place, view, date]);
+
   function go(to: Date, next: View = view) {
     // There is nothing to see after today, apart from the rest of this week.
     const lastDay = weekOf(new Date())[6]!.start;
@@ -211,15 +248,15 @@ export function TimesheetPage(props: {
     setBusy(false);
   }
 
-  const review = loaded?.weekStart === week.start ? loaded.week : undefined;
+  const review = loaded?.week;
   const items = review ? itemsOf(review) : [];
   const scope = view === "day" ? day : week;
   const inScope = overlapping(items, scope);
   const reviews = review ? loaded!.reviews : [];
   const reviewOf = (item: Item) => reviewOver(item, reviews);
   // Time on a project whose week was submitted has to wait until it comes back.
-  const drafts = inScope.filter((item) => item.status === "draft" && isMine(item) && !reviewOf(item));
-  const decided = inScope.filter((item): item is TimeEntry => item.status !== "draft");
+  const drafts = inScope.filter((item) => isWaiting(item) && isMine(item) && !reviewOf(item));
+  const decided = inScope.filter((item): item is TimeEntry => item.status !== "draft" && !(item.status === "deleted" && item.automatic));
   const corrected = decided.filter((item) => item.corrected).length;
   const mine = items.filter((item) => isMine(item) && item.status !== "deleted");
   const live = review ? liveItems(review, now).filter(isMine) : [];
@@ -288,6 +325,20 @@ export function TimesheetPage(props: {
       return { text: "Deleted for good" };
     });
 
+  const correct = (correction: Correction, message: Message) =>
+    change(async () => {
+      await api.mark(correctionMark(correction));
+      return message;
+    });
+  const removeNoted = (noted: Note | Commit) =>
+    correct({ kind: "remove", target: noted.id }, { text: "Deleted", correction: { kind: "restore", target: noted.id } });
+  const saveNote = async (note: Note, text: string) => {
+    await api.mark(correctionMark({ kind: "edit", target: note.id, text }));
+    setNoteEditing(undefined);
+    setMessage({ text: "Note changed", correction: { kind: "edit", target: note.id, text: note.text } });
+    await load();
+  };
+
   const takeBack = (changes: Change[]) =>
     change(async () => {
       for (const { remove, restore } of [...changes].reverse().map(undoOf)) {
@@ -334,7 +385,7 @@ export function TimesheetPage(props: {
   const stopTimer = () =>
     change(async () => {
       await sendMark();
-      return { text: "Timer stopped. Its time is ready to accept." };
+      return { text: "Timer stopped. Its time is in your timesheet." };
     });
 
   async function saveTime(fields: TimeFields) {
@@ -351,9 +402,10 @@ export function TimesheetPage(props: {
         });
         if ("change" in plan) {
           await api.save(plan.change.saved, plan.replaces);
+          for (const part of plan.cut) await api.save(part);
           const took =
             plan.covered >= MINUTE ? `. It covers ${formatDuration(plan.covered)} that was recorded then` : "";
-          setMessage({ text: (editing?.item ? "Saved" : "Time added") + took, changes: [plan.change] });
+          setMessage({ text: (editing?.item ? "Saved" : "Time added") + took, changes: [plan.change, ...plan.cut.map((saved) => ({ saved, before: [] }))] });
           setEditing(undefined);
           await load();
         } else {
@@ -423,6 +475,7 @@ export function TimesheetPage(props: {
         <TimerPanel
           running={loaded?.running}
           last={loaded?.last}
+          now={now}
           known={known}
           busy={busy || !loaded}
           onStart={startTimer}
@@ -437,7 +490,7 @@ export function TimesheetPage(props: {
         {place in pages && (loaded ? pages[place as keyof typeof pages] : !problem && <p className="muted">Loading…</p>)}
         {place === "devices" && <DevicesPage api={api} now={now} onFail={fail} />}
         {place === "team" && <TeamPage api={api} me={me} onFail={fail} />}
-        {place === "settings" && <SettingsPage look={look} onChange={onLook} onMe={props.onMe} />}
+        {place === "settings" && <SettingsPage look={look} section={item} onChange={onLook} onMe={props.onMe} />}
         {place === "profile" && (
           <ProfilePage api={api} me={me} onMe={props.onMe} onSignOut={signOut} onFail={fail} />
         )}
@@ -460,18 +513,40 @@ export function TimesheetPage(props: {
                   <Icon name="add" /> Add time
                 </button>
                 <div className="stepper" role="group" aria-label="Week">
-                  <button onClick={() => go(shiftDay(date, -7))} aria-label="Previous week">
+                  <button onClick={() => go(shiftDay(date, -7))} aria-label="Previous week" title={view === "day" ? "Previous week" : "Previous week (←)"}>
                     ←
                   </button>
-                  <span>
-                    {isThisWeek && <strong>This week</strong>} {weekText(days)}
-                  </span>
-                  <button onClick={() => go(shiftDay(date, 7))} disabled={isThisWeek} aria-label="Next week">
+                  <button
+                    title="Go to a date"
+                    onClick={() => {
+                      try {
+                        datePicker.current?.showPicker();
+                      } catch {
+                        // An older browser has no picker to open, and the arrows still work.
+                      }
+                    }}
+                  >
+                    {isThisWeek && <strong>This week</strong>} {weekText(askedDays)}
+                  </button>
+                  <input
+                    ref={datePicker}
+                    type="date"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    value={dateText(date.getTime())}
+                    max={dateText(now)}
+                    onChange={(event) => {
+                      // A year typed by hand passes through 0002 and 0020 on its way.
+                      const to = event.target.value ? dayOf(event.target.value) : undefined;
+                      if (to && to.getFullYear() >= 2000) go(to);
+                    }}
+                  />
+                  <button onClick={() => go(shiftDay(date, 7))} disabled={isThisWeek} aria-label="Next week" title={view === "day" ? "Next week" : "Next week (→)"}>
                     →
                   </button>
                 </div>
                 {!isThisWeek && (
-                  <button className="link" onClick={() => go(new Date())}>
+                  <button className="link" onClick={() => go(new Date())} title="Back to this week (T)">
                     Back to this week
                   </button>
                 )}
@@ -490,22 +565,8 @@ export function TimesheetPage(props: {
 
             {alert}
             {!review && !problem && <p className="muted">Loading…</p>}
-            {review && review.rejected > 0 && (
-              <div className="notice">
-                {review.rejected} {review.rejected === 1 ? "record is" : "records are"} not counted, because the
-                device's clock was ahead of the server's. Check the clock on that device, then add the time by hand.
-                {review.setAside && (
-                  <ul>
-                    {review.setAside.map(({ device, count, start, end, aheadMs }) => (
-                      <li key={`${device}-${start}`}>
-                        {device}: {count} from {dateAndClock.format(start)} to {dateAndClock.format(end)}, up to{" "}
-                        {formatDuration(aheadMs)} ahead
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+            <div className={stale ? "stale" : undefined} inert={stale} aria-busy={stale}>
+            {review && review.rejected > 0 && <ClockNotice review={review} />}
             {drafts.length > 0 && (
               <div className="to-review">
                 <span>
@@ -519,6 +580,12 @@ export function TimesheetPage(props: {
             )}
 
             {review && <ReviewBar week={week} items={items} reviews={reviews} />}
+            {review && loaded && items.length === 0 && recentMine.length === 0 && !loaded.running && (
+              <p className="notice">
+                No time here yet. Start a timer, add time by hand, or <a href="#devices">connect a device</a> so your
+                work is recorded as you go.
+              </p>
+            )}
 
             {review && view === "calendar" && (
               <Calendar {...weekProps} onEdit={(item) => edit({ item })} onAdd={(start, end) => edit({ start, end })} />
@@ -560,21 +627,27 @@ export function TimesheetPage(props: {
                   onErase={eraseEntry}
                   onStart={startTimer}
                   onStop={stopTimer}
+                  onEditNote={(note) => {
+                    setMessage(undefined);
+                    setNoteEditing(note);
+                  }}
+                  onRemoveNoted={removeNoted}
                 />
               </>
             )}
 
             {review && decided.length > 0 && (
               <p className="muted footnote">
-                {corrected} of {decided.length} decided {view === "day" ? "on this day" : "this week"} needed a fix.
+                {corrected} of {decided.length} {decided.length === 1 ? "entry" : "entries"} {view === "day" ? "on this day" : "this week"} needed a fix.
               </p>
             )}
             {review && view !== "day" && agentTime > 0 && (
               <p className="muted footnote">
                 Agents worked {formatDuration(agentTime)} in this week. That is not part of your time. Open a day to
-                accept it.
+                see it.
               </p>
             )}
+            </div>
           </>
         )}
       </main>
@@ -585,6 +658,11 @@ export function TimesheetPage(props: {
             {message.text}
             {message.changes && (
               <button disabled={busy} onClick={() => takeBack(message.changes!)}>
+                Undo
+              </button>
+            )}
+            {message.correction && (
+              <button disabled={busy} onClick={() => correct(message.correction!, { text: "Undone" })}>
                 Undo
               </button>
             )}
@@ -604,6 +682,10 @@ export function TimesheetPage(props: {
           onDelete={() => editing.item && void decideOn(editing.item, "deleted")}
           onClose={() => setEditing(undefined)}
         />
+      )}
+
+      {noteEditing && (
+        <NoteForm key={noteEditing.id} note={noteEditing} onSave={saveNote} onFail={fail} onClose={() => setNoteEditing(undefined)} />
       )}
 
       {splitting && (
@@ -642,4 +724,82 @@ export function TimesheetPage(props: {
     </div>
   );
   return <SharedProvider value={shared}>{page}</SharedProvider>;
+}
+
+function NoteForm(props: { note: Note; onSave: (note: Note, text: string) => Promise<void>; onFail: (error: unknown) => void; onClose: () => void }) {
+  const { note, onSave, onFail, onClose } = props;
+  const { busy, problem, run } = useAction(onFail);
+  return (
+    <Dialog title="Edit note" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          const text = fieldsOf(event)("text").trim();
+          void run(async () => {
+            if (!text) throw new Error("Write something, or delete the note instead.");
+            if (text === note.text) onClose();
+            else await onSave(note, text);
+          });
+        }}
+      >
+        <label>
+          Note
+          <input name="text" defaultValue={note.text} maxLength={2000} autoComplete="off" required autoFocus />
+        </label>
+        <Problem text={problem} />
+        <button className="primary" disabled={busy}>
+          Save
+        </button>
+      </form>
+    </Dialog>
+  );
+}
+
+const CLOCK_KEY = "kavri.clockNotice";
+
+/** Records a device sent with its clock ahead. One line, until the person asks for more or has seen enough. */
+function ClockNotice({ review }: { review: Review }) {
+  // New ones bring it back after it was dismissed.
+  const sign = `${review.rejected}:${(review.setAside ?? []).map(({ device, end }) => `${device}-${end}`).join()}`;
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(CLOCK_KEY));
+  const [open, setOpen] = useState(false);
+  if (dismissed === sign) return null;
+  return (
+    <div className="notice">
+      <div className="notice-line">
+        <span>
+          {review.rejected} {review.rejected === 1 ? "record is" : "records are"} not counted, because a device's clock
+          was ahead.
+        </span>
+        <span className="group">
+          <button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Hide" : "Show"}
+          </button>
+          <button
+            className="link"
+            onClick={() => {
+              localStorage.setItem(CLOCK_KEY, sign);
+              setDismissed(sign);
+            }}
+          >
+            Dismiss
+          </button>
+        </span>
+      </div>
+      {open && (
+        <>
+          <p>Check the clock on that device, then add the time by hand.</p>
+          {review.setAside && (
+            <ul>
+              {review.setAside.map(({ device, count, start, end, aheadMs }) => (
+                <li key={`${device}-${start}`}>
+                  {device}: {count} from {dateAndClock.format(start)} to {dateAndClock.format(end)}, up to{" "}
+                  {formatDuration(aheadMs)} ahead
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
 }

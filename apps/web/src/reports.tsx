@@ -1,4 +1,4 @@
-import { formatDuration, itemsOf, shortKey, type Range, type Review } from "@kavri/core";
+import { formatDuration, isWaiting, itemsOf, shortKey, type Range, type Review } from "@kavri/core";
 import { useEffect, useRef, useState } from "react";
 import { dateText, fullDate, longDate, timesOf } from "./format.js";
 import {
@@ -176,7 +176,7 @@ export function ReportsPage() {
               <strong className="big">{formatDuration(sum.total)}</strong>
               {who === "agent" && <p className="muted">Not part of your time</p>}
             </div>
-            <div className="ring-and-key">
+            {sum.toReview > 0 && <div className="ring-and-key">
               <svg
                 className="ring"
                 viewBox="0 0 80 80"
@@ -211,7 +211,7 @@ export function ReportsPage() {
                 </dt>
                 <dd>{formatDuration(sum.toReview)}</dd>
               </dl>
-            </div>
+            </div>}
             <div>
               <p>Days with time</p>
               <strong className="big">{days.length}</strong>
@@ -262,6 +262,8 @@ export function ReportsPage() {
 function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; toReview: number; total: number } }) {
   const most = Math.max(...rows.map((row) => row.total));
   const width = (time: number) => ({ width: `${(time / most) * 100}%` });
+  // With nothing to accept, the two columns would only repeat the time.
+  const waits = sum.toReview > 0;
   return (
     <div className="scroll framed">
       <table className="report">
@@ -270,8 +272,8 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
             <th scope="col">Name</th>
             <th scope="col">Time</th>
             <th scope="col" className="bars" aria-hidden="true" />
-            <th scope="col">Accepted</th>
-            <th scope="col">To accept</th>
+            {waits && <th scope="col">Accepted</th>}
+            {waits && <th scope="col">To accept</th>}
           </tr>
         </thead>
         <tbody>
@@ -287,15 +289,15 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
               <td
                 className="bars"
                 aria-hidden="true"
-                title={`${formatDuration(row.accepted)} accepted, ${formatDuration(row.toReview)} to accept`}
+                title={waits ? `${formatDuration(row.accepted)} accepted, ${formatDuration(row.toReview)} to accept` : undefined}
               >
                 <span className="stack">
                   {row.accepted > 0 && <span className="accepted" style={width(row.accepted)} />}
                   {row.toReview > 0 && <span className="to-do" style={width(row.toReview)} />}
                 </span>
               </td>
-              <td>{formatDuration(row.accepted)}</td>
-              <td>{formatDuration(row.toReview)}</td>
+              {waits && <td>{formatDuration(row.accepted)}</td>}
+              {waits && <td>{formatDuration(row.toReview)}</td>}
             </tr>
           ))}
         </tbody>
@@ -304,8 +306,8 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
             <th scope="row">Total</th>
             <td>{formatDuration(sum.total)}</td>
             <td className="bars" aria-hidden="true" />
-            <td>{formatDuration(sum.accepted)}</td>
-            <td>{formatDuration(sum.toReview)}</td>
+            {waits && <td>{formatDuration(sum.accepted)}</td>}
+            {waits && <td>{formatDuration(sum.toReview)}</td>}
           </tr>
         </tfoot>
       </table>
@@ -359,7 +361,7 @@ function Written({ text }: { text: string }) {
 function Detail({ days }: { days: { day: number; parts: Part[] }[] }) {
   return (
     <div className="scroll framed">
-      <table className="report">
+      <table className="report text-2 text-3">
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -390,7 +392,7 @@ function Detail({ days }: { days: { day: number; parts: Part[] }[] }) {
                   </span>
                 </th>
                 <td>{timesOf(part)}</td>
-                <td>{part.item.status === "accepted" ? "Accepted" : "To accept"}</td>
+                <td>{isWaiting(part.item) ? "To accept" : "Accepted"}</td>
                 <td>{formatDuration(part.end - part.start)}</td>
               </tr>
             ))}

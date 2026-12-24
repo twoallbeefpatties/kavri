@@ -1,5 +1,6 @@
 import {
   defaultSessionOptions,
+  isWaiting,
   itemsOf,
   shortKey,
   total,
@@ -76,7 +77,7 @@ export function dayView(review: Review | undefined, day: Range, now: number, tas
     lines,
     total: total(items, day),
     dayStart: day.start,
-    toReview: items.filter((item) => item.status === "draft").length,
+    toReview: items.filter(isWaiting).length,
     session: goingOn ? last : undefined,
     busyUntil: Math.max(0, ...items.map((item) => item.end)),
   };

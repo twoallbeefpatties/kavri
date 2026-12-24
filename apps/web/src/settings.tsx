@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Api, Me } from "./api.js";
 import { Appearance } from "./customize.js";
 import { ImportCard } from "./import-card.js";
@@ -36,26 +36,61 @@ export function ProfilePage(props: {
   );
 }
 
-export function SettingsPage({ look, onChange, onMe }: { look: Look; onChange: (changes: Partial<Look>) => void; onMe: (me: Me) => void }) {
+const SECTIONS = {
+  appearance: "Appearance",
+  recording: "Recording",
+  keyboard: "Keyboard",
+  data: "Your data",
+  import: "Import",
+  backups: "Backups",
+} as const;
+
+/** `section` comes from the address, such as #settings/import, and is scrolled to. */
+export function SettingsPage(props: { look: Look; section: string; onChange: (changes: Partial<Look>) => void; onMe: (me: Me) => void }) {
+  const { look, section, onChange, onMe } = props;
+  useEffect(() => {
+    if (section in SECTIONS) document.getElementById(section)?.scrollIntoView();
+  }, [section]);
   return (
     <>
       <div className="page-head">
         <h1>Settings</h1>
       </div>
-      <section className="card">
+      <nav className="tabs" aria-label="Sections">
+        {Object.entries(SECTIONS).map(([id, name]) => (
+          <a key={id} href={`#settings/${id}`}>
+            {name}
+          </a>
+        ))}
+      </nav>
+      <section className="card" id="appearance">
         <h2>Appearance</h2>
         <p className="muted">Saved in this browser only.</p>
         <Appearance look={look} onChange={onChange} />
       </section>
-      <section className="card">
+      <section className="card" id="recording">
         <h2>Recording</h2>
-        <p>
-          Automatic tracking or timers only is set on each device. In VS Code, open the Kavri sidebar and choose its
+        <p className="muted">
+          Each device chooses automatic tracking or timers only. In VS Code, open the Kavri sidebar and choose its
           settings. Add and remove devices in <a href="#devices">Devices</a>.
         </p>
         <IdleTime onMe={onMe} />
       </section>
-      <section className="card">
+      <section className="card" id="keyboard">
+        <h2>Keyboard</h2>
+        <p className="muted">On the Timesheet, when you are not typing in a field.</p>
+        <dl className="keys">
+          <dt>
+            <kbd>←</kbd> <kbd>→</kbd>
+          </dt>
+          <dd>The week before or after. In the Day view, the day before or after.</dd>
+          <dt>
+            <kbd>T</kbd>
+          </dt>
+          <dd>Back to today.</dd>
+        </dl>
+      </section>
+      <section className="card" id="data">
         <h2>Your data</h2>
         <p>
           <a href="/v1/export" download>
@@ -69,8 +104,12 @@ export function SettingsPage({ look, onChange, onMe }: { look: Look; onChange: (
         <KeepActivity onMe={onMe} />
         <EraseDays />
       </section>
-      <ImportCard />
-      <BackupsCard />
+      <div id="import">
+        <ImportCard />
+      </div>
+      <div id="backups">
+        <BackupsCard />
+      </div>
     </>
   );
 }

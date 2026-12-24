@@ -28,7 +28,7 @@ function useTaskTimes() {
 export function TaskTable({ tasks }: { tasks: readonly Task[] }) {
   const timeOf = useTaskTimes();
   return (
-    <Table head={["Task", "Column", "Person", "Linked time"]}>
+    <Table stack head={["Task", "Column", "Person", "Linked time"]} text={[2, 3]}>
       {tasks.map((task) => {
         const { person, agent } = timeOf(task.id);
         return (
@@ -277,7 +277,7 @@ function TaskDetails(props: { task: Task; project: Project | undefined; onEdit: 
   const time = (linked ?? []).reduce((sum, entry) => sum + entry.end - entry.start, 0);
   const saved = recent?.entries.filter((entry) => entry.status === "accepted" && entry.actor.type === "person") ?? [];
   const loose = saved.filter((entry) => !entry.taskId && entry.projectId === task.projectId);
-  const waiting = recent?.drafts.filter((draft) => draft.actor.type === "person" && draft.taskId === task.id) ?? [];
+  const waiting = recent?.drafts.filter((draft) => draft.toAccept !== false && draft.actor.type === "person" && draft.taskId === task.id) ?? [];
   const client = find(catalog.clients, project?.clientId);
   const when = ({ start, end }: { start: number; end: number }) => (
     <To to={`timesheet/${dateText(start)}`}>{`${shortDay(start)}, ${formatDuration(end - start)}`}</To>

@@ -1,3 +1,5 @@
+import { formatDuration, LONG_MS } from "@kavri/core";
+
 /** How the page looks and what the sidebar shows. Kept in this browser. */
 interface Page {
   name: string;
@@ -31,6 +33,17 @@ export const PAGES: Record<PageId, Page> = {
   devices: { name: "Devices", group: "Manage" },
 };
 export const PAGE_IDS = Object.keys(PAGES) as PageId[];
+
+const OTHER_PLACES: Record<string, string> = { settings: "Settings", profile: "Profile" };
+
+/** How long a timer has run, for the browser tab. One that ran very long says so. */
+export const timerText = (ms: number) => `${ms >= LONG_MS ? "Long: " : ""}${formatDuration(Math.max(0, ms))}`;
+
+/** What the browser tab says. A running timer comes first, so it shows while another tab is open. */
+export function tabTitle(place: string, timer?: string): string {
+  const page = PAGES[place as PageId]?.name ?? OTHER_PLACES[place];
+  return [timer, page, "Kavri"].filter(Boolean).join(" · ");
+}
 
 export type Theme = "system" | "light" | "dark";
 export const THEMES: Record<Theme, string> = { system: "Match system", light: "Light", dark: "Dark" };

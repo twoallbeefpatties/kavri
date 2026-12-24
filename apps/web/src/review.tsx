@@ -129,7 +129,7 @@ export function ReviewPage() {
   return (
     <>
       <PageHead title="Review" />
-      <p className="muted">
+      <p className="intro">
         {canReview
           ? "Time that people submitted on projects that need review. You see what they accepted, never the activity it came from."
           : "Your time on projects that need review. You submit it week by week in the Timesheet."}
@@ -153,7 +153,7 @@ export function ReviewPage() {
           list.length > 0 && (
             <section key={name}>
               <h2>{name}</h2>
-              <Table head={["Person", "Project", "Hours", "Status", ""]}>{list.map(row)}</Table>
+              <Table stack head={["Person", "Project", "Hours", "Status", ""]} text={[2, 4]}>{list.map(row)}</Table>
               {opened && list.includes(opened) && <Submitted review={opened} own={opened.personId === me.id} />}
             </section>
           ),

@@ -29,8 +29,11 @@ export function overlapping(items: readonly Item[], range: Range): Item[] {
 
 /** Running timers up to now, less any time already decided on. They count, but cannot be reviewed yet. */
 export function liveItems({ running, entries }: Review, now: number): Item[] {
-  const soFar = running.map((timer) => ({ ...timer, end: Math.max(now, timer.start) }));
-  return draftsFrom([], entries, soFar).map((draft) => ({ ...draft, status: "draft" }));
+  return running.flatMap(({ projectId, toAccept = false, ...timer }) =>
+    draftsFrom([], entries, [{ ...timer, end: Math.max(now, timer.start) }]).map(
+      (draft): Item => ({ ...draft, ...(projectId && { projectId }), toAccept, status: "draft" }),
+    ),
+  );
 }
 
 /** Clock time in hours, so blocks line up with the hour labels even on days with a clock change. */

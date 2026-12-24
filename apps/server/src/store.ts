@@ -288,6 +288,31 @@ export const migrations = [
      minutes INTEGER NOT NULL CHECK (minutes > 0),
      PRIMARY KEY (user_id, since)
    ) STRICT;`,
+  // Recorded time that was accepted by itself, so it still gives way to time a person enters.
+  `ALTER TABLE entries ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0 CHECK (automatic IN (0, 1));`,
+  // Allowing "edit", "remove", and "restore" means copying the table again. The target is the note or commit they change.
+  `CREATE TABLE marks_new (
+     device_id TEXT NOT NULL REFERENCES devices(id),
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note', 'pause', 'commit', 'away', 'back', 'edit', 'remove', 'restore')),
+     at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL,
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT,
+     branch TEXT,
+     text TEXT,
+     task_id TEXT REFERENCES tasks(id),
+     target TEXT,
+     PRIMARY KEY (device_id, id)
+   ) STRICT;
+   INSERT INTO marks_new (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id)
+     SELECT device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id
+     FROM marks ORDER BY rowid;
+   DROP TABLE marks;
+   ALTER TABLE marks_new RENAME TO marks;
+   CREATE INDEX marks_at ON marks(at);
+   CREATE INDEX marks_target ON marks(target) WHERE target IS NOT NULL;`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -696,8 +721,8 @@ export class Store {
   /** Saves all or none, like addEvents. `alone` is false inside `together`. */
   addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number, alone = true): number {
     const insert = this.#db.prepare(
-      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
     );
     const save = () => {
       let added = 0;
@@ -714,6 +739,7 @@ export class Store {
           "context" in mark ? (mark.context.branch ?? null) : null,
           "text" in mark ? mark.text : null,
           mark.kind === "start" ? (mark.taskId ?? null) : null,
+          "target" in mark ? mark.target : null,
         );
         added += Number(result.changes);
       }
@@ -744,18 +770,59 @@ export class Store {
   }
 
   notesBetween(person: Person, from: number, to: number): (Mark & { kind: "note" })[] {
-    return this.#marks(person, "marks.kind = 'note' AND at >= ? AND at < ?", from, to).filter((mark) => mark.kind === "note");
+    const { texts, removed } = this.#corrections(person);
+    return this.#marks(person, "marks.kind = 'note' AND at >= ? AND at < ?", from, to).flatMap((mark) =>
+      mark.kind !== "note" || removed.has(mark.id) ? [] : [{ ...mark, text: texts.get(mark.id) ?? mark.text }],
+    );
   }
 
-  /** Several windows and devices can see one commit, and a rebase makes it again, so each shows once. */
+  /**
+   * Several windows and devices can see one commit, and a rebase makes it again, so each shows once.
+   * Git keeps the time a commit was first made when its message is changed, so one that comes later for the same
+   * moment takes the earlier one's place. Those that came together were all in the log, so they are all real.
+   */
   commitsBetween(person: Person, from: number, to: number): (Commit & { receivedAt: number })[] {
-    const found = new Map<string, Commit & { receivedAt: number }>();
+    const { removed } = this.#corrections(person);
+    type Found = Commit & { receivedAt: number; hidden: boolean };
+    const moments = new Map<string, Map<string, Found>>();
     for (const mark of this.#marks(person, "marks.kind = 'commit' AND at >= ? AND at < ?", from, to)) {
       if (mark.kind !== "commit") continue;
-      const { id, at, context, text: subject, receivedAt } = mark;
-      found.set(JSON.stringify([context.key, at, subject]), { id: id.slice(id.indexOf(":") + 1), at, context, subject, receivedAt: receivedAt! });
+      const { at, context, text: subject } = mark;
+      const receivedAt = mark.receivedAt!;
+      const id = mark.id.slice(mark.id.indexOf(":") + 1);
+      const moment = JSON.stringify([context.key, at]);
+      const commits = moments.get(moment) ?? new Map<string, Found>();
+      moments.set(moment, commits);
+      const same = commits.get(id);
+      // Another device can tell of an old commit long after it was replaced.
+      commits.set(id, { id, at, context, subject, receivedAt: Math.min(receivedAt, same?.receivedAt ?? receivedAt), hidden: removed.has(id) });
     }
-    return [...found.values()];
+    return [...moments.values()].flatMap((commits) => {
+      const latest = Math.max(...[...commits.values()].map(({ receivedAt }) => receivedAt));
+      const subjects = new Map<string, Found>();
+      const hidden = new Set<string>();
+      for (const commit of commits.values()) {
+        // A rebase must not bring back what the person took off.
+        if (commit.hidden) hidden.add(commit.subject);
+        if (commit.receivedAt === latest) subjects.set(commit.subject, commit);
+      }
+      return [...subjects.values()].filter(({ subject }) => !hidden.has(subject)).map(({ hidden: _, ...commit }) => commit);
+    });
+  }
+
+  /** What the person changed about notes and commits. The last change to arrive counts, whatever a browser's clock says. */
+  #corrections(person: Person): { texts: Map<string, string>; removed: Set<string> } {
+    const texts = new Map<string, string>();
+    const removed = new Set<string>();
+    const rows = this.#db
+      .prepare(`SELECT kind, target, text FROM marks WHERE target IS NOT NULL AND ${OWN_DEVICE} ORDER BY received_at, rowid`)
+      .all(person);
+    for (const { kind, target, text } of rows) {
+      if (kind === "edit") texts.set(String(target), String(text));
+      else if (kind === "remove") removed.add(String(target));
+      else removed.delete(String(target));
+    }
+    return { texts, removed };
   }
 
   #marks(person: Person, where: string, ...values: number[]): Mark[] {
@@ -779,8 +846,17 @@ export class Store {
         }
         if (row.kind === "commit") return { ...shared, kind: "commit", context, text: String(row.text) };
         if (row.kind === "note") return { ...shared, kind: "note", text: String(row.text) };
+        if (row.kind === "edit") return { ...shared, kind: "edit", target: String(row.target), text: String(row.text) };
+        if (row.kind === "remove" || row.kind === "restore") return { ...shared, kind: row.kind, target: String(row.target) };
         return { ...shared, kind: row.kind as "stop" | "pause" | "away" | "back" };
       });
+  }
+
+  /** When anything recorded in the range last arrived, or 0. */
+  lastReceived(person: Person, from: number, to: number): number {
+    const last = (table: string, where = "1") =>
+      Number(this.#db.prepare(`SELECT MAX(received_at) AS at FROM ${table} WHERE at >= ? AND at <= ? AND ${where} AND ${OWN_DEVICE}`).get(from, to, person)?.at ?? 0);
+    return Math.max(last("events"), last("marks", "target IS NULL"));
   }
 
   /** Entries that share any time with the range. */
@@ -805,6 +881,10 @@ export class Store {
 
   /** Both ends are included. Returns how many records went. */
   deleteActivity(person: Person, from: number, to: number): number {
+    // Without its activity this time cannot be worked out again, so from now on it stands alone.
+    this.#db
+      .prepare("UPDATE entries SET automatic = 0 WHERE user_id IS ? AND start_at <= ? AND end_at >= ? AND status = 'accepted'")
+      .run(person, to, from);
     return Number(this.#db.prepare(`DELETE FROM events WHERE at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person).changes);
   }
 
@@ -828,7 +908,15 @@ export class Store {
     const [who, ...ids] = byActor(actor);
     const until = whole ? "<=" : "<";
     this.#db.prepare(`DELETE FROM events WHERE at >= ? AND at ${until} ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
-    this.#db.prepare(`DELETE FROM marks WHERE kind <> 'stop' AND at >= ? AND at < ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
+    // A changed note's words are in a mark made later, so they would outlive the note.
+    this.#db
+      .prepare(
+        `DELETE FROM marks WHERE target IS NOT NULL AND ${OWN_DEVICE} AND target IN (
+           SELECT CASE kind WHEN 'note' THEN device_id || ':' || id ELSE id END FROM marks
+           WHERE kind IN ('note', 'commit') AND at >= ? AND at < ? AND ${OWN_DEVICE} AND ${who})`,
+      )
+      .run(person, from, to, person, ...ids);
+    this.#db.prepare(`DELETE FROM marks WHERE kind <> 'stop' AND target IS NULL AND at >= ? AND at < ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
     this.#db.prepare(`DELETE FROM marks WHERE kind = 'stop' AND at > ? AND at <= ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
   }
 
@@ -880,7 +968,7 @@ export class Store {
     return this.#transaction(() =>
       entries.map((entry) => ({
         id: entry.id,
-        result: known.get(entry.id) ? ("known" as const) : this.#putEntry(person, entry, [], now),
+        result: known.get(entry.id) ? ("known" as const) : this.#putEntry(person, entry, [], now, true),
       })),
     );
   }
@@ -890,31 +978,36 @@ export class Store {
     return this.#transaction(() => ids.filter((id) => this.#removeEntry(person, id) === "removed").length);
   }
 
-  #putEntry(person: Person, entry: TimeEntry, replaces: readonly string[], now: number): "saved" | "overlap" | "locked" {
+  /** `keep` leaves entries alone that were accepted by themselves too. */
+  #putEntry(person: Person, entry: TimeEntry, replaces: readonly string[], now: number, keep = false): "saved" | "overlap" | "locked" {
     const agentId = entry.actor.type === "agent" ? entry.actor.id : null;
     const ignored = JSON.stringify([entry.id, ...replaces]);
     if (this.#db.prepare("SELECT 1 FROM entries WHERE id = ? AND user_id IS NOT ?").get(entry.id, person)) return "overlap";
     if (this.work.isLocked(person, agentId === null ? entry : undefined, [entry.id, ...replaces])) return "locked";
-    const overlap = this.#db
+    const others = this.#db
       .prepare(
-        `SELECT 1 FROM entries WHERE user_id IS ? AND start_at < ? AND end_at > ? AND agent_id IS ?
-         AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+        `SELECT * FROM entries WHERE user_id IS ? AND start_at < ? AND end_at > ? AND agent_id IS ?
+         AND id NOT IN (SELECT value FROM json_each(?))`,
       )
-      .get(person, entry.end, entry.start, agentId, ignored);
-    if (overlap) return "overlap";
+      .all(person, entry.end, entry.start, agentId, ignored)
+      .map(toEntry);
+    if (others.some((other) => keep || !other.automatic)) return "overlap";
+    if (this.work.isLocked(person, undefined, others.map(({ id }) => id))) return "locked";
+    for (const other of others) this.#cutOut(person, other, entry);
     this.#db
       .prepare("DELETE FROM entries WHERE user_id IS ? AND id <> ? AND id IN (SELECT value FROM json_each(?))")
       .run(person, entry.id, ignored);
     this.#db
       .prepare(
         `INSERT INTO entries (id, status, start_at, end_at, time_zone, agent_id, context_key, branch,
-                              corrected, created_at, updated_at, user_id, project_id, task_id, work_type_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              corrected, created_at, updated_at, user_id, project_id, task_id, work_type_id, automatic)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET status = excluded.status, start_at = excluded.start_at,
            end_at = excluded.end_at, time_zone = excluded.time_zone, agent_id = excluded.agent_id,
            context_key = excluded.context_key, branch = excluded.branch,
            corrected = excluded.corrected, updated_at = excluded.updated_at,
-           project_id = excluded.project_id, task_id = excluded.task_id, work_type_id = excluded.work_type_id`,
+           project_id = excluded.project_id, task_id = excluded.task_id, work_type_id = excluded.work_type_id,
+           automatic = excluded.automatic`,
       )
       .run(
         entry.id,
@@ -932,8 +1025,27 @@ export class Store {
         entry.projectId ?? null,
         entry.taskId ?? null,
         entry.workTypeId ?? null,
+        entry.automatic ? 1 : 0,
       );
     return "saved";
+  }
+
+  /** Makes room in an automatic entry and keeps what is left on either side, since its activity may be gone. */
+  #cutOut(person: Person, { id, start, end }: TimeEntry, hole: { start: number; end: number }) {
+    const before = hole.start > start;
+    if (hole.end < end) {
+      this.#db
+        .prepare(
+          `INSERT INTO entries (id, status, start_at, end_at, time_zone, agent_id, context_key, branch, corrected,
+                                created_at, updated_at, user_id, project_id, task_id, work_type_id, automatic)
+           SELECT ?, status, ?, end_at, time_zone, agent_id, context_key, branch, corrected,
+                  created_at, updated_at, user_id, project_id, task_id, work_type_id, automatic
+           FROM entries WHERE id = ? AND user_id IS ?`,
+        )
+        .run(randomUUID(), hole.end, id, person);
+    }
+    if (before) this.#db.prepare("UPDATE entries SET end_at = ? WHERE id = ? AND user_id IS ?").run(hole.start, id, person);
+    else this.#db.prepare("DELETE FROM entries WHERE id = ? AND user_id IS ?").run(id, person);
   }
 
   removeEntry(person: Person, id: string): "removed" | "missing" | "locked" {
@@ -942,8 +1054,34 @@ export class Store {
 
   #removeEntry(person: Person, id: string): "removed" | "missing" | "locked" {
     if (this.work.isLocked(person, undefined, [id])) return "locked";
-    const { changes } = this.#db.prepare("DELETE FROM entries WHERE id = ? AND user_id IS ?").run(id, person);
-    return changes > 0 ? "removed" : "missing";
+    const entry = this.entry(person, id);
+    if (!entry) return "missing";
+    this.#db.prepare("DELETE FROM entries WHERE id = ? AND user_id IS ?").run(id, person);
+    // It may have cut recorded time in two, which can be whole again.
+    this.#reopen(person, { ...entry, start: entry.start - 1, end: entry.end + 1 });
+    return "removed";
+  }
+
+  /**
+   * Takes back what was accepted by itself in these ranges, so it is worked out again from what was recorded.
+   * Decisions a person made stay, and so does time that was submitted for review.
+   */
+  reopen(person: Person, ranges: readonly { actor: Actor; start: number; end: number }[]) {
+    this.#transaction(() => ranges.forEach((range) => this.#reopen(person, range)));
+  }
+
+  #reopen(person: Person, { actor, start, end }: { actor: Actor; start: number; end: number }) {
+    const [who, ...ids] = byActor(actor);
+    const found = this.#db
+      .prepare(`SELECT * FROM entries WHERE user_id IS ? AND start_at < ? AND end_at > ? AND automatic = 1 AND status = 'accepted' AND ${who}`)
+      .all(person, end, start, ...ids)
+      .map(toEntry);
+    for (const entry of found) {
+      if (this.work.isLocked(person, undefined, [entry.id])) continue;
+      const { changes } = this.#db.prepare("DELETE FROM entries WHERE id = ? AND user_id IS ?").run(entry.id, person);
+      // What touches it can belong to the same session.
+      if (changes > 0) this.#reopen(person, { actor, start: entry.start - 1, end: entry.end + 1 });
+    }
   }
 
   #migrate(path: string) {
@@ -1001,6 +1139,7 @@ function toEntry(row: Record<string, unknown>): TimeEntry {
     end: Number(row.end_at),
     timeZone: String(row.time_zone),
     corrected: row.corrected === 1,
+    ...(row.automatic === 1 && { automatic: true }),
     ...linksOf(row),
     ...actorAndContext(row),
   };

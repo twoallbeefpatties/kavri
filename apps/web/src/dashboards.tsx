@@ -190,7 +190,7 @@ function Person({ id }: { id: string }) {
           {projects.length === 0 ? (
             <p className="muted">No time or planned hours on projects in this week.</p>
           ) : (
-            <Table head={["Project", "Time", "Planned"]}>
+            <Table stack head={["Project", "Time", "Planned"]}>
               {projects.map((project) => (
                 <tr key={project.id}>
                   <th scope="row">

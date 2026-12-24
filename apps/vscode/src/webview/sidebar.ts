@@ -108,7 +108,7 @@ function drawLine(line: Line): HTMLElement {
   name.title = [nameOf(line.context), line.task && `${line.task.key} ${line.task.name}`].filter(Boolean).join("\n");
   const detail = document.createElement("div");
   detail.className = "muted";
-  detail.textContent = [time.format(line.start), line.task?.key ?? line.context.branch, { activity: "", timer: "timer", accepted: "accepted" }[line.source]]
+  detail.textContent = [time.format(line.start), line.task?.key ?? line.context.branch, { activity: "", timer: "timer", accepted: "" }[line.source]]
     .filter(Boolean)
     .join(", ");
   words.append(name, detail);

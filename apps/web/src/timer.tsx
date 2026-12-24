@@ -1,4 +1,4 @@
-import { shortKey, type NewMark, type Timer, type WorkContext } from "@kavri/core";
+import { LONG_MS, shortKey, type NewMark, type Timer, type WorkContext } from "@kavri/core";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { newId, type Api } from "./api.js";
 import { Icon } from "./icons.js";
@@ -37,6 +37,17 @@ export function useTimerMarks(api: Api) {
   };
 }
 
+/** Changes a note, or takes a note or commit off the timesheet. */
+export type Correction = { kind: "edit"; target: string; text: string } | { kind: "remove" | "restore"; target: string };
+
+export const correctionMark = (correction: Correction): NewMark => ({
+  id: newId(),
+  at: Date.now(),
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  actor: { type: "person" },
+  ...correction,
+});
+
 export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -55,6 +66,7 @@ export function Elapsed({ since }: { since: number }) {
 export function TimerPanel(props: {
   running: Timer | undefined;
   last: Timer | undefined;
+  now: number;
   known: readonly string[];
   busy: boolean;
   onStart: (context: WorkContext, taskId?: string) => void;
@@ -90,6 +102,7 @@ export function TimerPanel(props: {
           {(task || running.context.branch) && (
             <span className="name">{task ? `${task.key} ${task.name}` : running.context.branch}</span>
           )}
+          {props.now - running.start >= LONG_MS && <span className="long">Long: check this</span>}
         </div>
         <div className="shortcuts">
           <button className="pill" disabled={busy} onClick={props.onStop} aria-label="Stop timer" title={`Stop timer: ${shortKey(running.context.key)}`}>

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
+import { deleteOldActivity } from "../src/retention.js";
 import { migrations, Store } from "../src/store.js";
 
 const MIN = 60_000;
@@ -578,9 +579,231 @@ it("keeps every timer, note, and task link when commits are allowed", () => {
     expect(upgraded.timerMarks("u")).toMatchObject([{ kind: "start", taskId: "t", context: { key: "app", branch: "main" } }, { kind: "stop" }]);
     upgraded.close();
     const after = new DatabaseSync(path);
-    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before);
+    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null })));
     after.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+describe("recorded time", () => {
+  const record = (minutes: number[], headers = zach, key = REPO) =>
+    call("POST", "/events", headers, {
+      events: minutes.map((at) => ({ id: `${key}-${at}`, at: T0 + at * MIN, timeZone: "UTC", actor: { type: "person" }, context: { key } })),
+    });
+  const ranges = (items: { start: number; end: number }[]) => items.map(({ start, end }) => [(start - T0) / MIN, (end - T0) / MIN]);
+  const seen = async (headers = zach) => {
+    const { drafts, entries } = await review(headers);
+    return { drafts: ranges(drafts), entries: ranges(entries) };
+  };
+
+  it("is accepted by itself once it is over, unless its project needs review", async () => {
+    const projectId = await add("/projects", { name: "App", repos: [REPO] });
+    const strict = await add("/projects", { name: "Strict", repos: ["strict"], needsReview: true });
+    now = T0 + 25 * MIN;
+    await record([0, 10, 20]);
+    await record([0, 10], sam, "strict");
+    expect((await review()).drafts).toMatchObject([{ projectId, toAccept: false }]);
+    now = T0 + 60 * MIN;
+    const { drafts, entries } = await review();
+    expect(drafts).toEqual([]);
+    expect(entries).toMatchObject([{ projectId, status: "accepted", automatic: true, corrected: false }]);
+    expect(ranges(entries)).toEqual([[0, 20]]);
+    // Asking again adds nothing, and nobody else's time is touched.
+    expect(await seen()).toEqual({ drafts: [], entries: [[0, 20]] });
+    expect((await review(sam)).drafts).toMatchObject([{ projectId: strict, toAccept: true }]);
+
+    await call("PUT", `/projects/${strict}`, zach, { needsReview: false });
+    expect(await seen(sam)).toEqual({ drafts: [], entries: [[0, 10]] });
+  });
+
+  it("waits while a device is still sending", async () => {
+    await record([0, 10]);
+    expect((await seen()).entries).toEqual([]);
+    now += 6 * MIN;
+    expect((await seen()).entries).toEqual([[0, 10]]);
+  });
+
+  it("gives way to time a person enters, and keeps the rest", async () => {
+    await record([0, 10, 20, 30]);
+    now += 6 * MIN;
+    const [recorded] = (await review()).entries;
+    expect((await save("mine", entry(10, 20))).statusCode).toBe(200);
+    expect(await seen()).toEqual({ drafts: [], entries: [[0, 10], [10, 20], [20, 30]] });
+    expect(code(await save("other", entry(15, 25)))).toEqual([409, "overlap"]);
+    // Undo puts it back whole.
+    await call("DELETE", "/entries/mine", zach);
+    const { id, ...fields } = recorded;
+    expect((await save(id, fields)).statusCode).toBe(200);
+    expect(await seen()).toEqual({ drafts: [], entries: [[0, 30]] });
+  });
+
+  it("stays away after a person cut it off", async () => {
+    await record([0, 10, 20, 30]);
+    now += 6 * MIN;
+    const { id, automatic: _, ...fields } = (await review()).entries[0];
+    await save(id, { ...fields, end: T0 + 20 * MIN });
+    await save("cut", { ...entry(20, 30), status: "deleted", automatic: true });
+    expect(await seen()).toEqual({ drafts: [], entries: [[0, 20], [20, 30]] });
+    expect((await save("later", entry(25, 40))).statusCode).toBe(200);
+    expect((await review()).entries.map((item: { status: string }) => item.status)).toEqual(["accepted", "deleted", "accepted"]);
+  });
+
+  it("is worked out again when something arrives late", async () => {
+    const send = (marks: [kind: string, at: number][]) =>
+      call("POST", "/marks", zach, {
+        marks: marks.map(([kind, at]) => ({ id: `${kind}${at}`, kind, at: T0 + at * MIN, timeZone: "UTC", actor: { type: "person" }, ...(kind === "start" && { context: { key: "timer" } }) })),
+      });
+    const settled = async () => {
+      now += 6 * MIN;
+      await review();
+      return seen();
+    };
+    await record([0, 10, 20]);
+    expect(await settled()).toEqual({ drafts: [], entries: [[0, 20]] });
+    // Exactly the idle time later, so it is one session.
+    await record([35, 45, 55, 65]);
+    expect(await settled()).toEqual({ drafts: [], entries: [[0, 65]] });
+    await send([["start", 25], ["stop", 50]]);
+    expect(await settled()).toEqual({ drafts: [], entries: [[0, 25], [25, 50], [50, 65]] });
+    await send([["pause", 12]]);
+    expect(await settled()).toEqual({ drafts: [], entries: [[0, 10], [20, 25], [25, 50], [50, 65]] });
+  });
+
+  it("keeps what a person decided when something arrives late, and joins up when that is undone", async () => {
+    await record([0, 10, 20, 30]);
+    now += 6 * MIN;
+    await review();
+    await save("mine", entry(10, 20));
+    await record([5, 15, 25], sam);
+    await record([12, 28]);
+    now += 6 * MIN;
+    expect((await seen()).entries).toEqual([[0, 10], [10, 20], [20, 30]]);
+    await call("DELETE", "/entries/mine", zach);
+    expect((await seen()).entries).toEqual([[0, 30]]);
+  });
+
+  it("is never written over by an import", async () => {
+    await record([0, 10, 20]);
+    now += 6 * MIN;
+    await review();
+    const reply = await call("POST", "/entries/import", zach, { entries: [{ id: "csv", ...entry(1, 19) }] });
+    expect(reply.json()).toEqual({ added: 0, skipped: [{ id: "csv", reason: "overlap" }] });
+    expect((await seen()).entries).toEqual([[0, 20]]);
+  });
+
+  it("is saved in a week that was reviewed, once its project needs no review", async () => {
+    const projectId = await add("/projects", { name: "App", repos: [REPO], needsReview: true });
+    await save("one", entry(0, 30, { projectId }), sam);
+    await submit();
+    const [{ submittedAt }] = await reviews(zach);
+    await call("POST", "/reviews/decide", zach, { personId: samId, projectId, week: WEEK, status: "reviewed", submittedAt });
+    await call("PUT", `/projects/${projectId}`, zach, { needsReview: false });
+    await record([60, 70], sam);
+    now += 6 * MIN;
+    expect(await seen(sam)).toEqual({ drafts: [], entries: [[0, 30], [60, 70]] });
+    // What was reviewed still cannot change, and the owner sees no more than that.
+    expect(code(await save("one", entry(0, 20, { projectId }), sam))).toEqual([409, "time_locked"]);
+    expect((await call("GET", `/time?from=${T0}&to=${T0 + DAY}`, zach)).json().entries).toHaveLength(1);
+    expect(await reviews(zach)).toMatchObject([{ status: "reviewed", total: 30 * MIN }]);
+  });
+
+  it("says what a running timer is for", async () => {
+    const projectId = await add("/projects", { name: "App", repos: [REPO] });
+    await call("POST", "/marks", zach, { marks: [{ id: "s", kind: "start", at: T0, timeZone: "UTC", actor: { type: "person" }, context: { key: REPO } }] });
+    expect((await review()).running).toMatchObject([{ projectId, toAccept: false }]);
+  });
+
+  it("stands alone once its activity was deleted", async () => {
+    await record([0, 10, 20]);
+    now += 6 * MIN;
+    await review();
+    store.setKeepActivityDays(zachId, 7);
+    expect(deleteOldActivity(store, now + 30 * DAY)).toBe(3);
+    await record([21]);
+    now += 6 * MIN;
+    expect((await seen()).entries).toContainEqual([0, 20]);
+  });
+});
+
+describe("changing notes and commits", () => {
+  let made = 0;
+  const mark = (kind: string, minute: number, more: object = {}, headers = zach) =>
+    call("POST", "/marks", headers, {
+      marks: [{ id: `m${made++}`, kind, at: T0 + minute * MIN, timeZone: "UTC", actor: { type: "person" }, ...more }],
+    });
+  const commit = (id: string, minute: number, text: string) => ({ id, kind: "commit", at: T0 + minute * MIN, timeZone: "UTC", actor: { type: "person" }, context: { key: REPO }, text });
+  const send = (...marks: object[]) => call("POST", "/marks", zach, { marks });
+  const texts = async (headers = zach) => (await review(headers)).notes.map(({ text }: { text: string }) => text);
+  const subjects = async () => (await review()).commits.map(({ subject }: { subject: string }) => subject);
+
+  it("edits, deletes, and restores a note, and a retry changes nothing", async () => {
+    await mark("note", 5, { text: "Tpyo" });
+    const target = (await review()).notes[0].id;
+    const change = { id: "fix", target, text: "Typo" };
+    await mark("edit", 200, change);
+    expect(await texts()).toEqual(["Typo"]);
+    now += MIN;
+    await mark("edit", 201, { target, text: "Typo fixed" });
+    expect((await mark("edit", 200, change)).json()).toEqual({ added: 0, duplicates: 1 });
+    expect(await texts()).toEqual(["Typo fixed"]);
+    now += MIN;
+    await mark("remove", 202, { target });
+    expect(await texts()).toEqual([]);
+    now += MIN;
+    await mark("restore", 203, { target });
+    expect(await texts()).toEqual(["Typo fixed"]);
+  });
+
+  it("counts a change from a browser whose clock is wrong", async () => {
+    await mark("note", 5, { text: "Before" });
+    const target = (await review()).notes[0].id;
+    await mark("edit", 5000, { target, text: "After" });
+    expect(await texts()).toEqual(["After"]);
+    expect((await review()).rejected).toBe(0);
+  });
+
+  it("never reaches another person's note", async () => {
+    await mark("note", 5, { text: "Mine" });
+    const target = (await review()).notes[0].id;
+    await mark("edit", 6, { target, text: "Yours" }, sam);
+    await mark("remove", 7, { target }, sam);
+    expect([await texts(), await texts(sam)]).toEqual([["Mine"], []]);
+  });
+
+  it("shows a commit once after its message was changed", async () => {
+    await send(commit("aaaaaaa", 5, "Fix the bgu"));
+    now += MIN;
+    await send(commit("aaaaaaa", 5, "Fix the bgu"), commit("bbbbbbb", 5, "Fix the bug"));
+    expect(await subjects()).toEqual(["Fix the bug"]);
+    // Another device tells of the old one much later.
+    now += MIN;
+    const other = store.createDevice("other", zachId).token;
+    await call("POST", "/marks", { authorization: `Bearer ${other}` }, { marks: [commit("aaaaaaa", 5, "Fix the bgu")] });
+    expect(await subjects()).toEqual(["Fix the bug"]);
+  });
+
+  it("keeps two commits made in the same second", async () => {
+    await send(commit("aaaaaaa", 5, "One"), commit("bbbbbbb", 5, "Two"));
+    expect(await subjects()).toEqual(["One", "Two"]);
+  });
+
+  it("deletes a commit, also after a rebase made it again", async () => {
+    await send(commit("aaaaaaa", 5, "Secret"), commit("ccccccc", 9, "Other"));
+    await mark("remove", 200, { target: "aaaaaaa" });
+    expect(await subjects()).toEqual(["Other"]);
+    now += MIN;
+    await send(commit("bbbbbbb", 5, "Secret"));
+    expect(await subjects()).toEqual(["Other"]);
+  });
+
+  it("leaves recorded time that was accepted by itself as it was", async () => {
+    await call("POST", "/events", zach, { events: [0, 10, 20].map((at) => ({ id: `e${at}`, at: T0 + at * MIN, timeZone: "UTC", actor: { type: "person" }, context: { key: REPO } })) });
+    await mark("note", 5, { text: "Note" });
+    now += 6 * MIN;
+    const { entries, notes } = await review();
+    expect(entries).toHaveLength(1);
+    await mark("edit", 10, { target: notes[0].id, text: "Changed" });
+    expect((await review()).entries).toEqual(entries);
+  });
 });

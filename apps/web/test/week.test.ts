@@ -121,7 +121,29 @@ describe("saving time", () => {
       change: { saved: entry(10, 20, "Call", { id: "new", timeZone: "Europe/Oslo", corrected: true }), before: [] },
       replaces: [],
       covered: 0,
+      cut: [],
     });
+  });
+
+  it("shows a running timer with its project, and as waiting only if that needs review", () => {
+    const timer = { ...base(0, 0, "app"), projectId: "p" };
+    const { end: _, ...running } = timer;
+    const live = (extra: object) => liveItems({ running: [{ ...running, ...extra }], entries: [] } as unknown as Review, 10 * MIN);
+    expect(live({ toAccept: true })).toMatchObject([{ projectId: "p", toAccept: true, end: 10 * MIN }]);
+    expect(live({})).toMatchObject([{ projectId: "p", toAccept: false }]);
+  });
+
+  it("takes the place of time that was accepted by itself", () => {
+    const own = entry(0, 60, "app", { automatic: true });
+    expect(save(undefined, 10, 20, [own], "Call")).toMatchObject({ replaces: [], covered: 10 * MIN, cut: [], change: { before: [own] } });
+  });
+
+  it("deletes what is cut off, so it is not accepted again", () => {
+    const own = entry(10, 60, "app", { automatic: true });
+    const parts = (plan: SavePlan) => ("cut" in plan ? plan.cut.map(({ start, end, status, automatic }) => [start / MIN, end / MIN, status, automatic]) : plan);
+    expect(parts(save(own, 20, 50, [own]))).toEqual([[10, 20, "deleted", true], [50, 60, "deleted", true]]);
+    expect(parts(save(own, 70, 80, [own]))).toEqual([[10, 60, "deleted", true]]);
+    expect(parts(save(own, 5, 70, [own]))).toEqual([]);
   });
 
   it("refuses time that ends before it starts, or has not happened", () => {

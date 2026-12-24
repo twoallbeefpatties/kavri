@@ -1,10 +1,12 @@
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backUp } from "./backup.js";
+import { acceptRecorded } from "./drafts.js";
 import type { Store } from "./store.js";
 import { deleteOldActivity } from "./retention.js";
 
 const HOUR = 3_600_000;
+const WEEK = 7 * 24 * HOUR;
 /** Only files with exactly these names are ever removed, so others can share the folder. */
 const NAME = /^kavri-(\d{4}-\d{2}-\d{2})\.(sqlite|backup)(\.part)?$/;
 
@@ -31,13 +33,14 @@ export interface DailyOptions {
   log?: { info: (message: string) => void; error: (error: unknown, message: string) => void };
 }
 
-/** What the server does by itself once a day: a backup, then removing activity that people chose not to keep. */
+/** What the server does by itself: accepting recorded time, then once a day a backup and removing activity that people chose not to keep. */
 export class Daily {
   readonly #options: DailyOptions;
   #timer: NodeJS.Timeout | undefined;
   #working: Promise<void> | undefined;
   #failed = false;
   #cleaned = "";
+  #accepted = "";
 
   constructor(options: DailyOptions) {
     this.#options = options;
@@ -64,6 +67,14 @@ export class Daily {
   async #run() {
     const { store, log, now = Date.now } = this.#options;
     const today = new Date(now()).toISOString().slice(0, 10);
+    try {
+      // Once a day it looks at everything, for time that arrived late.
+      const from = this.#accepted === today ? now() - WEEK : 0;
+      for (const { id } of store.users()) acceptRecorded(store, id, from, now(), now());
+      this.#accepted = today;
+    } catch (error) {
+      log?.error(error, "Recorded time could not be accepted. It is tried again in an hour");
+    }
     try {
       await this.#backUp(today);
       this.#failed = false;

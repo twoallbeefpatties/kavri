@@ -29,6 +29,9 @@ h1 { font-size: 1.2rem; font-weight: 600; line-height: 1.25; margin: 0; }
 h2 { font-size: 1rem; font-weight: 600; margin: 2rem 0 0.5rem; }
 h3 { font-size: 0.95rem; font-weight: 600; margin: 0 0 0.4rem; }
 p { margin: 0.25rem 0; }
+a { color: var(--highlight-ink); text-underline-offset: 0.15em; }
+/* What a page is for, under its heading. */
+.intro { max-width: 52rem; margin: 0 0 1rem; color: var(--muted); }
 .muted { color: var(--muted); font-weight: 400; }
 
 button, input, select { font: inherit; color: inherit; }
@@ -178,11 +181,13 @@ main { min-width: 0; padding: 1rem 1.75rem 6rem; }
 .switch button:first-child { border-radius: 8px 0 0 8px; margin: 0; }
 .switch button:last-child { border-radius: 0 8px 8px 0; }
 .switch button[aria-pressed="true"] { position: relative; border-color: var(--highlight-ink); background: var(--tint); }
-.stepper { display: flex; align-items: center; border: 1px solid var(--edge); border-radius: 8px; }
+.stepper { position: relative; display: flex; align-items: center; border: 1px solid var(--edge); border-radius: 8px; }
 .stepper button { min-height: 2rem; border: 0; background: none; }
 .stepper button:hover:not(:disabled) { background: var(--raised); }
 .stepper span { padding-inline: 0.4rem; }
 .stepper strong { margin-right: 0.2rem; font-weight: 600; }
+/* Only there to open the browser's date picker under the dates. */
+.stepper input[type="date"] { position: absolute; left: 2rem; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .sums { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
 .sums dt { font-size: 0.87rem; color: var(--muted); }
 .sums dd { margin: 0; font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -219,6 +224,12 @@ main { min-width: 0; padding: 1rem 1.75rem 6rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 1.25rem 0 1rem; border-bottom: 1px solid var(--line); }
 .tabs button { padding: 0.25rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-weight: 400; }
 .tabs button[aria-pressed="true"] { border-color: var(--highlight-ink); font-weight: 600; }
+.tabs a { display: flex; align-items: center; min-height: 2.15rem; padding: 0.25rem; color: inherit; text-decoration: none; }
+.tabs a:hover { color: var(--highlight-ink); }
+.card[id], div[id] > .card { scroll-margin-top: 1rem; }
+.keys { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.5rem 1rem; margin: 0.75rem 0 0; }
+.keys dd { margin: 0; }
+kbd { display: inline-block; min-width: 1.6rem; padding: 0 0.35rem; border: 1px solid var(--edge); border-radius: 5px; background: var(--page); font: inherit; font-size: 0.87rem; text-align: center; }
 .framed { border: 1px solid var(--line); border-radius: 10px; }
 .framed table { min-width: 38rem; }
 .framed th:first-child { padding-left: 1rem; }
@@ -341,13 +352,40 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
   border-bottom: 1px solid var(--line);
 }
 .times, .duration { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.duration { font-size: 1.1rem; font-weight: 600; text-align: right; }
+.duration { grid-column: 4; grid-row: 1; min-width: 6.5rem; font-size: 1.1rem; font-weight: 600; text-align: right; }
+.duration .done { display: block; padding: 0; font-size: 0.8rem; font-weight: 400; }
+.item.deleted .done { color: inherit; }
 .label { min-width: 0; overflow-wrap: anywhere; }
 .key { font-weight: 600; }
 .part { display: block; color: var(--muted); font-size: 0.87rem; font-variant-numeric: tabular-nums; }
-.actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; min-width: 20rem; }
+.actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
 .done { color: var(--good); padding-inline: 0.45rem; white-space: nowrap; }
 .item.deleted { color: var(--muted); }
+/* Time that may have run on with nobody there. */
+.long { font-weight: 600; }
+.duration .long, .what .long { display: block; color: var(--problem); font-size: 0.8rem; }
+.note .more { float: right; }
+.note .more .icon { min-height: 1.6rem; width: 1.8rem; border-color: transparent; background: none; color: var(--muted); }
+.more { position: relative; }
+.more-menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  display: grid;
+  min-width: 9rem;
+  padding: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--page);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.more-menu button { border: 0; border-radius: 6px; background: none; font-weight: 400; text-align: left; }
+.more-menu button:hover:not(:disabled) { background: var(--raised); }
+.stale { opacity: 0.5; transition: opacity 0.15s 0.1s; }
+.notice-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; }
+.notice-line .link { min-height: 0; }
+.notice-line + p { margin-top: 0.35rem; }
 .aside { color: var(--muted); font-size: 0.87rem; padding: 0.3rem 0 0.3rem 2rem; border-bottom: 1px solid var(--line); }
 .note { color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
 .note .times { color: var(--muted); margin-right: 0.5rem; }
@@ -356,7 +394,22 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .commit { font-family: ui-monospace, monospace; color: var(--muted); }
 .written textarea { display: block; width: 100%; margin-block: 1rem 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--page); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; }
 .file { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; justify-items: start; font-weight: 500; }
-.file input { max-width: 100%; }
+.file { margin-top: 0.75rem; }
+/* The browser's own button sat inside a second box. This is one button, like the others, with the file's name beside it. */
+.file input[type="file"] { max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; font-weight: 400; color: var(--muted); cursor: pointer; }
+.file input::file-selector-button {
+  min-height: 2.15rem;
+  margin-right: 0.75rem;
+  padding: 0.25rem 0.85rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.file input:hover::file-selector-button { background: var(--raised); }
 .import { display: grid; gap: 0.75rem; justify-items: start; margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .import > * { margin: 0; min-width: 0; max-width: 100%; }
 .import > .scroll { justify-self: stretch; }
@@ -367,6 +420,7 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .problem { color: var(--problem); margin-block: 0.75rem; }
 .problem button { color: var(--text); margin-left: 0.4rem; }
 .notice { background: var(--raised); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 1rem; }
+.notice ul { margin: 0.35rem 0 0; padding-left: 1.25rem; }
 details { margin-top: 2rem; }
 summary { cursor: pointer; color: var(--muted); margin-bottom: 0.5rem; }
 
@@ -384,7 +438,8 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 0.5rem; }
 }
 .merge select { max-width: min(22rem, 100%); }
 
-.message { position: fixed; inset: 1rem 0 auto; display: flex; justify-content: center; pointer-events: none; }
+/* At the bottom, clear of the page's heading and its buttons. */
+.message { position: fixed; z-index: 4; inset: auto 0 1.25rem; display: flex; justify-content: center; pointer-events: none; }
 .message p {
   display: flex;
   align-items: center;
@@ -419,6 +474,10 @@ dialog form, dialog form label { display: grid; gap: 0.35rem; min-width: 0; }
 dialog form { gap: 0.9rem; }
 dialog .title { display: flex; align-items: center; justify-content: space-between; }
 dialog h2, dialog p { margin: 0; }
+/* The heading stands clear of the first field, and Close lines up with the fields' right edge. */
+dialog:not(.wide) > .title { margin-bottom: 0.9rem; }
+dialog .title .quiet { margin-right: -0.45rem; }
+dialog form p.muted { font-size: 0.87rem; }
 dialog h2 { font-size: 1.1rem; }
 dialog .pair, .fields .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 dialog .pair label, .fields .pair label { align-content: end; }
@@ -430,6 +489,9 @@ dialog button { min-height: 2.3rem; }
 .fields { display: grid; gap: 0.9rem; max-width: 24rem; margin-top: 0.75rem; }
 .fields label { display: grid; gap: 0.35rem; font-weight: 500; }
 .fields > button { justify-self: start; }
+/* Help under a field reads as one size everywhere. */
+.fields > p.muted, .card > h2 + p.muted { font-size: 0.87rem; }
+.fields > p { margin: 0; }
 .card h2 + .fields { margin-top: 0; }
 .card .fields + .fields { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .copy { display: flex; gap: 0.5rem; }
@@ -438,7 +500,8 @@ dialog button { min-height: 2.3rem; }
 .sub { display: block; color: var(--muted); font-size: 0.87rem; font-weight: 400; }
 .line { display: block; }
 .off-row > * { color: var(--muted); }
-.text-cell { text-align: left; }
+/* Columns of words, which a table names with `textColumns`. */
+.text-2 tr > :nth-child(2), .text-3 tr > :nth-child(3), .text-4 tr > :nth-child(4), .text-5 tr > :nth-child(5) { padding-left: 1.25rem; text-align: left; }
 .badge { display: inline-block; padding: 0.05rem 0.55rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--raised); font-size: 0.87rem; }
 .badge.good { border-color: currentColor; background: none; color: var(--good); }
 .badge.bad { border-color: currentColor; background: none; color: var(--problem); }
@@ -562,7 +625,8 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
 
 @media (max-width: 64rem) {
   .item { grid-template-columns: 1.25rem minmax(0, 1fr) auto; }
-  .actions { grid-column: 2 / -1; justify-content: flex-start; flex-wrap: wrap; min-width: 0; }
+  .duration { grid-column: 3; min-width: 0; }
+  .actions { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: wrap; }
 }
 
 @media (max-width: 44rem) {
@@ -597,6 +661,25 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .strip .days { flex-basis: 100%; }
   .week-total { flex-direction: row; justify-content: space-between; width: 100%; padding: 0.5rem 0; }
   .sums { gap: 0.5rem 1.25rem; }
+  /* The first screen is for the time itself: one row of buttons, and the two totals that change during a day. */
+  .sums > :nth-child(2), .sums > :nth-child(4) { display: none; }
+  .bar { gap: 0.6rem; }
+  .bar > .group { flex-wrap: nowrap; width: 100%; }
+  .bar .stepper { flex: 1; justify-content: space-between; min-width: 0; }
+  .bar .stepper strong { display: none; }
+  .message { bottom: 7.5rem; }
+  /* A row of a stacked table is a card: its name, then each value beside its heading. */
+  .cards table, .cards tbody { display: block; min-width: 0; }
+  .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cards tr { display: grid; gap: 0.3rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); }
+  .cards tbody tr:last-child { border-bottom: 0; }
+  .framed.cards tbody tr > :is(th, td) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; min-width: 0; padding: 0; border: 0; text-align: right; white-space: normal; }
+  .framed.cards tbody tr > th { display: block; margin-bottom: 0.15rem; font-weight: 600; text-align: left; }
+  .cards td[data-label]::before { content: attr(data-label); color: var(--muted); }
+  .cards td:empty { display: none; }
+  .cards .row-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 0.3rem; }
+  .more-menu { right: auto; left: 0; }
+  .note .more-menu { right: 0; left: auto; }
   .stepper span { font-size: 0.93rem; }
   /* The timer stays in reach of a thumb, so its form is always open. */
   .timer { position: fixed; z-index: 1; inset: auto 0 0; padding: 0.6rem 1rem max(0.75rem, env(safe-area-inset-bottom)); background: var(--side); border-top: 1px solid var(--line); }

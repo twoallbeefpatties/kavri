@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, shortKey, type Commit, type Item, type Note, type Range, type Review } from "@kavri/core";
+import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, type Note, type Range, type Review } from "@kavri/core";
 import { shiftDay } from "./day.js";
 import { dateText, fullDate, shortDay } from "./format.js";
 import { weekOf } from "./week.js";
@@ -81,7 +81,7 @@ export interface Sum {
 export function sumOf(parts: readonly Part[]): Sum {
   const sum = { accepted: 0, toReview: 0, total: 0 };
   for (const { item, start, end } of parts) {
-    sum[item.status === "accepted" ? "accepted" : "toReview"] += end - start;
+    sum[isWaiting(item) ? "toReview" : "accepted"] += end - start;
     sum.total += end - start;
   }
   return sum;
@@ -227,7 +227,7 @@ export function csvOf(parts: readonly Part[], catalog: Catalog): string {
     nameOf(catalog.projects, item.projectId),
     find(catalog.tasks, item.taskId)?.key ?? "",
     nameOf(catalog.workTypes, item.workTypeId),
-    item.status === "accepted" ? "Accepted" : "To accept",
+    isWaiting(item) ? "To accept" : "Accepted",
     item.actor.type === "agent" ? item.actor.id : "Me",
   ]);
   return [["Date", "Start", "End", "Hours", "Repo or label", "Branch", "Client", "Project", "Task", "Work type", "Status", "Who"], ...lines]

@@ -13,6 +13,7 @@ function Listing<Item extends { id: string; archived: boolean }>(props: {
   items: readonly Item[];
   empty: string;
   head: string[];
+  text: number[];
   row: (item: Item) => ReactNode;
 }) {
   const [archived, setArchived] = useState(false);
@@ -29,7 +30,7 @@ function Listing<Item extends { id: string; archived: boolean }>(props: {
       {shown.length === 0 ? (
         <p className="empty">{archived ? "Nothing is archived." : props.empty}</p>
       ) : (
-        <Table head={props.head}>
+        <Table stack head={props.head} text={props.text}>
           {shown.map((item) => (
             <tr key={item.id}>{props.row(item)}</tr>
           ))}
@@ -148,6 +149,7 @@ export function ClientsPage({ item }: { item: string }) {
         items={catalog.clients}
         empty="No clients yet. Projects can also stand on their own."
         head={["Client", "Contact", "Projects", "Last 30 days"]}
+        text={[2]}
         row={(one) => (
           <>
             <th scope="row">
@@ -195,7 +197,7 @@ function ProjectTable({ projects }: { projects: readonly Project[] }) {
   const row = useProjectRow();
   if (projects.length === 0) return <p className="muted">No projects yet.</p>;
   return (
-    <Table head={PROJECT_HEAD}>
+    <Table stack head={PROJECT_HEAD} text={[2]}>
       {projects.map((project) => (
         <tr key={project.id}>{row(project)}</tr>
       ))}
@@ -251,7 +253,7 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
         </button>
       </div>
       <Problem text={problem} />
-      <p className="muted">Time recorded there is suggested for this project. Time you already accepted joins it.</p>
+      <p className="muted">Time recorded there belongs to this project, and so does earlier time that has none.</p>
     </div>
   );
 }
@@ -315,7 +317,8 @@ function ProjectForm({ project, repos: given = [], onClose }: { project?: Projec
           <span>
             Time needs review
             <span className="sub">
-              People submit each week of their time here, and an owner looks it over. Leave it off for your own projects.
+              People accept and submit each week of their time here, and an owner looks it over. Left off, recorded time
+              counts by itself.
             </span>
           </span>
         </label>
@@ -412,7 +415,7 @@ export function ProjectsPage({ item }: { item: string }) {
         )}
       </PageHead>
       <SameRepos matches={matches} onMake={(repos) => setOpen({ repos })} />
-      <Listing items={catalog.projects} empty="No projects yet." head={PROJECT_HEAD} row={row} />
+      <Listing items={catalog.projects} empty="No projects yet." head={PROJECT_HEAD} text={[2]} row={row} />
       <WhoseTime period="the last 30 days" />
       {manages && loose.length > 0 && (
         <>
@@ -472,7 +475,7 @@ function ProjectDetails({ project }: { project: Project }) {
       {people.length === 0 ? (
         <p className="muted">No one has time, tasks, or planned hours here yet.</p>
       ) : (
-        <Table head={["Person", "Last 30 days", "Planned this week"]}>
+        <Table stack head={["Person", "Last 30 days", "Planned this week"]}>
           {people.map(({ id }) => (
             <tr key={id}>
               <th scope="row">

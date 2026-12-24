@@ -4,7 +4,7 @@ Dec 23, 2026 · @Zach
 
 ## Summary
 
-Kavri is a self-hosted time tracker that any device can connect to, built for developers first. It captures coding work automatically, then asks for a quick daily review instead of making people manage timers.
+Kavri is a self-hosted time tracker that any device can connect to, built for developers first. It captures coding work automatically and counts it, so people neither manage timers nor confirm their own time. Only a project that needs review asks for more.
 
 The core stays general, so freelance, study, or other uses can be added later as packs. Zach is the primary user, developer, and tester; it is a personal tool first. If it works well, his team at work may be the next group to use it.
 
@@ -300,7 +300,10 @@ Zach chose to build stages 2 to 4 before the two-week check. None of it changes 
 - **Review** is a setting on a project, off by default. Time without a project, or on any other project, never needs anyone's OK
 - On a project that needs review, people accept their own time first, then submit a week of it. An owner marks it reviewed or sends it back. It cannot change in between, or once reviewed
 - Reviewers see submitted entries on those projects, never other time and never raw activity
-- Time you have not accepted yet is "to accept" in the web app, so it is not mixed up with Review
+- Recorded time is accepted by itself once it is over, unless its project needs review. "Over" means that the idle time has passed and no device has sent more of it for 5 minutes
+- On a project that needs review, recorded time is "to accept" until the person accepts it, so it is not mixed up with Review
+- Time that was accepted by itself still gives way to time entered by hand, but never to an import. Editing, splitting, or merging it makes it the person's own. Whatever an edit cuts off is deleted, or it would be accepted again
+- Time from before the first account waits for that account
 - Accounts were moved ahead of the trial, because the web app is the server's own page and should not connect like a device. People sign in; only capture clients are devices
 - Everyone works on the board. Only owners change clients, projects, work types, plans, and people's hours
 
@@ -349,8 +352,8 @@ A repo is named after its git remote, or its folder without one. The name change
 
 - An entry has one task at most. Split the time to cover two
 - A repo added to a project brings along accepted time that has no project yet
-- Drafts are worked out, not stored, so they only ever suggest a task. Accepting one saves the link on the entry
-- A branch that contains a task's key, such as `book-12-reminders`, suggests that task. Nothing is linked until the person accepts it
+- Drafts are worked out, not stored, so they only ever suggest a task. The link is saved on the entry once the time is accepted, by a person or by itself
+- A branch that contains a task's key, such as `book-12-reminders`, suggests that task. Nothing is linked until the time is accepted
 - Time can also be linked by starting a timer from a task, or by choosing a task in Add time and Edit
 - Moving a card never changes time, and linking time never moves a card
 - A task that moves to another project takes its time along. This is refused if any of that time falls in a week submitted for review, on either project
@@ -405,6 +408,9 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Tasks and estimates | Tasks and their board are in the web app, and a branch name can suggest one. Time estimates arrive in phase 2 with GitHub issues |
 | Idle timeout | 15 minutes by default, and tuned with prototype data. Each person sets their own for all their devices, and a change counts from then on, so earlier days do not change |
 | Commits | Only the first line of a person's own commits, only while time is recorded, and it can be turned off on each device. They are never time, and nothing about the changed files is sent |
+| Accepting recorded time | By itself, unless the project needs review. Zach decided this on Dec 24, 2026, during the prototype. In the two-week check, time that was accepted by itself counts as needing no correction, even if nobody looked at it, so look over each day during the check |
+| Time that ran long | Recorded time of 5 hours or more without a break says "Long: check this" until the person accepts, edits, or deletes it. It is still accepted by itself, since only a project that needs review asks for that. The 5 hours are a guess, to be set by the trial |
+| Changing notes and commits | A note can be edited or deleted and a commit deleted, each with undo. The first text stays until it is deleted for good |
 | Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand |
 | Raw activity | Kept until the person chooses a number of days, so the trial loses nothing. Decide on a default of 30 days after it. Accepted entries stay until deleted, and activity stays until its time is accepted or deleted |
 | Private projects | Admins cannot see inside them, and v1 has no audit option. Any later option applies only to projects created after people are told |

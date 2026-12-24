@@ -18,7 +18,7 @@ export function TimeOffTable({ items }: { items: readonly TimeOff[] }) {
   return (
     <>
       <Problem text={problem} />
-      <Table head={["Person", "Dates", "Kind", "Working days", "Status", ""]}>
+      <Table stack head={["Person", "Dates", "Kind", "Working days", "Status", ""]} text={[2, 3, 5]}>
         {items.map((item) => (
           <tr key={item.id}>
             <th scope="row">
@@ -77,7 +77,7 @@ export function TimeOffPage() {
           <h2>Coming up</h2>
           {coming.length > 0 ? <TimeOffTable items={coming} /> : <p className="muted">No time off is planned.</p>}
           <h2>Working days in {year}</h2>
-          <Table head={["Person", "Allowed", "Taken or approved", "Left", ...(manages ? [""] : [])]}>
+          <Table stack head={["Person", "Allowed", "Taken or approved", "Left", ...(manages ? [""] : [])]}>
             {loaded.people.map((person) => {
               const used = daysAway(loaded.timeOff, person.id, `${year}-01-01`, `${year}-12-31`);
               return (
@@ -156,7 +156,7 @@ function AskForm({ today, approved, onClose }: { today: string; approved: boolea
           </label>
         </div>
         <p className="muted">
-          {firstDay && lastDay >= firstDay && `${workingDays({ firstDay, lastDay })} working days, Monday to Friday. `}
+          {firstDay && lastDay >= firstDay && `${workingDays({ firstDay, lastDay })} working ${workingDays({ firstDay, lastDay }) === 1 ? "day" : "days"}, Monday to Friday. `}
           It lowers the free hours in Forecast{approved ? "" : " once it is approved"}.
         </p>
         <Problem text={form.problem} />

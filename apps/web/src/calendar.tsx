@@ -1,4 +1,4 @@
-import { formatDuration, shortKey, total, type Item, type Range } from "@kavri/core";
+import { formatDuration, isLong, isRecorded, isWaiting, shortKey, total, type Item, type Range } from "@kavri/core";
 import { useLayoutEffect, useRef } from "react";
 import { clock, hourLabel, shortDay, timesOf } from "./format.js";
 import { useShared } from "./shared.js";
@@ -112,12 +112,13 @@ function CalendarBlock(props: { block: Block; live: boolean; tone: number; top: 
   const second = task ? `${task.key} ${task.name}` : item.context.branch;
   const { live, height } = props;
   const length = formatDuration(item.end - item.start);
-  const state = live ? "running" : item.status === "draft" ? "to accept" : "accepted";
+  const state = live ? "running" : isWaiting(item) ? "to accept" : isRecorded(item) ? "recorded" : "accepted";
+  const project = find(catalog.projects, item.projectId);
   const text = `${shortKey(item.context.key)}${item.context.branch ? `, ${item.context.branch}` : ""}${
-    task ? `, ${item.status === "draft" ? "probably " : ""}${task.key} ${task.name}` : ""
-  }, ${
+    task ? `, ${isWaiting(item) ? "probably " : ""}${task.key} ${task.name}` : ""
+  }${project ? `, ${project.name}` : ""}, ${
     live ? `since ${clock.format(item.start)}` : timesOf(item)
-  }, ${length}, ${state}`;
+  }, ${length}, ${state}${isLong(item) ? ". Long: check this" : ""}`;
   const inside = height >= ROOM_FOR_NAME && (
     <>
       <span className="first">
@@ -125,10 +126,11 @@ function CalendarBlock(props: { block: Block; live: boolean; tone: number; top: 
         <span>{length}</span>
       </span>
       {height >= ROOM_FOR_BRANCH && <span className="name">{live ? "Running" : second}</span>}
+      {isLong(item) && <span className="long">Long</span>}
     </>
   );
   const shared = {
-    className: `block tone-${props.tone} ${live ? "live" : item.status}`,
+    className: `block tone-${props.tone} ${live ? "live" : isWaiting(item) ? "draft" : "accepted"}`,
     style: { top: props.top, height },
     title: text,
   };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Me, Person } from "./api.js";
 import { Icon } from "./icons.js";
-import { To } from "./shared.js";
+import { Table, To } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 const STATUS = { invited: "Invited", active: "Active", disabled: "Turned off" };
@@ -39,21 +39,11 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
           <Icon name="add" /> Add person
         </button>
       </div>
-      <p className="muted">Everyone has their own time and devices. Owners see someone's time only on projects that need review, once that person submits it.</p>
+      <p className="intro">Everyone has their own time and devices. Owners see someone's time only once they submit it on a project that needs review.</p>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
       {people && (
-        <div className="scroll framed">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Status</th>
-                <th>Role</th>
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
+        <Table stack head={["Name", "Status", "Role", ""]} text={[2, 3]}>
               {people.map((person) => (
                 <tr key={person.id} className={person.status === "disabled" ? "off-row" : ""}>
                   <th scope="row">
@@ -107,9 +97,7 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+        </Table>
       )}
       <p className="muted footnote">
         <strong>User:</strong> tracks their own time. <strong>Owner:</strong> also manages people, clients, projects, and plans, reviews time, and decides on time off.

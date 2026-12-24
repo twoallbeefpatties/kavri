@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Api, Device } from "./api.js";
 import { agoText, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
+import { Table } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 type Open = { kind: "add" } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
@@ -29,25 +30,15 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
           <Icon name="add" /> Add device
         </button>
       </div>
-      <p className="muted">
-        VS Code and the command line send your time here. Each one needs its own device. You do not need one for this web
-        app. A script can use a device's token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
+      <p className="intro">
+        VS Code and the command line each need their own device. This web app needs none. A script can use a device's
+        token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
       </p>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
       {devices?.length === 0 && <p className="empty">No devices yet. Add one to start recording time.</p>}
       {devices && devices.length > 0 && (
-        <div className="scroll framed">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Last connected</th>
-                <th>Added</th>
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
+        <Table stack head={["Name", "Last connected", "Added", ""]} text={[2, 3]}>
               {devices.map((device) => (
                 <tr key={device.id}>
                   <th scope="row">{device.name}</th>
@@ -63,9 +54,7 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+        </Table>
       )}
 
       {(open?.kind === "add" || open?.kind === "rename") && (

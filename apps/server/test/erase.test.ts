@@ -63,6 +63,21 @@ const seen = async (who: string) => {
 const erase = (who: string, from: number, to: number, preview = false) =>
   web(who, "POST", "/erase", { from: T0 + from * MIN, to: T0 + to * MIN, preview });
 
+it("takes a changed note's words along, though the change was made later", async () => {
+  await work(zach, 0, 60);
+  await mark(zach, "note", 25, { text: "first words" });
+  await mark(zach, "note", 90, { text: "kept" });
+  const { notes } = await web(zach, "GET", `/review?from=${T0}&to=${T0 + DAY}`);
+  await mark(zach, "edit", 5000, { target: notes[0].id, text: "secret edit" });
+  await mark(zach, "edit", 30, { target: notes[1].id, text: "kept edit" });
+  expect((await erase(zach, 0, 61)).notes).toBe(1);
+  for (const path of ["db.sqlite", "db.sqlite-wal"].map((name) => join(folder, name))) {
+    if (existsSync(path)) expect(readFileSync(path).includes("secret edit")).toBe(false);
+  }
+  const after = await web(zach, "GET", `/review?from=${T0}&to=${T0 + DAY}`);
+  expect(after.notes.map(({ text }: { text: string }) => text)).toEqual(["kept edit"]);
+});
+
 describe("one entry", () => {
   it("goes for good with what was recorded in it, and time around it stays the same", async () => {
     await work(zach, 0, 60);

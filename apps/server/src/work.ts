@@ -196,7 +196,17 @@ export class Work {
         archived_at: archivedAt(changes.archived, now),
       });
       // Time that was still waiting is no one else's business now. What was already reviewed stays as it was.
-      if (changes.needsReview === false) this.#run("DELETE FROM reviews WHERE project_id = ? AND status <> 'reviewed'", id);
+      if (changes.needsReview === false) {
+        this.#run("DELETE FROM reviews WHERE project_id = ? AND status <> 'reviewed'", id);
+        // A reviewed week ends with its last entry, so that later time in it can still be saved.
+        this.#run(
+          `UPDATE reviews SET end_at = MIN(end_at, COALESCE((SELECT MAX(entries.start_at) + 1 FROM entries
+             WHERE entries.user_id = reviews.user_id AND entries.project_id = reviews.project_id
+             AND entries.status = 'accepted' AND entries.agent_id IS NULL
+             AND entries.start_at >= reviews.start_at AND entries.start_at < reviews.end_at), start_at + 1)) WHERE project_id = ?`,
+          id,
+        );
+      }
       if (changes.repos) this.#setRepos(id, changes.repos);
     });
   }

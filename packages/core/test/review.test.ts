@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSessions, draftsFrom, type ActivityEvent, type TimeEntry } from "../src/index.js";
+import { buildSessions, draftsFrom, isLong, LONG_MS, type ActivityEvent, type TimeEntry } from "../src/index.js";
 
 const event = (id: string, at: number, extra: Partial<ActivityEvent> = {}): ActivityEvent => ({
   id,
@@ -53,5 +53,21 @@ describe("draftsFrom", () => {
     const both = [...events, event("x", 100, agent), event("y", 200, agent)];
     expect(ranges(both, [entry(100, 200)])).toEqual([[100, 200]]);
     expect(ranges(both, [entry(100, 200), entry(100, 200, agent)])).toEqual([]);
+  });
+});
+
+describe("isLong", () => {
+  const item = (length: number, more: object = {}) =>
+    ({ id: "a", status: "accepted", automatic: true, actor: { type: "person" }, context: { key: "app" }, start: 0, end: length, timeZone: "UTC", corrected: false, ...more }) as TimeEntry;
+
+  it("points out recorded time that went on without a break", () => {
+    expect(isLong(item(LONG_MS - 1))).toBe(false);
+    expect(isLong(item(LONG_MS))).toBe(true);
+  });
+
+  it("does not question a person's decision, or an agent", () => {
+    expect(isLong(item(LONG_MS, { automatic: false }))).toBe(false);
+    expect(isLong(item(LONG_MS, { status: "deleted", automatic: false }))).toBe(false);
+    expect(isLong(item(LONG_MS, { actor: { type: "agent", id: "claude" } }))).toBe(false);
   });
 });

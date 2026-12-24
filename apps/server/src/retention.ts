@@ -87,7 +87,7 @@ export function erase(store: Store, person: Person, webDevice: string, range: Ra
     }
     const crosses = ({ start, end = Infinity }: { start: number; end?: number }) => start < from || end > to;
     if ([...entries, ...drafts, ...timers].some(crosses)) {
-      throw new ApiError(409, "reaches_outside", "Something here starts earlier or ends later. Accept or delete recorded time next to it, or choose more days, then try again.");
+      throw new ApiError(409, "reaches_outside", "Something here starts earlier or ends later. Choose more days, or split it first, then try again.");
     }
 
     const erased: Erased = {

@@ -54,7 +54,7 @@ const plural = (count: number, one: string, many = `${one}s`) => (count === 0 ? 
 export function describeErased({ entries, drafts, activity, timers, notes, commits }: Erased): string {
   const parts = [
     ...plural(entries, "accepted or deleted entry", "accepted or deleted entries"),
-    ...plural(drafts, "stretch still to accept", "stretches still to accept"),
+    ...plural(drafts, "stretch not saved yet", "stretches not saved yet"),
     ...plural(activity, "recorded signal"),
     ...plural(timers, "timer"),
     ...plural(notes, "note"),

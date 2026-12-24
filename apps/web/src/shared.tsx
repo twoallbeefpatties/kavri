@@ -1,5 +1,5 @@
 import type { WorkContext } from "@kavri/core";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
 import { shiftDay } from "./day.js";
 import { useAction } from "./ui.js";
@@ -94,10 +94,22 @@ export function PersonLink({ id }: { id: string | null | undefined }) {
   return person ? <To to={`dashboards/${person.id}`}>{person.name}</To> : <>Nobody yet</>;
 }
 
-export function Table({ head, children, plain = false }: { head: string[]; children: ReactNode; plain?: boolean }) {
+/** `text` names the columns that hold words, counted from 1. They line up on the left, and numbers on the right. */
+export function Table(props: { head: string[]; children: ReactNode; plain?: boolean; text?: number[]; stack?: boolean }) {
+  const { head, children, plain = false, text = [], stack = false } = props;
+  const table = useRef<HTMLTableElement>(null);
+  // On a phone a stacked table shows each row as a card, where a cell needs its heading beside it.
+  useLayoutEffect(() => {
+    if (!stack) return;
+    for (const row of table.current?.tBodies[0]?.rows ?? []) {
+      [...row.cells].forEach((cell, index) => {
+        if (index > 0 && head[index]) cell.dataset.label = head[index];
+      });
+    }
+  });
   return (
-    <div className={plain ? "scroll framed plain" : "scroll framed"}>
-      <table>
+    <div className={`scroll framed${plain ? " plain" : ""}${stack ? " cards" : ""}`}>
+      <table ref={table} className={textColumns(text)}>
         <thead>
           <tr>
             {head.map((name) => (
@@ -112,6 +124,8 @@ export function Table({ head, children, plain = false }: { head: string[]; child
     </div>
   );
 }
+
+export const textColumns = (columns: number[]) => columns.map((column) => `text-${column}`).join(" ");
 
 export function Meter({ part }: { part: number }) {
   return (

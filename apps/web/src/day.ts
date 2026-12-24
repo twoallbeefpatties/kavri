@@ -1,4 +1,5 @@
 import {
+  isRecorded,
   sameActor,
   total,
   type Actor,
@@ -213,11 +214,11 @@ export interface TimeFields extends Range {
 export type SavePlan =
   | { problem: "order" | "future" }
   | { problem: "overlap"; with: TimeEntry }
-  | { change: Change & { saved: TimeEntry }; replaces: string[]; /** Recorded time from elsewhere it now covers. */ covered: number };
+  | { change: Change & { saved: TimeEntry }; replaces: string[]; /** Recorded time from elsewhere it now covers. */ covered: number; /** What was cut off, saved as deleted. */ cut: TimeEntry[] };
 
 /**
  * Checks new or edited time against everything around it.
- * Recorded time gives way to what a person enters, but another decision never does.
+ * Recorded time gives way to what a person enters, even once accepted by itself, but another decision never does.
  */
 export function planSave(
   target: Item | undefined,
@@ -235,18 +236,34 @@ export function planSave(
   );
   const entries = others.filter((item): item is TimeEntry => item.status !== "draft");
   // Deleted time can be used again, but only whole, or the rest of it would come back.
-  const blocking = entries.find((entry) => entry.status === "accepted" || entry.start < start || entry.end > end);
+  const blocking = entries.find((entry) => !entry.automatic && (entry.status === "accepted" || entry.start < start || entry.end > end));
   if (blocking) return { problem: "overlap", with: blocking };
 
-  const drafts = around.filter((item) => item.status === "draft" && sameActor(item.actor, actor));
+  const recorded = around.filter((item) => isRecorded(item) && sameActor(item.actor, actor));
   const already = target ? { start: Math.max(start, target.start), end: Math.min(end, target.end) } : undefined;
   const saved: TimeEntry = target
     ? decide(target, { status: "accepted", context, links, range }, options.newId)
     : // The recording missed it, so it counts as a correction.
       { id: options.newId(), status: "accepted", actor, context, start, end, timeZone: options.timeZone, ...linksOf(links), corrected: true };
+  // The recording is still there, so without this the part that was cut off would be accepted again.
+  const cut = [
+    { start: target?.start ?? start, end: Math.min(target?.end ?? start, start) },
+    { start: Math.max(target?.start ?? end, end), end: target?.end ?? end },
+  ]
+    .filter((part) => target && target.status !== "deleted" && part.end > part.start)
+    .map((part): TimeEntry => ({ ...decide(target!, { status: "deleted", range: part }, options.newId), id: options.newId(), corrected: false, automatic: true }));
   return {
+    cut,
     change: { saved, before: [...(target && target.status !== "draft" ? [target] : []), ...entries] },
-    replaces: entries.map((entry) => entry.id),
-    covered: total(drafts, range) - (already ? total(drafts, already) : 0),
+    // Recorded time can reach further, and the server keeps what is left of it.
+    replaces: entries.filter((entry) => !entry.automatic).map((entry) => entry.id),
+    covered: total(recorded, range) - (already ? total(recorded, already) : 0),
   };
+}
+
+/** Where a key takes the timesheet: arrows step by what the view shows, and T comes back to today. */
+export function keyStep(key: string, view: "calendar" | "week" | "day", date: Date, now: Date): Date | undefined {
+  if (key === "t" || key === "T") return now;
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;
+  return shiftDay(date, (key === "ArrowLeft" ? -1 : 1) * (view === "day" ? 1 : 7));
 }

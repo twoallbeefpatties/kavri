@@ -24,6 +24,18 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
+
   audit:
     runs-on: ubuntu-latest
     steps:
