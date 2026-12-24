@@ -112,31 +112,32 @@ Backups made earlier still hold what you delete until they are replaced, 14 days
 
 ### Behind Traefik
 
-Kavri has no HTTPS of its own, so let Traefik add it. Put this in `compose.override.yaml` next to `compose.yaml`, and change the address, network, and certificate resolver to yours:
+Kavri has no HTTPS of its own, so let Traefik add it. Copy [deploy/compose.yaml](deploy/compose.yaml) to the server. It runs the image from the latest release, so the server does not need this repo. Put a file named `.env` next to it:
 
-```yaml
-services:
-  kavri:
-    # Only Traefik can reach it. Docker Compose 2.24 or newer.
-    ports: !reset []
-    networks: [traefik]
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=traefik
-      - traefik.http.routers.kavri.rule=Host(`kavri.example.com`)
-      - traefik.http.routers.kavri.entrypoints=websecure
-      - traefik.http.routers.kavri.tls.certresolver=letsencrypt
-      - traefik.http.services.kavri.loadbalancer.server.port=4170
+```sh
+KAVRI_DOMAIN=kavri.example.com
+# The Docker network Traefik is on. This is the default.
+TRAEFIK_NETWORK=t3_proxy
+# Encrypts every backup. See Backups above.
+KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
+# Stay on one release instead of the latest.
+# KAVRI_VERSION=0.1.0
+```
 
-networks:
-  traefik:
-    external: true
+Then start it. Run the same line to update:
+
+```sh
+docker compose pull && docker compose up --detach
 ```
 
 - On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
 - Give VS Code and the CLI the same `https://` address.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code and the CLI, which only send a device token. An `ipAllowList` does not.
+
+### Release an image
+
+Publish a release on GitHub with a tag such as `v0.1.0`. GitHub Actions then builds `ghcr.io/twoallbeefpatties/kavri` for x86-64 and tags it `0.1.0`, `0.1`, and `latest`. A tag such as `v0.1.0-rc.1` does not become `latest`.
 
 ### Without Docker
 

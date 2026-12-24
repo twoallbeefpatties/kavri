@@ -8,6 +8,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
 - `docker compose up --build --detach` runs the server in the background, with its data in the `kavri_data` volume. This is the live copy. Never run `down --volumes` on it, and use another project name (`-p`) and `KAVRI_PORT` for tests.
+- Publishing a GitHub release tagged like `v0.1.0` builds the image on ghcr.io (`release.yml`). `deploy/compose.yaml` runs it behind Traefik; keep it in step with `compose.yaml`.
 - Add devices in the web app. `docker compose run --rm kavri device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
 - `npm run server -- device add <name>` works the same way without Docker. `npm run server` starts the server. These use the separate `data` folder.
 - `npm run dev -w @kavri/web` runs the page with live reload, using the server on port 4170.

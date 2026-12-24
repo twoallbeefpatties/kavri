@@ -1,0 +1,43 @@
+# Kavri behind Traefik, from the image each GitHub release publishes. Copy this file to the server.
+# Put at least KAVRI_DOMAIN in a file named .env next to it.
+name: kavri
+
+services:
+  kavri:
+    image: ghcr.io/twoallbeefpatties/kavri:${KAVRI_VERSION:-latest}
+    restart: unless-stopped
+    # No ports: only Traefik can reach it.
+    networks: [proxy]
+    volumes:
+      # A Docker volume, not a network share, which SQLite is not safe on.
+      - data:/data
+      # A volume too, unless .env sets KAVRI_BACKUP_FOLDER to a folder that user 1000 can write to.
+      - ${KAVRI_BACKUP_FOLDER:-backups}:/backups
+    environment:
+      KAVRI_BACKUP_PASSWORD: ${KAVRI_BACKUP_PASSWORD:-}
+      KAVRI_BACKUP_KEEP: ${KAVRI_BACKUP_KEEP:-14}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-t3_proxy}
+      traefik.http.routers.kavri-rtr.rule: Host(`${KAVRI_DOMAIN:?Set KAVRI_DOMAIN in .env}`)
+      traefik.http.routers.kavri-rtr.entrypoints: websecure
+      # Only if the websecure entrypoint does not set a certificate resolver itself:
+      # traefik.http.routers.kavri-rtr.tls.certresolver: dns-cloudflare
+      traefik.http.routers.kavri-rtr.service: kavri-service
+      traefik.http.services.kavri-service.loadbalancer.server.port: "4170"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  proxy:
+    name: ${TRAEFIK_NETWORK:-t3_proxy}
+    external: true
+
+volumes:
+  data:
+  backups:
