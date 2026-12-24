@@ -60,7 +60,7 @@ v1 is the server, web app, VS Code extension, and CLI, on Windows, macOS, and Li
 | Git context | Attach repo, branch, and commits, and map repos to projects with rules set once |
 | Parallel work | Count only the focused window as the user’s time |
 | Daily review | Accept, merge, split, relabel, delete, reclaim idle gaps, and undo |
-| Manual tracking | Start and stop a timer, or enter time by hand, from the web app or CLI |
+| Manual tracking | Start and stop a timer, or enter time by hand, from the web app, VS Code, or CLI |
 | Reports | Show time by day, project, repo, and branch, plus a weekly summary |
 | Data ownership | Full export, CSV import, real deletion, and a retention setting for raw activity |
 | Deployment | Docker Compose, with backup, restore, and safe database migrations |

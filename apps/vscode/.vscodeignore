@@ -1,4 +1,7 @@
 **
 !dist/extension.cjs
+!dist/sidebar.js
+!dist/settings.js
+!media/**
 !package.json
 !README.md

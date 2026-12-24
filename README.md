@@ -64,7 +64,7 @@ npm run server
 | `GET /openapi.json` | Describes the API |
 | `POST /v1/events` | Saves activity. Sending the same event twice is safe |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
-| `POST /v1/marks` | Starts or stops a timer, or adds a note. Safe to repeat |
+| `POST /v1/marks` | Starts or stops a timer, adds a note, or marks a pause in recording. Safe to repeat |
 | `GET /v1/timer` | Returns the running timer and the last one that ended |
 | `GET /v1/review?from=&to=` | Returns what is left to review and what was decided |
 | `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time |

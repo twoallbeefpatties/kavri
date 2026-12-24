@@ -2,6 +2,7 @@ export { DiskQueue } from "./disk-queue.js";
 export {
   checkConnection,
   currentTimer,
+  loadReview,
   sendEvents,
   sendMarks,
   type Connection,

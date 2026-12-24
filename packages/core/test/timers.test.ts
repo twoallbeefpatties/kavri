@@ -22,6 +22,11 @@ describe("buildTimers", () => {
     expect(shape([stop(5), start(10), note, stop(20), stop(25)])).toEqual([["app", 10, 20]]);
   });
 
+  it("keeps a timer running through a pause in recording", () => {
+    const pause = { id: "p", at: 12, kind: "pause", ...base } as Mark;
+    expect(shape([start(10), pause, stop(20)])).toEqual([["app", 10, 20]]);
+  });
+
   it("gives the same timers when offline marks arrive late", () => {
     const marks = [start(10, "a"), stop(20), start(30, "b"), start(40, "c")];
     expect(shape([...marks].reverse())).toEqual(shape(marks));

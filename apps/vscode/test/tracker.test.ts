@@ -1,0 +1,158 @@
+import { buildTimers, type NewMark } from "@tymora/core";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SharedState } from "../src/shared-state.js";
+import { Tracker } from "../src/tracker.js";
+
+const MIN = 60_000;
+const app = { key: "app", branch: "main" };
+let folder: string;
+let path: string;
+let now: number;
+let marks: NewMark[];
+let tracker: Tracker;
+
+/** A second one is a second window: same file, nothing else in common. */
+const open = () =>
+  new Tracker({
+    state: new SharedState(path),
+    save: (mark) => marks.push(mark),
+    newId: () => `m${marks.length}`,
+    now: () => now,
+    timeZone: () => "UTC",
+  });
+const work = (minutes: number) => {
+  for (let i = 0; i < minutes; i++) {
+    now += MIN;
+    tracker.working();
+  }
+};
+const kinds = () => marks.map((mark) => mark.kind);
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "tymora-state-"));
+  path = join(folder, "state.json");
+  now = 1_000 * MIN;
+  marks = [];
+  tracker = open();
+});
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+describe("timers", () => {
+  it("starts and stops, and other windows see it", () => {
+    tracker.start(app);
+    expect(open().running).toMatchObject({ context: app, start: now });
+    now += 5 * MIN;
+    open().stop();
+    expect(tracker.running).toBeUndefined();
+    expect(buildTimers(marks)).toMatchObject([{ context: app, start: 1_000 * MIN, end: 1_005 * MIN }]);
+  });
+
+  it("takes the server's answer about timers from other devices", () => {
+    const timer = { id: "x", actor: { type: "person" as const }, context: { key: "call" }, start: 5, timeZone: "UTC" };
+    tracker.sync(timer);
+    expect(open().running).toEqual(timer);
+    tracker.sync(undefined);
+    expect(tracker.running).toBeUndefined();
+    expect(marks).toEqual([]);
+  });
+});
+
+describe("pausing", () => {
+  it("ends the session once, and only if there is one", () => {
+    tracker.pause();
+    expect([tracker.paused, kinds()]).toEqual([true, []]);
+    tracker.resume();
+    tracker.recorded();
+    tracker.pause();
+    open().endSession();
+    expect([open().paused, kinds()]).toEqual([true, ["pause"]]);
+  });
+
+  it("does not outlast automatic mode", () => {
+    tracker.recorded();
+    tracker.pause();
+    tracker.becameManual();
+    expect(tracker.paused).toBe(false);
+  });
+});
+
+describe("being away", () => {
+  it("is noticed after 15 minutes, from when the person was last seen", () => {
+    work(1);
+    tracker.start(app);
+    work(3);
+    const left = now;
+    now += 14 * MIN;
+    expect(tracker.awaySince()).toBeUndefined();
+    now += MIN;
+    expect(tracker.awaySince()).toBe(left);
+    tracker.working();
+    expect(tracker.awaySince()).toBeUndefined();
+  });
+
+  it("leaves alone a timer started somewhere else in the meantime", () => {
+    work(1);
+    now += 20 * MIN;
+    tracker.sync({ id: "x", actor: { type: "person" }, context: app, start: now, timeZone: "UTC" });
+    now += 60 * MIN;
+    expect(tracker.awaySince()).toBeUndefined();
+  });
+
+  it("counts work in any window", () => {
+    work(1);
+    tracker.start(app);
+    work(1);
+    now += 14 * MIN;
+    open().working();
+    now += 14 * MIN;
+    expect(tracker.awaySince()).toBeUndefined();
+  });
+});
+
+describe("the reminder to start a timer", () => {
+  it("comes once per stretch of work, with the time it began", () => {
+    work(10);
+    expect(tracker.untimedSince(10, 0)).toBeUndefined();
+    work(1);
+    expect(tracker.untimedSince(10, 0)).toBe(1_001 * MIN);
+    work(20);
+    expect(open().untimedSince(10, 0)).toBeUndefined();
+
+    now += 10 * MIN;
+    work(11);
+    expect(tracker.untimedSince(10, 0)).toBe(now - 10 * MIN);
+  });
+
+  it("never reaches back over a timer, recorded time, or the switch to manual", () => {
+    work(20);
+    tracker.stop();
+    work(5);
+    expect(tracker.untimedSince(5, 0)).toBe(now - 5 * MIN);
+    work(10);
+    expect(tracker.untimedSince(5, now - 6 * MIN)).toBe(now - 6 * MIN);
+    tracker.becameManual();
+    work(4);
+    expect(tracker.untimedSince(5, 0)).toBeUndefined();
+  });
+
+  it("does not come while a timer runs, when turned off, or right after sleep", () => {
+    work(20);
+    expect(tracker.untimedSince(0, 0)).toBeUndefined();
+    tracker.start(app);
+    expect(tracker.untimedSince(5, 0)).toBeUndefined();
+    tracker.sync(undefined);
+    now += 8 * 60 * MIN;
+    expect(tracker.untimedSince(5, 0)).toBeUndefined();
+  });
+});
+
+it("starts over from a damaged file, and keeps the file private", () => {
+  writeFileSync(path, '{"paused": tr');
+  expect(tracker.paused).toBe(false);
+  tracker.pause();
+  expect(open().paused).toBe(true);
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+});

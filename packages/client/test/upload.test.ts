@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { buildApp } from "../../../apps/server/src/app.js";
 import { Store } from "../../../apps/server/src/store.js";
-import { checkConnection, currentTimer, DiskQueue, sendEvents, sendMarks, type Connection } from "../src/index.js";
+import { checkConnection, currentTimer, DiskQueue, loadReview, sendEvents, sendMarks, type Connection } from "../src/index.js";
 
 // These run against the real server, so a change to its API shows up here.
 
@@ -126,4 +126,15 @@ it("sends timers and notes, and sets aside ones the server refuses", async () =>
   expect(await currentTimer(connection, person)).toMatchObject({ running: { start: T0, context: { key: "app" } } });
   expect(await currentTimer(connection, { type: "agent", id: "a&b" })).toEqual({});
   expect(await currentTimer({ ...connection, token: "wrong" }, person)).toEqual({ status: "unauthorized" });
+});
+
+it("loads a day, and says so when it cannot", async () => {
+  await sendEvents(connection, [event("a", 0), event("b", 10)]);
+  await sendMarks(connection, [
+    { id: "s", kind: "start", at: T0 + 20 * 60_000, timeZone: "UTC", actor: { type: "person" }, context: { key: "Call" } },
+  ]);
+  const day = await loadReview(connection, T0 - 1, T0 + 3_600_000);
+  expect(day).toMatchObject({ drafts: [{ start: T0, end: T0 + 600_000 }], running: [{ context: { key: "Call" } }] });
+  expect(await loadReview({ ...connection, token: "wrong" }, 0, 1)).toEqual({ status: "unauthorized" });
+  expect(await loadReview({ ...connection, url: "http://127.0.0.1:1" }, 0, 1)).toMatchObject({ status: "unavailable" });
 });

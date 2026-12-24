@@ -1,4 +1,4 @@
-import type { Actor, NewEvent, NewMark, SendResult, Timer } from "@tymora/core";
+import type { Actor, NewEvent, NewMark, Review, SendResult, Timer } from "@tymora/core";
 
 const TIMEOUT_MS = 15_000;
 /** Errors about the records themselves. Any other failure may be temporary, so it is retried. */
@@ -57,6 +57,13 @@ export async function currentTimer(connection: Connection, actor: Actor): Promis
   const reply = await request(connection, `v1/timer${query}`, {});
   if ("status" in reply) return reply;
   if (reply.code === 200 && reply.body) return reply.body;
+  return { status: "unavailable", message: `Unexpected answer from the server (${reply.code})` };
+}
+
+export async function loadReview(connection: Connection, from: number, to: number): Promise<Failure | Review> {
+  const reply = await request(connection, `v1/review?from=${from}&to=${to}`, {});
+  if ("status" in reply) return reply;
+  if (reply.code === 200 && Array.isArray(reply.body?.drafts)) return reply.body;
   return { status: "unavailable", message: `Unexpected answer from the server (${reply.code})` };
 }
 

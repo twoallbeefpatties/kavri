@@ -1,11 +1,14 @@
+import { sameActor } from "./review.js";
 import { isClockAhead } from "./timers.js";
 import type {
   ActivityEvent,
+  Actor,
   IdleGap,
   RejectedEvent,
   Session,
   SessionOptions,
   SessionResult,
+  Timestamp,
   WorkContext,
 } from "./types.js";
 
@@ -23,10 +26,12 @@ export const defaultSessionOptions: Readonly<SessionOptions> = {
  * - Input order does not matter, and duplicate event IDs count once.
  * - All of a person's devices form one stream, so their time is never double counted.
  * - Each agent has its own stream and may overlap the person's.
+ * - A pause ends the session, however soon work starts again.
  */
 export function buildSessions(
   events: readonly ActivityEvent[],
   options: Partial<SessionOptions> = {},
+  pauses: readonly { at: Timestamp; actor: Actor }[] = [],
 ): SessionResult {
   const settings = { ...defaultSessionOptions, ...options };
   for (const [name, value] of Object.entries(settings)) {
@@ -40,9 +45,11 @@ export function buildSessions(
   const gaps: IdleGap[] = [];
 
   for (const stream of splitByActor(accepted)) {
-    const built = foldBriefVisits(buildStream(stream, settings.idleTimeoutMs), settings.briefVisitMs);
+    const { actor } = stream[0]!;
+    const breaks = pauses.filter((pause) => sameActor(pause.actor, actor)).map((pause) => pause.at).sort((a, b) => a - b);
+    const built = foldBriefVisits(buildStream(stream, settings.idleTimeoutMs, breaks), settings.briefVisitMs);
     sessions.push(...built);
-    if (stream[0]?.actor.type === "person") gaps.push(...findGaps(built));
+    if (actor.type === "person") gaps.push(...findGaps(built));
   }
 
   sessions.sort((a, b) => a.start - b.start || compare(a.id, b.id));
@@ -81,14 +88,18 @@ function splitByActor(events: ActivityEvent[]): ActivityEvent[][] {
   return [...streams.values()];
 }
 
-function buildStream(events: ActivityEvent[], idleTimeoutMs: number): Session[] {
+function buildStream(events: ActivityEvent[], idleTimeoutMs: number, breaks: Timestamp[]): Session[] {
   const sessions: Session[] = [];
   let current: Session | undefined;
+  let next = 0;
 
   for (const event of events) {
     const wentIdle = current !== undefined && event.at - current.end > idleTimeoutMs;
 
-    if (current && !wentIdle) {
+    while (current && next < breaks.length && breaks[next]! < current.end) next++;
+    const paused = next < breaks.length && breaks[next]! < event.at;
+
+    if (current && !wentIdle && !paused) {
       // The time up to this event belongs to the work that was already open.
       current.end = event.at;
       if (sameContext(current.context, event.context)) {

@@ -1,27 +1,7 @@
-import { sameActor, type Draft, type TimeEntry, type WorkContext } from "@tymora/core";
-import type { Note, Review } from "./api.js";
-
-/** One line on the page: time still to review, or a decision already made. */
-export type Item = ({ status: "draft" } & Draft) | TimeEntry;
-
-export interface Range {
-  start: number;
-  end: number;
-}
-
-/** Local midnight to local midnight, so days with a clock change are 23 or 25 hours. */
-export function dayRange(date: Date): Range {
-  const at = (days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
-  return { start: at(0), end: at(1) };
-}
+import { sameActor, total, type Item, type Note, type Range, type TimeEntry, type WorkContext } from "@tymora/core";
 
 export function shiftDay(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
-
-export function itemsOf(review: Review): Item[] {
-  const drafts = review.drafts.map((draft) => ({ ...draft, status: "draft" as const }));
-  return [...drafts, ...review.entries].sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 /** One line of a day's list. */
@@ -52,13 +32,6 @@ export function linesOf(items: readonly Item[], notes: readonly Note[]): Line[] 
   }
   addNotes(Infinity);
   return lines;
-}
-
-/** Counts only the part inside the day. Deleted time never counts. */
-export function total(items: readonly Item[], day: Range): number {
-  return items
-    .filter((item) => item.status !== "deleted")
-    .reduce((sum, item) => sum + Math.max(0, Math.min(item.end, day.end) - Math.max(item.start, day.start)), 0);
 }
 
 /** Accepts, relabels, or deletes one item. */
@@ -137,11 +110,4 @@ export function mergedEntry(plan: MergePlan, context: WorkContext, newId: () => 
 
 export function sameContext(a: WorkContext, b: WorkContext) {
   return a.key === b.key && a.branch === b.branch;
-}
-
-export function formatDuration(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return ms > 0 ? "<1m" : "0m";
-  const hours = Math.floor(minutes / 60);
-  return hours === 0 ? `${minutes}m` : `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
 }

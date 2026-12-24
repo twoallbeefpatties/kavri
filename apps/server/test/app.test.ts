@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
@@ -270,6 +271,16 @@ describe("timers and notes", () => {
     expect((await review()).drafts).toEqual(stopped.drafts);
   });
 
+  it("ends the recorded session at a pause, without touching the timer", async () => {
+    await send([event("a", 0), event("b", 5), event("c", 9), event("d", 12)]);
+    expect((await review()).drafts).toEqual([[0, 12]]);
+    await post([mark("pause", 5)]);
+    expect((await review()).drafts).toEqual([[0, 5], [9, 12]]);
+
+    await post([mark("start", 20), mark("pause", 25)]);
+    expect((await timer()).running.start).toBe(T0 + 20 * MIN);
+  });
+
   it("does not offer a long timer's reviewed part again on a later day", async () => {
     const DAY = 24 * 60;
     await post([mark("start", -5 * DAY), mark("stop", 0)]);
@@ -287,7 +298,8 @@ describe("timers and notes", () => {
     ["a start without a label", mark("start", 0, { context: undefined })],
     ["a note without text", mark("note", 0, { text: undefined })],
     ["a stop with a label", mark("stop", 0, { context: { key: "x" } })],
-    ["an unknown kind", mark("pause", 0)],
+    ["a pause with a label", mark("pause", 0, { context: { key: "x" } })],
+    ["an unknown kind", mark("nap", 0)],
     ["an unknown field", mark("stop", 0, { reason: "x" })],
     ["an agent with no ID", mark("stop", 0, { actor: { type: "agent" } })],
   ])("refuses %s and saves nothing", async (_name, bad) => {
@@ -323,6 +335,43 @@ it("describes itself", async () => {
   const spec = (await app.inject("/openapi.json")).json();
   expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions", "/v1/review", "/v1/entries/{id}", "/v1/marks", "/v1/timer"]));
   expect(spec.paths["/v1/events"].post.security).toEqual([{ deviceToken: [] }]);
+});
+
+it("keeps saved marks when a database from before pauses is opened", () => {
+  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const path = join(folder, "old.sqlite");
+  try {
+    const first = new Store(path);
+    const { device } = first.createDevice("laptop");
+    first.close();
+    const old = new DatabaseSync(path);
+    old.exec(`DROP TABLE marks;
+      CREATE TABLE marks (
+        device_id TEXT NOT NULL REFERENCES devices(id), id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note')),
+        at INTEGER NOT NULL, received_at INTEGER NOT NULL, time_zone TEXT NOT NULL,
+        agent_id TEXT, context_key TEXT, branch TEXT, text TEXT, PRIMARY KEY (device_id, id)) STRICT;
+      CREATE INDEX marks_at ON marks(at);
+      PRAGMA user_version = 3;`);
+    const insert = old.prepare("INSERT INTO marks VALUES (?, ?, ?, ?, ?, 'UTC', NULL, ?, ?, ?)");
+    insert.run(device.id, "s", "start", 10, 11, "app", "main", null);
+    insert.run(device.id, "n", "note", 15, 16, null, null, "hi");
+    insert.run(device.id, "e", "stop", 20, 21, null, null, null);
+    old.close();
+
+    const store = new Store(path);
+    expect(store.timerMarks()).toMatchObject([
+      { kind: "start", at: 10, receivedAt: 11, context: { key: "app", branch: "main" } },
+      { kind: "stop", at: 20 },
+    ]);
+    expect(store.notesBetween(0, 100)).toMatchObject([{ text: "hi", at: 15 }]);
+    const pause = { id: "p", kind: "pause" as const, at: 30, timeZone: "UTC", actor: { type: "person" as const } };
+    expect(store.addMarks(device.id, [pause], 30)).toBe(1);
+    expect(store.pausesBetween(0, 100)).toHaveLength(1);
+    store.close();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 it("keeps data after a restart and never writes the token to disk", () => {

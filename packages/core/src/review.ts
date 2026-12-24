@@ -20,6 +20,62 @@ export type Draft = Pick<Session, "id" | "actor" | "context" | "start" | "end" |
   source: "activity" | "timer";
 };
 
+export interface Note {
+  id: string;
+  at: Timestamp;
+  actor: Actor;
+  text: string;
+}
+
+/** What the server knows about a range of time. */
+export interface Review {
+  drafts: Draft[];
+  entries: TimeEntry[];
+  /** Timers that have not stopped, so they cannot be reviewed yet. */
+  running: Timer[];
+  notes: Note[];
+  /** Records set aside because the device clock ran ahead. */
+  rejected: number;
+}
+
+/** One line of a day: time still to review, or a decision already made. */
+export type Item = ({ status: "draft" } & Draft) | TimeEntry;
+
+export interface Range {
+  start: Timestamp;
+  end: Timestamp;
+}
+
+/** Local midnight to local midnight, so days with a clock change are 23 or 25 hours. */
+export function dayRange(date: Date): Range {
+  const at = (days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
+  return { start: at(0), end: at(1) };
+}
+
+export function itemsOf(review: Review): Item[] {
+  const drafts = review.drafts.map((draft) => ({ ...draft, status: "draft" as const }));
+  return [...drafts, ...review.entries].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** Counts only the part inside the day. Deleted time never counts. */
+export function total(items: readonly Item[], day: Range): number {
+  return items
+    .filter((item) => item.status !== "deleted")
+    .reduce((sum, item) => sum + Math.max(0, Math.min(item.end, day.end) - Math.max(item.start, day.start)), 0);
+}
+
+export function formatDuration(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return ms > 0 ? "<1m" : "0m";
+  const hours = Math.floor(minutes / 60);
+  return hours === 0 ? `${minutes}m` : `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/** Saved labels keep the host. Leaving out the usual one makes them easier to scan. */
+export function shortKey(key: string): string {
+  return key.replace(/^github\.com\//, "");
+}
+
 type Block = Pick<Draft, "actor" | "start" | "end">;
 
 /**

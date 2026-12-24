@@ -20,7 +20,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, drafts left to review
 - `packages/client`: disk queue and server calls for clients that run on Node
 - `apps/server`: Fastify API with Node's built-in SQLite
-- `apps/vscode`: extension that records activity, queues it on disk, and uploads it
+- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts` and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/web`: React and Vite review page, served by the server from `apps/web/dist`
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, each with `--json`
 
@@ -46,6 +46,8 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Review decisions are entries that cover a time range. Drafts are whatever recorded time no entry covers. Never link a decision to a session ID, since a late upload can change it.
 - Timer starts, stops, and notes are stored as marks that are only ever added. Timers are worked out from them, so late or retried uploads stay correct.
 - A timer takes the place of recorded activity at the same time.
+- A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under 15 minutes.
+- Device settings are `machine` scoped, so a repo cannot change them. Windows share what they must agree on through `state.json`.
 - Two entries for the same person, or the same agent, never overlap.
 - Refuse unknown API fields rather than dropping them.
 
@@ -54,7 +56,7 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Any active device token can read all sessions. Fine for one person, not for v1.
 - The web app keeps its device token in the browser's local storage. v1 needs real sign-in.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
-- A timer someone forgets to stop cannot be shortened, since review has no split yet. Notes cannot be edited or deleted.
+- A timer someone forgets to stop cannot be shortened in review, which has no split yet. The extension can end it when the person left, in manual mode only. Notes cannot be edited or deleted.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
 - No HTTPS in the server. Use a VPN or a reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.

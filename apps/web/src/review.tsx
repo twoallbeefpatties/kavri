@@ -1,28 +1,31 @@
-import type { TimeEntry, WorkContext } from "@tymora/core";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { newId, SignedOutError, type Api, type Review } from "./api.js";
 import {
   dayRange,
-  decide,
   formatDuration,
   itemsOf,
+  shortKey,
+  total,
+  type Item,
+  type Range,
+  type Review,
+  type TimeEntry,
+  type WorkContext,
+} from "@tymora/core";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { newId, SignedOutError, type Api } from "./api.js";
+import {
+  decide,
   linesOf,
   mergedEntry,
   planMerge,
   SHOW_IDLE_MS,
   shiftDay,
-  total,
-  type Item,
   type Line,
   type MergePlan,
-  type Range,
 } from "./day.js";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 /** Times only. Intl's own range format adds full dates to sessions that cross midnight. */
 const timesOf = ({ start, end }: Range) => `${clock.format(start)} – ${clock.format(end)}`;
-/** Saved labels keep the host. Leaving out the usual one makes them easier to scan. */
-const shortKey = (key: string) => key.replace(/^github\.com\//, "");
 const dateAndClock = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",

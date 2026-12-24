@@ -14,7 +14,13 @@ export type NewMark = {
   at: Timestamp;
   timeZone: string;
   actor: Actor;
-} & ({ kind: "start"; context: WorkContext } | { kind: "stop" } | { kind: "note"; text: string });
+} & (
+  | { kind: "start"; context: WorkContext }
+  | { kind: "stop" }
+  /** Recording was turned off here on purpose, so a session must not carry on across it. Timers are not affected. */
+  | { kind: "pause" }
+  | { kind: "note"; text: string }
+);
 
 export interface Timer {
   /** ID of the mark that started it. */
@@ -36,7 +42,7 @@ export function buildTimers(marks: readonly Mark[]): Timer[] {
   const running = new Map<string, Timer>();
 
   for (const mark of [...marks].sort((a, b) => a.at - b.at)) {
-    if (mark.kind === "note") continue;
+    if (mark.kind !== "start" && mark.kind !== "stop") continue;
     const who = mark.actor.type === "agent" ? `agent:${mark.actor.id}` : "person";
     const current = running.get(who);
     if (current) current.end = mark.at;

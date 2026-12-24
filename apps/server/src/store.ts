@@ -58,6 +58,24 @@ const migrations = [
      PRIMARY KEY (device_id, id)
    ) STRICT;
    CREATE INDEX marks_at ON marks(at);`,
+  // SQLite cannot change a CHECK, so allowing "pause" means copying the table.
+  `CREATE TABLE marks_new (
+     device_id TEXT NOT NULL REFERENCES devices(id),
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note', 'pause')),
+     at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL,
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT,
+     branch TEXT,
+     text TEXT,
+     PRIMARY KEY (device_id, id)
+   ) STRICT;
+   INSERT INTO marks_new SELECT * FROM marks ORDER BY rowid;
+   DROP TABLE marks;
+   ALTER TABLE marks_new RENAME TO marks;
+   CREATE INDEX marks_at ON marks(at);`,
 ];
 
 export class Store {
@@ -178,7 +196,11 @@ export class Store {
 
   /** Every start and stop, since a timer may have started long before the day being read. */
   timerMarks(): Mark[] {
-    return this.#marks("kind <> 'note'");
+    return this.#marks("kind IN ('start', 'stop')");
+  }
+
+  pausesBetween(from: number, to: number): Mark[] {
+    return this.#marks("kind = 'pause' AND at >= ? AND at <= ?", from, to);
   }
 
   notesBetween(from: number, to: number): (Mark & { kind: "note" })[] {
@@ -200,7 +222,7 @@ export class Store {
         };
         if (row.kind === "start") return { ...shared, kind: "start", context };
         if (row.kind === "note") return { ...shared, kind: "note", text: String(row.text) };
-        return { ...shared, kind: "stop" };
+        return { ...shared, kind: row.kind === "pause" ? "pause" : "stop" };
       });
   }
 

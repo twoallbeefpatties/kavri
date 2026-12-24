@@ -9,9 +9,11 @@ export interface WindowState {
 }
 
 export interface RecorderOptions {
-  /** The repo and branch in front of the user, or undefined if there is none yet. */
+  /** The repo and branch to record, or undefined if nothing should be. */
   context: () => WorkContext | undefined;
   save: (event: NewEvent) => void;
+  /** Called whenever the person is seen working, also when nothing is recorded. */
+  working?: () => void;
   newId: () => string;
   now?: () => number;
   timeZone?: () => string;
@@ -30,6 +32,7 @@ export class Recorder {
   constructor(options: RecorderOptions) {
     this.#options = {
       now: Date.now,
+      working: () => {},
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...options,
     };
@@ -49,6 +52,11 @@ export class Recorder {
     if (context && (context.key !== this.#last?.key || context.branch !== this.#last.branch)) this.#record();
   }
 
+  /** Records this moment, so time is exact up to a pause and from the end of one. */
+  recordNow() {
+    if (this.#working()) this.#record();
+  }
+
   /** Call every HEARTBEAT_MS. */
   tick() {
     const now = this.#options.now();
@@ -63,6 +71,7 @@ export class Recorder {
   }
 
   #record() {
+    this.#options.working();
     const context = this.#options.context();
     if (!context) return;
     this.#last = context;

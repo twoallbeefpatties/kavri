@@ -25,6 +25,34 @@ const shape = (events: ActivityEvent[], options = {}) =>
     (s.end - T0) / MIN,
   ]);
 
+describe("a pause", () => {
+  const paused = (events: ActivityEvent[], ...pauses: { at: number; actor: ActivityEvent["actor"] }[]) =>
+    buildSessions(events, {}, pauses).sessions.map((s) => [s.context.key, (s.start - T0) / MIN, (s.end - T0) / MIN]);
+  const at = (minute: number, actor: ActivityEvent["actor"] = { type: "person" }) => ({ at: T0 + minute * MIN, actor });
+
+  it("ends the session, however soon work starts again", () => {
+    expect(paused([event(0), event(5), event(9), event(10)], at(5))).toEqual([["app", 0, 5], ["app", 9, 10]]);
+    expect(paused([event(0), event(5), event(9)], at(6))).toEqual([["app", 0, 5], ["app", 9, 9]]);
+  });
+
+  it("does not lead to time being added to other work", () => {
+    expect(paused([event(0, "a"), event(5, "b"), event(6, "b")], at(1))).toEqual([["a", 0, 0], ["b", 5, 6]]);
+  });
+
+  it("changes nothing before or after the activity, or for someone else", () => {
+    const events = [event(0), event(5)];
+    expect(paused(events, at(-1), at(5), at(9), at(2, { type: "agent", id: "x" }))).toEqual([["app", 0, 5]]);
+  });
+
+  it("works several times, in any order", () => {
+    expect(paused([event(0), event(2), event(4), event(6)], at(5), at(1))).toEqual([
+      ["app", 0, 0],
+      ["app", 2, 4],
+      ["app", 6, 6],
+    ]);
+  });
+});
+
 describe("buildSessions", () => {
   it("returns nothing for no activity", () => {
     expect(buildSessions([])).toEqual({ sessions: [], gaps: [], rejected: [] });

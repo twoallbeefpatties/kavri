@@ -1,6 +1,6 @@
 # Tymora for VS Code
 
-Records when you work in VS Code, with the repo and branch, and sends it to your own Tymora server.
+Tracks your time in VS Code, automatically or with timers, and sends it to your own Tymora server.
 
 ## Install
 
@@ -18,13 +18,39 @@ In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.
 
+## Track time
+
+Each device uses one of two modes. Switch in the Tymora sidebar, the status bar menu, or the device settings.
+
+- **Automatic** records while you work. You can still start a timer for a call or other work, and it takes the place of recorded activity.
+- **Manual** records only while a timer you started is running. If you work for 10 minutes without one, it offers to start a timer from when you began.
+
+The status bar shows the current session or timer. Click it for a menu to start, stop, pause, add a note, or review the day. The sidebar has the same, plus today's list with a button to start any of it again.
+
+A timer is the same one everywhere, so you can start it here and stop it with the CLI.
+
+## Settings
+
+Run **Tymora: Device Settings**, or use the gear in the sidebar. They are also in VS Code's own settings under Tymora. They stay on this computer: Settings Sync does not copy them, and a repo cannot change them.
+
+| Setting | Default |
+| --- | --- |
+| Mode | Automatic |
+| Repos to skip (automatic) | None |
+| Reminder to start a timer (manual) | After 10 minutes |
+| Away for 15 minutes while a timer runs (manual) | Ask |
+| Fill in the open repo when starting a timer | On |
+| Show the time in the status bar | On |
+
 ## What it records
 
-One small record a minute while the window has focus and you are using the keyboard or mouse, plus one when you return to the window or switch repo or branch. Each holds a random ID, the time and time zone, and:
+In automatic mode, one small record a minute while the window has focus and you are using the keyboard or mouse, plus one when you return to the window or switch repo or branch. Each holds a random ID, the time and time zone, and:
 
 - the git remote, such as `github.com/owner/repo`, without any login details
 - the branch
 - the folder's name, such as `local/notes`, when there is no usable remote
+
+Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped, so the session ends there.
 
 It never records code, file names, or paths.
 
@@ -34,5 +60,7 @@ Records are saved on this computer first and removed only once the server confir
 
 ## Limits
 
+- Pausing lasts until you resume, also after a restart. The status bar shows "Paused".
+- The idle time that ends a session is 15 minutes on every device.
 - VS Code reports you as active for up to about 100 seconds after your last key press or click, and longer while it shows progress on a task. Sessions can end that much late.
 - In remote windows (SSH, containers), the extension runs on the remote machine, so the server must be reachable from there.

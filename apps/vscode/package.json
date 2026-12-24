@@ -16,12 +16,40 @@
     "virtualWorkspaces": true
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "tymora", "title": "Tymora", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "tymora": [{ "id": "tymora.sidebar", "name": "Time", "type": "webview", "icon": "media/icon.svg" }]
+    },
     "commands": [
+      { "command": "tymora.menu", "title": "Show Menu", "category": "Tymora" },
+      { "command": "tymora.startTimer", "title": "Start Timer", "category": "Tymora" },
+      { "command": "tymora.stopTimer", "title": "Stop Timer", "category": "Tymora" },
+      { "command": "tymora.addNote", "title": "Add a Note", "category": "Tymora" },
+      { "command": "tymora.pause", "title": "Pause Recording", "category": "Tymora" },
+      { "command": "tymora.resume", "title": "Resume Recording", "category": "Tymora" },
+      { "command": "tymora.useAutomatic", "title": "Track Time Automatically", "category": "Tymora" },
+      { "command": "tymora.useManual", "title": "Track Time With Timers Only", "category": "Tymora" },
+      { "command": "tymora.reviewToday", "title": "Review Today in Browser", "category": "Tymora" },
+      { "command": "tymora.openSettings", "title": "Device Settings", "category": "Tymora", "icon": "$(gear)" },
+      { "command": "tymora.chooseSkippedRepos", "title": "Choose Repos to Skip", "category": "Tymora" },
+      { "command": "tymora.changeServer", "title": "Change Server", "category": "Tymora" },
       { "command": "tymora.connect", "title": "Connect to Server", "category": "Tymora" },
       { "command": "tymora.disconnect", "title": "Forget Device Token", "category": "Tymora" },
       { "command": "tymora.retryRefused", "title": "Retry Refused Activity", "category": "Tymora" },
       { "command": "tymora.showLog", "title": "Show Log", "category": "Tymora" }
     ],
+    "menus": {
+      "view/title": [{ "command": "tymora.openSettings", "when": "view == tymora.sidebar", "group": "navigation" }],
+      "commandPalette": [
+        { "command": "tymora.stopTimer", "when": "tymora.running" },
+        { "command": "tymora.pause", "when": "tymora.mode == automatic && !tymora.paused" },
+        { "command": "tymora.resume", "when": "tymora.mode == automatic && tymora.paused" },
+        { "command": "tymora.useAutomatic", "when": "tymora.mode == manual" },
+        { "command": "tymora.useManual", "when": "tymora.mode == automatic" }
+      ]
+    },
     "configuration": {
       "title": "Tymora",
       "properties": {
@@ -30,13 +58,61 @@
           "default": "http://127.0.0.1:4170",
           "scope": "application",
           "description": "Address of your Tymora server. The device token is sent here, so use HTTPS or a VPN unless the server is on this computer."
+        },
+        "tymora.trackingMode": {
+          "type": "string",
+          "enum": ["automatic", "manual"],
+          "enumDescriptions": [
+            "Records while you work in VS Code. You can still start a timer for calls and other work.",
+            "Records only while a timer you started is running."
+          ],
+          "default": "automatic",
+          "scope": "machine",
+          "order": 1,
+          "description": "How this device tracks time."
+        },
+        "tymora.skipRepos": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine",
+          "description": "Repos that automatic recording leaves out, such as github.com/owner/repo."
+        },
+        "tymora.remindAfterMinutes": {
+          "type": "number",
+          "minimum": 0,
+          "default": 10,
+          "scope": "machine",
+          "description": "In manual mode, offer to start a timer after this many minutes of work without one. 0 turns this off."
+        },
+        "tymora.whenAway": {
+          "type": "string",
+          "enum": ["ask", "keep", "stop"],
+          "enumDescriptions": ["Ask me when I am back.", "Keep the time.", "Stop the timer when I left."],
+          "default": "ask",
+          "scope": "machine",
+          "description": "In manual mode, what to do with a running timer after 15 minutes with no use of VS Code."
+        },
+        "tymora.fillLabel": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Fill in the open repo when starting a timer."
+        },
+        "tymora.showTime": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Show the time in the status bar, not only the icon."
         }
       }
     }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.cjs",
-    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run build:extension && npm run build:pages",
+    "build:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.cjs",
+    "build:pages": "esbuild src/webview/sidebar.ts src/webview/settings.ts --bundle --platform=browser --format=iife --target=es2022 --outdir=dist",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/webview/tsconfig.json",
     "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository --out dist/tymora.vsix"
   },
   "devDependencies": {

@@ -96,3 +96,17 @@ it("does not count waking from sleep as work", () => {
   tick();
   expect(saved).toHaveLength(2);
 });
+
+it("says the person is working even when nothing is recorded", () => {
+  let seen = 0;
+  context = undefined;
+  recorder = new Recorder({ context: () => context, save: (event) => saved.push(event), newId: () => "x", now: () => now, working: () => seen++ });
+  recorder.recordNow();
+  expect(seen).toBe(0);
+  recorder.windowChanged(working);
+  tick();
+  expect([seen, saved]).toEqual([2, []]);
+  context = { key: "app" };
+  recorder.recordNow();
+  expect(saved).toHaveLength(1);
+});

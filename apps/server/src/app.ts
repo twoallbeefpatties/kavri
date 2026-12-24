@@ -91,7 +91,11 @@ const marksBody = {
         additionalProperties: false,
         properties: {
           id: { ...text(100), description: "Unique on this device. Sending it again is safe." },
-          kind: { type: "string", enum: ["start", "stop", "note"], description: "Starting a timer stops the last one" },
+          kind: {
+            type: "string",
+            enum: ["start", "stop", "note", "pause"],
+            description: "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone",
+          },
           at: time,
           timeZone: { ...text(100), description: "IANA zone, such as America/Chicago" },
           actor,
@@ -283,7 +287,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         {
           bodyLimit: 5 * 1_048_576,
           schema: {
-            summary: "Start or stop a timer, or add a note",
+            summary: "Start or stop a timer, add a note, or pause recording",
             security: secured,
             body: marksBody,
             response: {
@@ -536,7 +540,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
       throw new ApiError(400, "range_too_long", `Ask for ${MAX_RANGE_DAYS} days or fewer at a time`);
     }
     // Read a day either side so sessions that cross the edges come back whole.
-    return buildSessions(store.eventsBetween(from - DAY, to + DAY));
+    const pauses = store.pausesBetween(from - DAY, to + DAY).filter((pause) => !isClockAhead(pause));
+    return buildSessions(store.eventsBetween(from - DAY, to + DAY), {}, pauses);
   }
 }
 
