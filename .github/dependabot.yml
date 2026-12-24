@@ -4,6 +4,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # These describe the oldest version that Kavri supports, so newer types would hide calls that fail there.
+      # Raise them by hand, together with "engines" in package.json and apps/vscode/package.json.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/vscode"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # These are the packages in this repo. Someone else has the @kavri name on npm, so an update would be their code.
+      - dependency-name: "@kavri/*"
   - package-ecosystem: docker
     directory: /
     schedule:

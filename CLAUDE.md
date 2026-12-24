@@ -38,6 +38,8 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 ## Rules
 
 - TypeScript everywhere. `packages/core` must not use Node, browser, or VS Code APIs.
+- Someone else has the `@kavri` name on npm. Those packages only ever come from this repo: never install, publish, or update one from there. Dependabot skips them.
+- `@types/node` and `@types/vscode` match the oldest versions in `engines`. Raise them only together.
 - Never collect code. File paths, window titles, and full URLs are off by default.
 - Never log tokens. Store only their hashes.
 - Person time and agent time are separate. Never add them together.
