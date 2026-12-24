@@ -8,21 +8,21 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
 - `docker compose up --build --detach` runs the server in the background, with its data in the `tymora_data` volume. This is the live copy. Never run `down --volumes` on it, and use another project name (`-p`) and `TYMORA_PORT` for tests.
-- `docker compose run --rm tymora device add <name>` creates a device token for it.
-- `npm run server -- device add <name>` creates a device token. `npm run server` starts the server. These use the separate `data` folder.
+- Add devices in the web app. `docker compose run --rm tymora device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
+- `npm run server -- device add <name>` works the same way without Docker. `npm run server` starts the server. These use the separate `data` folder.
 - `npm run dev -w @tymora/web` runs the page with live reload, using the server on port 4170.
 - `npm run package -w @tymora/cli` makes a standalone `apps/cli/dist/tymora` with Bun, fetched by `npx`.
-- `npm run package -w tymora-vscode` makes the installable `apps/vscode/dist/tymora.vsix`.
+- `npm run package -w tymora-vscode` makes the installable `apps/vscode/dist/tymora.vsix`. Each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
 - Tests import the built packages, so run `npm run build` after changing `packages/`.
 
 ## Layout
 
 - `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, drafts left to review
 - `packages/client`: disk queue and server calls for clients that run on Node
-- `apps/server`: Fastify API with Node's built-in SQLite
-- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts` and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
-- `apps/web`: React and Vite timesheet page, served by the server from `apps/web/dist`. `day.ts` and `week.ts` hold its rules and use no browser API
-- `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, each with `--json`
+- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `backup.ts` has backup and restore; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
+- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
+- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
+- `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`
 
 ## Status
 
@@ -30,7 +30,7 @@ We are in the prototype phase. Its goal is to prove that automatic sessions are 
 
 The prototype is built: shared core, server, VS Code extension, timesheet page (calendar, week, and day, with a timer and time added by hand), CLI.
 
-Next is two weeks of real use, checked against the list in the spec. Fix what gets in the way of the trial, and do not start v1 features until it passes. Reports and projects are drawn in a mockup and wait for that.
+Next is two weeks of real use, checked against the list in the spec. Fix what gets in the way of the trial, and do not change how time is recorded unless the trial needs it. Zach chose to build the web app plan in the spec before the trial, so every page is real. Project members and more roles are not built. Do not start other v1 features until the trial passes.
 
 ## Rules
 
@@ -46,21 +46,44 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Review decisions are entries that cover a time range. Drafts are whatever recorded time no entry covers. Never link a decision to a session ID, since a late upload can change it.
 - Timer starts, stops, and notes are stored as marks that are only ever added. Timers are worked out from them, so late or retried uploads stay correct.
 - A timer takes the place of recorded activity at the same time.
-- A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under 15 minutes.
+- A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under the person's idle time.
+- Idle time belongs to a person and is kept as a history in `idle_times`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
+- A `commit` mark is only shown beside time. Never turn commits into time or activity, since agents make them too, and never send more than the first line of the message.
+- Importing never changes an entry that is there. Entry IDs come from the line in the file, so a file can be imported again.
 - Device settings are `machine` scoped, so a repo cannot change them. Windows share what they must agree on through `state.json`.
 - Time entered by hand replaces recorded time, but never another accepted entry. It counts as a correction, so the trial numbers never look better than they are.
 - The served page allows no inline styles or scripts in HTML. Set styles through React.
+- Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
+- Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
+- Totals never count deleted time. Reports show accepted time and time to review side by side.
 - Two entries for the same person, or the same agent, never overlap.
 - Refuse unknown API fields rather than dropping them.
+- Every endpoint needs a `summary` and a group in `API_GROUPS` (`app.ts`), so `/docs` stays complete.
+- Every read and change of time takes a person, from `request.caller`. Never read `events`, `marks`, or `entries` without one, and test new endpoints with two people. `null` means data from before the first account.
+- Owners cannot see other people's time, except accepted entries that person submitted for review on a project with `needsReview`. `VISIBLE` in `work.ts` is the only place that decides this.
+- The web app signs in with a cookie. Devices use tokens, which cannot reach accounts, devices, people, or the catalog. The one thing they read about work is `GET /v1/timer-tasks`.
+- A start whose task is gone is saved without the task. Never refuse recorded time over a link.
+- Backups hold everyone's time, so they are made only on the command line, never in the web app. `backup.ts` must not open the database through `Store`, which upgrades it.
+- Zach hosts Tymora behind Traefik. Do not rely on fixed addresses or a direct connection.
+- Check permissions with `permissionsOf`, not role names.
+- Records link the way "How everything connects" in the spec says, in the database and on screen. Change the spec first if a link has to change.
+- Review is a setting on a project, off by default, and never on tasks. Time that no project asks to review never needs an OK. Call it review, not approval, and call drafts "to accept".
+- Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
+- A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
+- Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
 
 ## Known gaps
 
-- Any active device token can read all sessions. Fine for one person, not for v1.
-- The web app keeps its device token in the browser's local storage. v1 needs real sign-in.
+- A device token can read and change all of its own person's time, not only add to it.
+- Sign-in is a password only. Add passkeys or two-factor before the server is reachable from other computers.
+- Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes.
+- Everyone signed in sees the names of all clients, projects, tasks, and people. Project members would limit that.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
-- There is no split button. Shortening time in Edit puts the rest back in review, which does the same in two steps. Notes cannot be edited or deleted.
+- Notes and commits cannot be edited or deleted.
+- Commits are noticed only while VS Code is open, and a commit whose message was changed shows twice.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
-- No HTTPS in the server. Use a VPN or a reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
+- Nothing makes backups on a schedule, and they are not encrypted.
+- No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.
 - VS Code keeps a window "active" for up to about 100 seconds after the last input, and longer during progress notifications, so sessions can end late. Check this in the two-week trial.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.

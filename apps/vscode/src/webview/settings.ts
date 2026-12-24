@@ -20,6 +20,7 @@ addEventListener("message", ({ data: { settings, server } }: MessageEvent<ToSett
   away.value = settings.whenAway;
   get<HTMLInputElement>("fillLabel").checked = settings.fillLabel;
   get<HTMLInputElement>("showTime").checked = settings.showTime;
+  get<HTMLInputElement>("recordCommits").checked = settings.recordCommits;
 
   setText("server", server.url);
   setText("server-state", server.state);
@@ -31,7 +32,7 @@ for (const mode of modes) {
 }
 remind.addEventListener("change", () => send({ type: "set", key: "remindAfterMinutes", value: Number(remind.value) }));
 away.addEventListener("change", () => send({ type: "set", key: "whenAway", value: away.value }));
-for (const key of ["fillLabel", "showTime"] as const) {
+for (const key of ["fillLabel", "showTime", "recordCommits"] as const) {
   const box = get<HTMLInputElement>(key);
   box.addEventListener("change", () => send({ type: "set", key, value: box.checked }));
 }

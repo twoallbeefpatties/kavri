@@ -49,8 +49,8 @@ export interface IdleGap {
 }
 
 export interface SessionOptions {
-  /** A longer silence than this ends the session. */
-  idleTimeoutMs: number;
+  /** A longer silence than this ends the session. A function gives the limit that applied when the silence ended. */
+  idleTimeoutMs: number | ((at: Timestamp) => number);
   /** A detour shorter than this, between two stretches of the same work, is folded in. */
   briefVisitMs: number;
   /** How far ahead of the server a device clock may be. */

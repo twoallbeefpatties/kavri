@@ -1,0 +1,432 @@
+import { formatDuration, shortKey } from "@tymora/core";
+import { useState, type ReactNode } from "react";
+import { Icon } from "./icons.js";
+import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";
+import { TaskForm, TaskTable } from "./tasks.js";
+import { Dialog, fieldsOf, Problem } from "./ui.js";
+import { keyFrom } from "./week.js";
+import { choicesOf, find, mondayText, nameOf, timeBy, timeIn, type Client, type Project } from "./work.js";
+
+/** Active or archived, for the lists of clients and projects. */
+function Listing<Item extends { id: string; archived: boolean }>(props: {
+  items: readonly Item[];
+  empty: string;
+  head: string[];
+  row: (item: Item) => ReactNode;
+}) {
+  const [archived, setArchived] = useState(false);
+  const shown = props.items.filter((item) => item.archived === archived);
+  return (
+    <>
+      <div className="tabs" role="group" aria-label="Show">
+        {[false, true].map((which) => (
+          <button key={String(which)} aria-pressed={archived === which} onClick={() => setArchived(which)}>
+            {which ? "Archived" : "Active"} ({props.items.filter((item) => item.archived === which).length})
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <p className="empty">{archived ? "Nothing is archived." : props.empty}</p>
+      ) : (
+        <Table head={props.head}>
+          {shown.map((item) => (
+            <tr key={item.id}>{props.row(item)}</tr>
+          ))}
+        </Table>
+      )}
+    </>
+  );
+}
+
+/** Whose time the numbers on a page hold, since that depends on who is looking. */
+export function WhoseTime({ period }: { period: string }) {
+  const { reviews } = useShared();
+  return (
+    <p className="muted footnote">
+      Time is for {period}. {reviews ? "It is yours, and what others submitted for review." : "It is only your own."}
+    </p>
+  );
+}
+
+/** Save, archive, and delete, which clients and projects share. */
+function RecordButtons({ kind, record, form, onClose, onDeleted }: {
+  kind: "clients" | "projects";
+  record: { id: string; archived: boolean } | undefined;
+  form: ReturnType<typeof useChange>;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const { api } = useShared();
+  return (
+    <>
+      <Problem text={form.problem} />
+      <div className="buttons">
+        <button className="primary" disabled={form.busy}>
+          Save
+        </button>
+        {record && (
+          <>
+            <button
+              type="button"
+              disabled={form.busy}
+              onClick={() => form.change(() => api.change(kind, record.id, { archived: !record.archived }), onClose)}
+            >
+              {record.archived ? "Restore" : "Archive"}
+            </button>
+            <DeleteButton busy={form.busy} onDelete={() => form.change(() => api.remove(kind, record.id), onDeleted)} />
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ClientForm({ client, onClose }: { client?: Client; onClose: () => void }) {
+  const { api } = useShared();
+  const form = useChange();
+  return (
+    <Dialog title={client ? "Edit client" : "Add client"} onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          const field = fieldsOf(event);
+          const fields = { name: field("name"), contact: field("contact") };
+          form.change(() => (client ? api.change("clients", client.id, fields) : api.add("clients", fields)), onClose);
+        }}
+      >
+        <label>
+          Name
+          <input name="name" defaultValue={client?.name} maxLength={200} autoComplete="off" required />
+        </label>
+        <label>
+          Contact (optional)
+          <input name="contact" defaultValue={client?.contact} maxLength={200} autoComplete="off" />
+        </label>
+        <RecordButtons kind="clients" record={client} form={form} onClose={onClose} onDeleted={() => (location.hash = "clients")} />
+      </form>
+    </Dialog>
+  );
+}
+
+export function ClientsPage({ item }: { item: string }) {
+  const { catalog, manages } = useShared();
+  const { range, entries } = useRecentTime();
+  const [editing, setEditing] = useState(false);
+  const own = (client: Client) => catalog.projects.filter((project) => project.clientId === client.id);
+  const timeOf = (client: Client) => {
+    const ids = own(client).map(({ id }) => id);
+    return formatDuration(timeIn(entries.filter((entry) => ids.includes(entry.projectId ?? "")), range));
+  };
+  const client = find(catalog.clients, item);
+  if (item && !client) return <Missing to="clients" name="All clients" />;
+  if (client) {
+    return (
+      <>
+        <PageHead title={client.name} back={["clients", "All clients"]}>
+          {manages && <button onClick={() => setEditing(true)}>Edit client</button>}
+        </PageHead>
+        <p className="muted">
+          Contact: {client.contact || "none"} · {timeOf(client)} in the last 30 days{client.archived && " · Archived"}
+        </p>
+        <h2>Projects</h2>
+        <ProjectTable projects={own(client)} />
+        <WhoseTime period="the last 30 days" />
+        {editing && <ClientForm client={client} onClose={() => setEditing(false)} />}
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHead title="Clients">
+        {manages && (
+          <button className="primary" onClick={() => setEditing(true)}>
+            <Icon name="add" /> Add client
+          </button>
+        )}
+      </PageHead>
+      <Listing
+        items={catalog.clients}
+        empty="No clients yet. Projects can also stand on their own."
+        head={["Client", "Contact", "Projects", "Last 30 days"]}
+        row={(one) => (
+          <>
+            <th scope="row">
+              <To to={`clients/${one.id}`}>{one.name}</To>
+            </th>
+            <td>{one.contact || "None"}</td>
+            <td>{own(one).length}</td>
+            <td>{timeOf(one)}</td>
+          </>
+        )}
+      />
+      <WhoseTime period="the last 30 days" />
+      {editing && <ClientForm onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
+const PROJECT_HEAD = ["Project", "Repos and labels", "Open tasks", "Last 30 days"];
+
+function useProjectRow() {
+  const { catalog } = useShared();
+  const { range, entries } = useRecentTime();
+  return (project: Project) => (
+    <>
+      <th scope="row">
+        <To to={`projects/${project.id}`}>{project.name}</To>
+        <span className="sub">{nameOf(catalog.clients, project.clientId) || "No client"}</span>
+      </th>
+      <td>
+        {project.repos.length === 0
+          ? "None"
+          : project.repos.map((repo) => (
+              <span key={repo} className="sub">
+                {shortKey(repo)}
+              </span>
+            ))}
+      </td>
+      <td>{catalog.tasks.filter((task) => task.projectId === project.id && !task.archived && task.column !== "done").length}</td>
+      <td>{formatDuration(timeIn(entries.filter((entry) => entry.projectId === project.id), range))}</td>
+    </>
+  );
+}
+
+function ProjectTable({ projects }: { projects: readonly Project[] }) {
+  const row = useProjectRow();
+  if (projects.length === 0) return <p className="muted">No projects yet.</p>;
+  return (
+    <Table head={PROJECT_HEAD}>
+      {projects.map((project) => (
+        <tr key={project.id}>{row(project)}</tr>
+      ))}
+    </Table>
+  );
+}
+
+/** Repos whose time belongs to a project. Each belongs to one project at most. */
+function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: string[]) => void }) {
+  const { known } = useShared();
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState("");
+  const add = () => {
+    if (!typed.trim()) return;
+    const key = keyFrom(typed, known);
+    if (!key || key.includes("@")) return setProblem("Use a name for this, not a web address.");
+    setProblem("");
+    setTyped("");
+    if (!repos.includes(key)) onChange([...repos, key]);
+  };
+  return (
+    <div className="repos">
+      <label htmlFor="project-repo">Repos and labels that belong to it</label>
+      {repos.length > 0 && (
+        <ul className="entry-list">
+          {repos.map((repo) => (
+            <li key={repo}>
+              <span>{shortKey(repo)}</span>
+              <button type="button" aria-label={`Remove ${shortKey(repo)}`} onClick={() => onChange(repos.filter((one) => one !== repo))}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="copy">
+        <input
+          id="project-repo"
+          list="labels"
+          value={typed}
+          maxLength={500}
+          placeholder="owner/repo"
+          autoComplete="off"
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !typed.trim()) return;
+            event.preventDefault();
+            add();
+          }}
+        />
+        <button type="button" onClick={add}>
+          Add
+        </button>
+      </div>
+      <Problem text={problem} />
+      <p className="muted">Time recorded there is suggested for this project. Time you already accepted joins it.</p>
+    </div>
+  );
+}
+
+function ProjectForm({ project, repo, onClose }: { project?: Project; repo?: string; onClose: () => void }) {
+  const { api, catalog } = useShared();
+  const form = useChange();
+  const [repos, setRepos] = useState(project?.repos ?? (repo ? [repo] : []));
+  return (
+    <Dialog title={project ? "Edit project" : "Add project"} onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          const field = fieldsOf(event);
+          const fields = { name: field("name"), clientId: field("client") || null, repos, needsReview: field("review") === "on" };
+          const prefix = field("prefix");
+          form.change(
+            () =>
+              project
+                ? api.change("projects", project.id, fields)
+                : api.add("projects", { ...fields, ...(prefix && { prefix }) }),
+            onClose,
+          );
+        }}
+      >
+        <label>
+          Name
+          <input
+            name="name"
+            defaultValue={project?.name ?? (repo ? shortKey(repo).split("/").at(-1) : "")}
+            maxLength={200}
+            autoComplete="off"
+            required
+          />
+        </label>
+        <label>
+          Client
+          <select name="client" defaultValue={project?.clientId ?? ""}>
+            <option value="">None</option>
+            {choicesOf(catalog.clients, project?.clientId).map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!project && (
+          <label>
+            Start of its task keys (optional)
+            <input
+              name="prefix"
+              placeholder="BOOK, for keys such as BOOK-12"
+              pattern="[A-Za-z][A-Za-z0-9]{1,7}"
+              title="2 to 8 letters and numbers, starting with a letter"
+              autoComplete="off"
+            />
+          </label>
+        )}
+        <RepoField repos={repos} onChange={setRepos} />
+        <label className="check">
+          <input type="checkbox" name="review" defaultChecked={project?.needsReview} />
+          <span>
+            Time needs review
+            <span className="sub">
+              People submit each week of their time here, and an owner looks it over. Leave it off for your own projects.
+            </span>
+          </span>
+        </label>
+        <RecordButtons kind="projects" record={project} form={form} onClose={onClose} onDeleted={() => (location.hash = "projects")} />
+      </form>
+    </Dialog>
+  );
+}
+
+export function ProjectsPage({ item }: { item: string }) {
+  const { catalog, manages, known } = useShared();
+  const row = useProjectRow();
+  const [open, setOpen] = useState<{ project?: Project; repo?: string }>();
+  const project = find(catalog.projects, item);
+  if (item && !project) return <Missing to="projects" name="All projects" />;
+  const form = open && <ProjectForm {...open} onClose={() => setOpen(undefined)} />;
+  if (project) {
+    return (
+      <>
+        <PageHead title={project.name} back={["projects", "All projects"]}>
+          {manages && <button onClick={() => setOpen({ project })}>Edit project</button>}
+        </PageHead>
+        <ProjectDetails project={project} />
+        {form}
+      </>
+    );
+  }
+  const taken = new Set(catalog.projects.flatMap(({ repos }) => repos));
+  const loose = known.filter((key) => !taken.has(key));
+  return (
+    <>
+      <PageHead title="Projects">
+        {manages && (
+          <button className="primary" onClick={() => setOpen({})}>
+            <Icon name="add" /> Add project
+          </button>
+        )}
+      </PageHead>
+      <Listing items={catalog.projects} empty="No projects yet." head={PROJECT_HEAD} row={row} />
+      <WhoseTime period="the last 30 days" />
+      {manages && loose.length > 0 && (
+        <>
+          <h2>In no project yet</h2>
+          <p className="muted">Repos and labels you have time on lately.</p>
+          <Table head={["Repo or label", ""]}>
+            {loose.map((repo) => (
+              <tr key={repo}>
+                <th scope="row">{shortKey(repo)}</th>
+                <td>
+                  <div className="row-actions">
+                    <button aria-label={`Make a project for ${shortKey(repo)}`} onClick={() => setOpen({ repo })}>
+                      Make a project
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </>
+      )}
+      {form}
+    </>
+  );
+}
+
+function ProjectDetails({ project }: { project: Project }) {
+  const { catalog, now } = useShared();
+  const { range, entries } = useRecentTime();
+  const [adding, setAdding] = useState(false);
+  const monday = mondayText(new Date(now));
+  const plans = useLoad(`plans:${monday}`, (api) => api.plans(monday, monday))?.plans.filter((plan) => plan.projectId === project.id) ?? [];
+  const own = entries.filter((entry) => entry.projectId === project.id);
+  const times = new Map(timeBy(own, range, (entry) => entry.personId).map(({ key, time }) => [key, time]));
+  const tasks = catalog.tasks.filter((task) => task.projectId === project.id && !task.archived);
+  const people = catalog.people.filter(
+    ({ id }) => times.has(id) || plans.some((plan) => plan.personId === id) || tasks.some((task) => task.personId === id),
+  );
+  const client = find(catalog.clients, project.clientId);
+  return (
+    <>
+      <p className="muted">
+        Client: {client ? <To to={`clients/${client.id}`}>{client.name}</To> : "none"} · Repos and labels:{" "}
+        {project.repos.map(shortKey).join(", ") || "none"} · {formatDuration(timeIn(own, range))} in the last 30 days
+        {project.needsReview && " · Time needs review"}
+        {project.archived && " · Archived"}
+      </p>
+      <div className="section-head">
+        <h2>Tasks</h2>
+        <div className="group">
+          <To to={`tasks/${project.id}`}>Open on the board</To>
+          <button onClick={() => setAdding(true)}>Add task</button>
+        </div>
+      </div>
+      {tasks.length > 0 ? <TaskTable tasks={tasks} /> : <p className="muted">No tasks yet.</p>}
+      <h2>People</h2>
+      {people.length === 0 ? (
+        <p className="muted">No one has time, tasks, or planned hours here yet.</p>
+      ) : (
+        <Table head={["Person", "Last 30 days", "Planned this week"]}>
+          {people.map(({ id }) => (
+            <tr key={id}>
+              <th scope="row">
+                <PersonLink id={id} />
+              </th>
+              <td>{formatDuration(times.get(id) ?? 0)}</td>
+              <td>{plans.find((plan) => plan.personId === id)?.hours ?? 0}h</td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <WhoseTime period="the last 30 days" />
+      {adding && <TaskForm projectId={project.id} onClose={() => setAdding(false)} />}
+    </>
+  );
+}

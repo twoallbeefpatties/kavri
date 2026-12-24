@@ -1,8 +1,9 @@
+import type { Links } from "./links.js";
 import type { Timer } from "./timers.js";
 import type { Actor, Session, Timestamp, WorkContext } from "./types.js";
 
 /** A stretch of time the person has decided on. It stands alone, so later uploads cannot change it. */
-export interface TimeEntry {
+export interface TimeEntry extends Links {
   id: string;
   /** Deleted entries are kept, so the time they cover does not come back as a draft. */
   status: "accepted" | "deleted";
@@ -18,13 +19,24 @@ export interface TimeEntry {
 /** Recorded time that nobody has decided on yet. */
 export type Draft = Pick<Session, "id" | "actor" | "context" | "start" | "end" | "timeZone"> & {
   source: "activity" | "timer";
-};
+  /** What it is probably for. Nothing is linked until a person accepts it. */
+} & Links;
 
 export interface Note {
   id: string;
   at: Timestamp;
   actor: Actor;
   text: string;
+}
+
+/** A git commit the person made. It says what the time went on, and is never counted as time. */
+export interface Commit {
+  /** The commit's own hash. */
+  id: string;
+  at: Timestamp;
+  context: WorkContext;
+  /** First line of its message. */
+  subject: string;
 }
 
 /** What the server knows about a range of time. */
@@ -34,8 +46,11 @@ export interface Review {
   /** Timers that have not stopped, so they cannot be reviewed yet. */
   running: Timer[];
   notes: Note[];
+  commits: Commit[];
   /** Records set aside because the device clock ran ahead. */
   rejected: number;
+  /** The person's idle time now. Missing from an older server. */
+  idleMinutes?: number;
 }
 
 /** One line of a day: time still to review, or a decision already made. */
@@ -102,7 +117,7 @@ export function draftsFrom(
 
 /** Goes by time, not session ID, because an ID changes when an earlier event arrives late. */
 function uncovered(items: readonly Draft[], blocks: readonly Block[]): Draft[] {
-  return items.flatMap(({ id, actor, context, start, end, timeZone, source }) => {
+  return items.flatMap(({ id, actor, context, start, end, timeZone, source, taskId }) => {
     let open = [{ start, end }];
     for (const entry of blocks) {
       if (!sameActor(entry.actor, actor)) continue;
@@ -116,7 +131,7 @@ function uncovered(items: readonly Draft[], blocks: readonly Block[]): Draft[] {
     }
     return open
       .filter((part) => part.end > part.start)
-      .map((part) => ({ id: `${id}@${part.start}`, actor, context, timeZone, source, ...part }));
+      .map((part) => ({ id: `${id}@${part.start}`, actor, context, timeZone, source, ...(taskId && { taskId }), ...part }));
   });
 }
 

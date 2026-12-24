@@ -1,6 +1,7 @@
 export * from "./types.js";
 export { buildSessions, defaultSessionOptions } from "./sessions.js";
 export { splitByDay, type DaySlice } from "./days.js";
+export { contextForTask, isOnBranch, keyInBranch, openTasks, type Links, type TimerTask } from "./links.js";
 export { normalizeGitRemote } from "./git.js";
 export { folderContext, repoContext, type RepoInfo } from "./context.js";
 export { buildTimers, isClockAhead, type Mark, type NewMark, type Timer } from "./timers.js";
@@ -13,6 +14,7 @@ export {
   sameActor,
   shortKey,
   total,
+  type Commit,
   type Draft,
   type Item,
   type Note,

@@ -6,6 +6,7 @@ import {
   type Range,
   type Review,
   type Timer,
+  type TimerTask,
   type WorkContext,
 } from "@tymora/core";
 
@@ -18,9 +19,12 @@ export interface Problem {
   fix: { title: string; command: string };
 }
 
+export type TaskName = Pick<TimerTask, "id" | "key" | "name">;
+
 /** One line of today's list. */
 export interface Line {
   context: WorkContext;
+  task?: TaskName | undefined;
   start: number;
   length: number;
   source: "activity" | "timer" | "accepted";
@@ -33,11 +37,13 @@ export interface View {
   /** Whether work in this window is recorded without a timer. Only means something in automatic mode. */
   recording: "on" | "paused" | "skipped" | "nothing";
   problem?: Problem | undefined;
-  running?: Pick<Timer, "context" | "start"> | undefined;
+  running?: (Pick<Timer, "context" | "start"> & { task?: TaskName | undefined }) | undefined;
   /** The recorded session that is still going. */
   session?: Line | undefined;
   /** The open repo, to fill in a new timer's label. */
   here?: WorkContext | undefined;
+  /** Tasks a new timer can be for, the likeliest first. */
+  tasks: TimerTask[];
   /** Newest first. Empty until the server has answered. */
   lines: Line[];
   /** Today's time without the running timer. Undefined until the server has answered. */
@@ -47,13 +53,14 @@ export interface View {
 }
 
 /** Only the person's own time. An agent's is never added to it. */
-export function dayView(review: Review | undefined, day: Range, now: number) {
+export function dayView(review: Review | undefined, day: Range, now: number, tasks: readonly TimerTask[] = []) {
   if (!review) return { lines: [], toReview: 0, dayStart: day.start, busyUntil: 0 };
   const items = itemsOf(review).filter((item) => item.actor.type === "person" && item.status !== "deleted");
   const lines = items
     .map(
       (item): Line => ({
         context: item.context,
+        task: taskName(tasks, item.taskId),
         start: item.start,
         length: item.end - item.start,
         source: item.status === "draft" ? item.source : "accepted",
@@ -61,7 +68,8 @@ export function dayView(review: Review | undefined, day: Range, now: number) {
     )
     .reverse();
   const last = lines.find((line) => line.source === "activity");
-  const goingOn = last && now - (last.start + last.length) <= defaultSessionOptions.idleTimeoutMs;
+  const idle = review.idleMinutes === undefined ? defaultSessionOptions.idleTimeoutMs : review.idleMinutes * 60_000;
+  const goingOn = last && now - (last.start + last.length) <= idle;
   return {
     lines,
     total: total(items, day),
@@ -70,6 +78,11 @@ export function dayView(review: Review | undefined, day: Range, now: number) {
     session: goingOn ? last : undefined,
     busyUntil: Math.max(0, ...items.map((item) => item.end)),
   };
+}
+
+export function taskName(tasks: readonly TimerTask[], id: string | undefined): TaskName | undefined {
+  const task = id === undefined ? undefined : tasks.find((task) => task.id === id);
+  return task && { id: task.id, key: task.key, name: task.name };
 }
 
 /** An unchanged suggestion keeps the exact repo and branch. Anything else is a label of its own. */

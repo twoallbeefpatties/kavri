@@ -50,6 +50,15 @@ describe("timers", () => {
     expect(buildTimers(marks)).toMatchObject([{ context: app, start: 1_000 * MIN, end: 1_005 * MIN }]);
   });
 
+  it("keeps the task a timer was started for", () => {
+    tracker.start(app, now, "t1");
+    expect(marks[0]).toMatchObject({ kind: "start", context: app, taskId: "t1" });
+    expect(open().running).toMatchObject({ taskId: "t1" });
+    tracker.start(app);
+    expect(marks[1]).not.toHaveProperty("taskId");
+    expect(tracker.running).not.toHaveProperty("taskId");
+  });
+
   it("takes the server's answer about timers from other devices", () => {
     const timer = { id: "x", actor: { type: "person" as const }, context: { key: "call" }, start: 5, timeZone: "UTC" };
     tracker.sync(timer);

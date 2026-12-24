@@ -1,14 +1,22 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.js";
+import { cleanEmail, isEmail } from "./access.js";
+import { BackupError, backUp, restore, type Counts } from "./backup.js";
 import { Store } from "./store.js";
 
 const usage = `Usage:
   server                        Start the server
+  server user add <email>       Add a person and show their link. The first is the owner
+  server user list              List people
+  server user link <email>      Make a new password link, such as for a forgotten password
   server device add <name>      Create a device and show its token once
+                                (--for <email> says whose, if there are several people)
   server device list            List devices
   server device revoke <id>     Stop a device from connecting
+  server backup <file>          Copy the database, even while the server runs. "-" prints it
+  server restore <file>         Replace the database with a backup. "-" reads it. Stop the server first
 
 Settings (environment variables):
   TYMORA_DB     Database file   (default ./data/tymora.sqlite)
@@ -17,7 +25,7 @@ Settings (environment variables):
 
 async function main(args: string[]) {
   const [command, action, ...rest] = args;
-  if (command !== undefined && command !== "device") return fail(usage);
+  if (command !== undefined && !["device", "user", "backup", "restore"].includes(command)) return fail(usage);
 
   const port = Number(process.env.TYMORA_PORT ?? 4170);
   if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("TYMORA_PORT must be a port number");
@@ -26,11 +34,25 @@ async function main(args: string[]) {
   process.umask(0o077);
   const path = resolve(process.env.TYMORA_DB ?? "data/tymora.sqlite");
   mkdirSync(dirname(path), { recursive: true });
+  // These come before the database is opened, since opening it may upgrade it.
+  if (command === "backup" || command === "restore") {
+    const file = [action, ...rest].join(" ").trim();
+    if (!file) return fail(usage);
+    try {
+      await (command === "backup" ? makeBackup(path, file) : restoreBackup(path, file));
+    } catch (error) {
+      const known = error instanceof BackupError || (error as NodeJS.ErrnoException).code !== undefined;
+      if (!known) throw error;
+      fail((error as Error).message);
+    }
+    return;
+  }
   const store = new Store(path);
 
-  if (command === "device") {
+  if (command !== undefined) {
     try {
-      manageDevices(store, action, rest.join(" ").trim());
+      if (command === "device") manageDevices(store, action, rest);
+      else manageUsers(store, action, rest.join(" ").trim(), port);
     } finally {
       store.close();
     }
@@ -49,15 +71,76 @@ async function main(args: string[]) {
   }
 }
 
-function manageDevices(store: Store, action: string | undefined, value: string) {
+const summary = (counts: Counts) =>
+  `${counts.users} people, ${counts.devices} devices, ${counts.entries} accepted or deleted entries, and ${counts.events + counts.marks} recorded signals`;
+
+/** Messages go to stderr, since the backup itself may be going to stdout. */
+async function makeBackup(path: string, file: string) {
+  if (file === "-" && process.stdout.isTTY) return fail("Send it to a file, such as: server backup - > tymora-backup.sqlite");
+  const counts = await backUp(path, file === "-" ? process.stdout : resolve(file));
+  console.error(`Backed up ${summary(counts)}. It holds everyone's time, so keep it somewhere private.`);
+}
+
+async function restoreBackup(path: string, file: string) {
+  if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < tymora-backup.sqlite");
+  const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date());
+  // Brings an older backup up to date now, rather than when the server starts.
+  new Store(path).close();
+  console.error(
+    `Restored ${summary(counts)}.${kept ? `\nThe database from before is at ${kept}` : ""}\n` +
+      "Everyone has to sign in again. Passwords, and devices you stopped since the backup, are back as they were, so check them.",
+  );
+}
+
+function manageUsers(store: Store, action: string | undefined, value: string, port: number) {
+  const showLink = (id: string) =>
+    console.log(
+      `Open this once to choose a password. Change the start if you reach Tymora at another address.\n` +
+        `http://127.0.0.1:${port}/#join=${store.createPasswordLink(id, Date.now())}`,
+    );
   if (action === "add" && value) {
-    const { device, token } = store.createDevice(value);
+    const email = cleanEmail(value);
+    if (!isEmail(email)) return fail("Give an email, such as sam@example.com.");
+    const user = store.createUser({ email, name: email.split("@")[0]!, role: "user" }, Date.now());
+    if (!user) return fail("Someone already has that email. Use 'user link' for a new link.");
+    console.log(`Added ${user.email} (${user.role})\n`);
+    showLink(user.id);
+  } else if (action === "list") {
+    const users = store.users();
+    if (users.length === 0) console.log("No people yet. Open the web app to make the first account.");
+    for (const user of users) console.log(`${user.email}  ${user.role}  ${user.status}`);
+  } else if (action === "link" && value) {
+    const user = store.userByEmail(value);
+    if (!user) return fail("No one has that email. Run 'user list' to see everyone.");
+    if (user.status === "disabled") return fail("That account is turned off.");
+    showLink(user.id);
+  } else {
+    fail(usage);
+  }
+}
+
+/** Whose device it is: the person named, or the only one there is. */
+function personFor(store: Store, email: string | undefined): string | null | undefined {
+  if (email !== undefined) return store.userByEmail(email)?.id;
+  const users = store.users();
+  // Before the first account, a device belongs to whoever makes it.
+  return users.length === 0 ? null : users.length === 1 ? users[0]!.id : undefined;
+}
+
+function manageDevices(store: Store, action: string | undefined, words: string[]) {
+  const option = words.indexOf("--for");
+  const email = option < 0 ? undefined : (words[option + 1] ?? "");
+  const value = words.filter((_, index) => option < 0 || (index !== option && index !== option + 1)).join(" ").trim();
+  if (action === "add" && value) {
+    const person = personFor(store, email);
+    if (person === undefined) return fail("Say whose device it is with --for <email>. Run 'user list' to see everyone.");
+    const { device, token } = store.createDevice(value, person);
     console.log(`Added ${device.name} (${device.id})\n\nToken, shown only once:\n${token}`);
   } else if (action === "list") {
     const devices = store.listDevices();
     if (devices.length === 0) console.log("No devices yet.");
     for (const device of devices) {
-      console.log(`${device.id}  ${device.revokedAt === null ? "active " : "revoked"}  ${device.name}`);
+      console.log(`${device.id}  ${device.revokedAt === null ? "active " : "revoked"}  ${device.name}${device.email ? `  (${device.email})` : ""}`);
     }
   } else if (action === "revoke" && value) {
     if (store.revokeDevice(value)) console.log("Revoked. Its token no longer works.");

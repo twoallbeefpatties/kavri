@@ -26,7 +26,7 @@ input:not([type]) {
 }
 input::placeholder { color: var(--vscode-input-placeholderForeground); }
 select {
-  padding: 3px 8px; border: 1px solid var(--vscode-dropdown-border, transparent);
+  max-width: 100%; padding: 3px 8px; border: 1px solid var(--vscode-dropdown-border, transparent);
   background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
 }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--vscode-button-background); }
@@ -47,7 +47,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--vscode-button-
 .mark.accepted { background: var(--vscode-charts-green); }
 .mark.off { background: var(--vscode-disabledForeground); }
 #note { display: flex; gap: 8px; }
-#branch:empty, #note-saved:empty { display: none; }
+#branch:empty, #running-task:empty, #note-saved:empty { display: none; }
 .today { flex: 1; padding-top: 14px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, transparent)); }
 .today h2 { display: flex; justify-content: space-between; margin-bottom: 6px; }
 #lines { list-style: none; }

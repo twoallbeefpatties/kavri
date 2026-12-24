@@ -124,7 +124,7 @@ describe("timers", () => {
 
 it("adds notes", async () => {
   expect(await tymora(["note", "Fixed", "rounding"])).toMatchObject({ code: 0, out: "Noted" });
-  expect(store.notesBetween(0, T0 * 2)).toMatchObject([{ at: T0, text: "Fixed rounding" }]);
+  expect(store.notesBetween(null, 0, T0 * 2)).toMatchObject([{ at: T0, text: "Fixed rounding" }]);
 });
 
 describe("without a server", () => {
@@ -141,13 +141,13 @@ describe("without a server", () => {
     });
     await tymora(["note", "Tunnel"]);
     expect((await tymora(["stop"])).out).toContain("Stopped Train work after 30m");
-    expect(store.timerMarks()).toEqual([]);
+    expect(store.timerMarks(null)).toEqual([]);
 
     online();
     later(60);
     expect((await tymora(["status", "--json"])).json).toEqual({ timer: null, online: true, waiting: 0 });
-    expect(store.timerMarks().map((mark) => [mark.kind, mark.at])).toEqual([["start", T0], ["stop", T0 + 30 * MIN]]);
-    expect(store.notesBetween(0, T0 * 2)).toHaveLength(1);
+    expect(store.timerMarks(null).map((mark) => [mark.kind, mark.at])).toEqual([["start", T0], ["stop", T0 + 30 * MIN]]);
+    expect(store.notesBetween(null, 0, T0 * 2)).toHaveLength(1);
   });
 
   it("saves a stop for a timer started elsewhere", async () => {
@@ -158,7 +158,7 @@ describe("without a server", () => {
     online();
     later(10);
     await tymora(["status"]);
-    expect(store.timerMarks().at(-1)).toMatchObject({ kind: "stop", at: T0 + 10 * MIN });
+    expect(store.timerMarks(null).at(-1)).toMatchObject({ kind: "stop", at: T0 + 10 * MIN });
   });
 
   it("keeps records before connecting, and when the token is refused", async () => {
@@ -215,7 +215,7 @@ it.each([
   expect((await tymora(args)).code).toBe(2);
   expect((await tymora([...args, "--json"])).json.error.code).toBe("usage");
   expect((await tymora(["status", "--json"])).json).toEqual({ timer: null, online: true, waiting: 0 });
-  expect(store.timerMarks()).toEqual([]);
+  expect(store.timerMarks(null)).toEqual([]);
 });
 
 it("does not let a label control the terminal", async () => {
@@ -223,4 +223,48 @@ it("does not let a label control the terminal", async () => {
   expect((await tymora(["status"])).out).toMatch(/^evil\]0;title\[2J, /);
   await tymora(["start", "a\nNo timer is running"]);
   expect((await tymora(["status"])).out).not.toContain("\n");
+});
+
+describe("tasks", () => {
+  let taskId: string;
+  beforeEach(() => {
+    const projectId = store.work.addProject({ name: "Booking site", repos: ["github.com/o/booking"] }, now);
+    taskId = store.work.addTask({ name: "Reminders", projectId, column: "doing" }, now);
+    store.work.addTask({ name: "Old", projectId, column: "done" }, now);
+  });
+
+  it("lists open tasks and starts a timer for one", async () => {
+    expect(await tymora(["tasks"])).toMatchObject({ code: 0, out: "BOOK-1  Reminders  (Booking site, in progress)" });
+    expect((await tymora(["start", "--task", "book-1"])).out).toBe("Started github.com/o/booking for BOOK-1 Reminders");
+    expect(store.timerMarks(null)).toMatchObject([{ kind: "start", taskId }]);
+    later(5);
+    expect((await tymora(["status"])).out).toMatch(/^github.com\/o\/booking for BOOK-1 Reminders, 5m since /);
+    expect((await tymora(["start", "Client", "call", "--task", "BOOK-1", "--json"])).json).toMatchObject({
+      timer: { label: "Client call", task: { key: "BOOK-1", name: "Reminders" } },
+    });
+  });
+
+  it("names the task of a timer started elsewhere", async () => {
+    const context = { key: "app" };
+    store.addMarks(store.createDevice("web").device.id, [{ id: "w", kind: "start", at: now, timeZone: "UTC", actor: { type: "person" }, context, taskId }], now);
+    expect((await tymora(["status"])).out).toMatch(/^app for BOOK-1 Reminders, /);
+  });
+
+  it("starts one it has seen while offline, and never one it has not", async () => {
+    offline();
+    expect(await tymora(["start", "--task", "BOOK-1"])).toMatchObject({ code: 1, err: expect.stringContaining("not one this computer has seen") });
+    online();
+    await tymora(["tasks"]);
+    env.TYMORA_URL = "http://127.0.0.1:2";
+    expect((await tymora(["start", "--task", "BOOK-1"])).code).toBe(1);
+    online();
+    await app.close();
+    expect((await tymora(["start", "--task", "BOOK-1"])).out).toMatch(/^Started github.com\/o\/booking for BOOK-1 Reminders\nCould not reach/);
+    expect((await tymora(["tasks"]))).toMatchObject({ code: 1, out: expect.stringContaining("last seen") });
+  });
+
+  it("explains what went wrong", async () => {
+    expect(await tymora(["start", "--task", "BOOK-9"])).toMatchObject({ code: 1, err: expect.stringContaining("no task called BOOK-9") });
+    expect((await tymora(["stop", "--task", "BOOK-1"])).code).toBe(2);
+  });
 });

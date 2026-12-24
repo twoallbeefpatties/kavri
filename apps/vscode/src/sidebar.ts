@@ -25,6 +25,8 @@ const body = `
   <label for="label">What are you working on?</label>
   <input id="label" maxlength="500" autocomplete="off" required>
   <div id="branch" class="muted"></div>
+  <label for="task" id="task-label">Task</label>
+  <select id="task"></select>
   <button type="submit">Start timer</button>
 </form>
 
@@ -32,6 +34,7 @@ const body = `
   <div class="state"><span class="mark timer"></span>Timer running</div>
   <div id="clock" class="time" role="timer"></div>
   <div id="running-name" class="name"></div>
+  <div id="running-task"></div>
   <div id="running-detail" class="muted"></div>
   <button id="stop">Stop timer</button>
   <div id="takes-over" class="muted">Automatic recording takes over again when you stop.</div>

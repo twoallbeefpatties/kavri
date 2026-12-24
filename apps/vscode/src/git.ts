@@ -1,19 +1,31 @@
 import type { RepoInfo } from "@tymora/core";
+import { execFile } from "node:child_process";
 import { basename } from "node:path";
+import { promisify } from "node:util";
 import * as vscode from "vscode";
+import { emailIn, ownCommits, type LoggedCommit, type OwnCommit } from "./commits.js";
 
 /** The parts of VS Code's built-in git extension API that are used here. */
 interface GitRepository {
   readonly rootUri: vscode.Uri;
   readonly state: {
-    readonly HEAD: { readonly name?: string } | undefined;
+    readonly HEAD: { readonly name?: string; readonly commit?: string } | undefined;
     readonly remotes: readonly { readonly name: string; readonly fetchUrl?: string; readonly pushUrl?: string }[];
     readonly onDidChange: vscode.Event<void>;
   };
+  log(options: { maxEntries: number }): Promise<LoggedCommit[]>;
+}
+
+interface Watched {
+  openedAt: number;
+  /** The commit that was checked out when it was last looked at. */
+  head?: string | undefined;
+  listener: vscode.Disposable;
 }
 
 interface GitApi {
   readonly state: "uninitialized" | "initialized";
+  readonly git: { readonly path: string };
   readonly onDidChangeState: vscode.Event<string>;
   readonly repositories: readonly GitRepository[];
   readonly onDidOpenRepository: vscode.Event<GitRepository>;
@@ -25,12 +37,18 @@ interface GitApi {
 const GIVE_UP_MS = 30_000;
 /** How long a newly opened repo may take to load its branch and remotes. */
 const LOADING_MS = 5_000;
+/** More commits than this between two looks came from somewhere else. */
+const LOOK_BACK = 50;
+const run = promisify(execFile);
 
 export class Git implements vscode.Disposable {
   readonly #changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.#changed.event;
-  readonly #disposables: vscode.Disposable[] = [this.#changed];
-  readonly #repos = new Map<GitRepository, { openedAt: number; listener: vscode.Disposable }>();
+  readonly #committed = new vscode.EventEmitter<{ root: vscode.Uri; commits: OwnCommit[] }>();
+  /** The person made commits while the repo was open here. The same one can be told of more than once. */
+  readonly onDidCommit = this.#committed.event;
+  readonly #disposables: vscode.Disposable[] = [this.#changed, this.#committed];
+  readonly #repos = new Map<GitRepository, Watched>();
   #api: GitApi | undefined;
   #settled = false;
 
@@ -91,7 +109,29 @@ export class Git implements vscode.Disposable {
 
   #watch(repo: GitRepository) {
     if (this.#repos.has(repo)) return;
-    this.#repos.set(repo, { openedAt: Date.now(), listener: repo.state.onDidChange(() => this.#changed.fire()) });
+    const listener = repo.state.onDidChange(() => {
+      this.#changed.fire();
+      void this.#lookForCommits(repo);
+    });
+    this.#repos.set(repo, { openedAt: Date.now(), head: repo.state.HEAD?.commit, listener });
+  }
+
+  async #lookForCommits(repo: GitRepository) {
+    const watched = this.#repos.get(repo);
+    const head = repo.state.HEAD?.commit;
+    if (!watched || !head || watched.head === head) return;
+    watched.head = head;
+    try {
+      const root = repo.rootUri.fsPath;
+      // Asking git itself finds the right address, wherever it is set.
+      const { stdout } = await run(this.#api!.git.path, ["var", "GIT_AUTHOR_IDENT"], { cwd: root, timeout: 5_000 });
+      const email = emailIn(stdout);
+      if (!email) return;
+      const commits = ownCommits(await repo.log({ maxEntries: LOOK_BACK }), email, watched.openedAt);
+      if (commits.length > 0) this.#committed.fire({ root: repo.rootUri, commits });
+    } catch {
+      // Git does not know who this is, or the repo just closed. Commits only add detail, so nothing is lost.
+    }
   }
 
   #settle() {

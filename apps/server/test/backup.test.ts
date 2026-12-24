@@ -1,0 +1,117 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Readable, Writable } from "node:stream";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { backUp, restore } from "../src/backup.js";
+import { migrations, Store } from "../src/store.js";
+
+const NOW = new Date("2026-01-05T15:00:00Z");
+let folder: string;
+let live: string;
+let saved: string;
+let store: Store;
+
+const addTime = (id: string) =>
+  store.addEvents(store.createDevice(id).device.id, [{ id, at: 1, timeZone: "UTC", actor: { type: "person" }, context: { key: "app" } }], 2);
+const devices = (path = live) => {
+  const opened = new Store(path);
+  const names = opened.listDevices().map(({ name }) => name).sort();
+  opened.close();
+  return names;
+};
+const from = (path: string) => Readable.from([readFileSync(path)]);
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "tymora-backup-"));
+  live = join(folder, "tymora.sqlite");
+  saved = join(folder, "saved.sqlite");
+  store = new Store(live);
+  addTime("before");
+});
+afterEach(() => {
+  store.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+it("backs up while the server runs, and brings that moment back", async () => {
+  expect(await backUp(live, saved)).toEqual({ users: 0, devices: 1, events: 1, marks: 0, entries: 0 });
+  addTime("after");
+  store.close();
+  const { counts, kept } = await restore(live, from(saved), NOW);
+  expect(counts.events).toBe(1);
+  expect(devices()).toEqual(["before"]);
+  expect(devices(kept)).toEqual(["after", "before"]);
+  expect(readdirSync(folder).filter((name) => /restore-[0-9a-f]{8}-|backup-|part$/.test(name))).toEqual([]);
+  store = new Store(live);
+});
+
+it("sends the same backup to a stream", async () => {
+  const parts: Buffer[] = [];
+  await backUp(live, new Writable({ write: (part, _encoding, done) => (parts.push(part), done()) }));
+  writeFileSync(saved, Buffer.concat(parts));
+  expect(devices(saved)).toEqual(["before"]);
+});
+
+it("leaves out sign-ins and password links", async () => {
+  const user = store.createUser({ name: "Zach", email: "z@example.com", role: "owner", passwordHash: "x" }, 1)!;
+  store.signIn(user.id, 1);
+  store.createPasswordLink(user.id, 1);
+  await backUp(live, saved);
+  const copy = new DatabaseSync(saved);
+  for (const table of ["sign_ins", "password_links"]) expect(copy.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+  copy.close();
+});
+
+it("does not restore while the server is running", async () => {
+  await backUp(live, saved);
+  addTime("after");
+  await expect(restore(live, from(saved), NOW)).rejects.toThrow("The server is running");
+  expect(store.listDevices()).toHaveLength(2);
+});
+
+it("changes nothing when the backup is not a good one", async () => {
+  const newer = join(folder, "newer.sqlite");
+  await backUp(live, newer);
+  const db = new DatabaseSync(newer);
+  db.exec(`PRAGMA user_version = ${migrations.length + 1}`);
+  db.close();
+  const other = join(folder, "other.sqlite");
+  const empty = new DatabaseSync(other);
+  empty.exec("CREATE TABLE t (x); PRAGMA user_version = 1");
+  empty.close();
+  await backUp(live, saved);
+  store.close();
+  const whole = readFileSync(saved);
+  for (const [bytes, why] of [
+    [readFileSync(newer), "newer version"],
+    [readFileSync(other), "not a Tymora backup"],
+    [Buffer.from("hello"), "not a Tymora backup"],
+    [Buffer.alloc(0), "not a Tymora backup"],
+    [whole.subarray(0, whole.length - 8192), "damaged"],
+  ] as const) {
+    await expect(restore(live, Readable.from([bytes]), NOW)).rejects.toThrow(why);
+  }
+  expect(devices()).toEqual(["before"]);
+  store = new Store(live);
+});
+
+it("restores where there is no database, and an older backup is brought up to date", async () => {
+  const older = new DatabaseSync(saved);
+  for (const step of migrations.slice(0, 3)) older.exec(step);
+  older.exec("PRAGMA user_version = 3; INSERT INTO devices VALUES ('d', 'old laptop', 'x', 1, NULL)");
+  older.close();
+  const fresh = join(folder, "new.sqlite");
+  writeFileSync(`${fresh}-wal`, "left over");
+  expect(await restore(fresh, from(saved), NOW)).toMatchObject({ counts: { devices: 1, entries: 0 } });
+  expect(devices(fresh)).toEqual(["old laptop"]);
+});
+
+it("never writes over a file", async () => {
+  writeFileSync(saved, "keep me");
+  await expect(backUp(live, saved)).rejects.toThrow("already exists");
+  await expect(backUp(join(folder, "missing.sqlite"), "x")).rejects.toThrow("There is no database");
+  expect(readFileSync(saved, "utf8")).toBe("keep me");
+  expect(existsSync(join(folder, "missing.sqlite"))).toBe(false);
+});

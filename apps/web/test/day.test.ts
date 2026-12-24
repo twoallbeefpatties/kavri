@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@tymora/core";
 import { describe, expect, it } from "vitest";
-import { decide, linesOf, mergedEntry, planMerge } from "../src/day.js";
+import { decide, gapChoices, linesOf, mergedEntry, nextClock, planMerge, splitItem } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -43,6 +43,7 @@ it("orders the day and counts only time inside it, without deleted time", () => 
     entries: [entry(10, 20), entry(30, 40, "gone", { status: "deleted" })],
     running: [],
     notes: [],
+    commits: [],
     rejected: 0,
   });
   expect(items.map((item) => item.context.key)).toEqual(["early", "app", "gone", "late"]);
@@ -54,10 +55,12 @@ it("places gaps between items, and notes with the work they belong to", () => {
   const lines = linesOf([draft(10, 20), draft(20, 30, "b"), draft(60, 70, "c")], [5, 15, 25, 40, 65, 90].map(note));
   expect(
     lines.map((line) =>
-      line.type === "item" ? line.item.context.key : line.type === "gap" ? line.length / MIN : line.note.id,
+      line.type === "item" ? line.item.context.key : line.type === "gap" ? line.length / MIN : line.type === "note" ? line.note.id : line.commit.id,
     ),
   ).toEqual(["n5", "app", "n15", "b", "n25", 30, "n40", "c", "n65", "n90"]);
   expect(linesOf([], [note(5)])).toHaveLength(1);
+  const commit = { id: "abc", at: 6 * MIN, context: { key: "app" }, subject: "Fix it" };
+  expect(linesOf([], [note(5), note(7)], [commit]).map((line) => line.type)).toEqual(["note", "commit", "note"]);
 });
 
 describe("decide", () => {
@@ -114,4 +117,29 @@ it.each([
   [65 * MIN, "1h 05m"],
 ])("formats %d ms as %s", (ms, text) => {
   expect(formatDuration(ms)).toBe(text);
+});
+
+it("offers the work on either side of a gap, once if it is the same", () => {
+  const [a, b] = [draft(0, 10), draft(20, 30)];
+  expect(gapChoices(a, b)).toEqual([a]);
+  expect(gapChoices(a, draft(20, 30, "app", { taskId: "t" }))).toHaveLength(2);
+  expect(gapChoices(a, draft(20, 30, "b"))).toHaveLength(2);
+});
+
+it("splits an item into two that cover the same time", () => {
+  let next = 0;
+  const newId = () => `new${next++}`;
+  const second = { context: { key: "call" }, links: { projectId: "p" } };
+  const item = entry(0, 60, "app", { taskId: "t", projectId: "q", workTypeId: "w" });
+  const [first, rest] = splitItem(item, 25 * MIN, second, newId);
+  expect(first).toMatchObject({ id: item.id, start: 0, end: 25 * MIN, taskId: "t", projectId: "q", workTypeId: "w", corrected: true });
+  expect(rest).toMatchObject({ id: "new0", status: "accepted", start: 25 * MIN, end: 60 * MIN, context: { key: "call" }, projectId: "p", corrected: true });
+  expect(rest).not.toHaveProperty("taskId");
+  expect(splitItem(draft(0, 60), 25 * MIN, second, newId).map(({ id, status }) => [id, status])).toEqual([["new1", "accepted"], ["new2", "accepted"]]);
+});
+
+it("finds a clock time after the start, on the next day if it has to", () => {
+  const start = new Date(2026, 0, 5, 23, 30).getTime();
+  expect(nextClock(start, "23:45")).toBe(new Date(2026, 0, 5, 23, 45).getTime());
+  expect(nextClock(start, "00:15")).toBe(new Date(2026, 0, 6, 0, 15).getTime());
 });

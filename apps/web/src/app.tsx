@@ -1,72 +1,60 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
-import { Api } from "./api.js";
+import { useCallback, useEffect, useState } from "react";
+import { Api, type Me } from "./api.js";
+import { Join, SetUp, SignIn } from "./sign-in.js";
+import { Screen } from "./screen.js";
 import { TimesheetPage } from "./timesheet.js";
+import { useAction, Problem } from "./ui.js";
+import { useLook } from "./use-look.js";
 
-const TOKEN_KEY = "tymora.token";
+const api = new Api();
+const linkToken = () => /^#join=(.+)$/.exec(location.hash)?.[1];
 
 export function App() {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
-  const [problem, setProblem] = useState("");
-  const api = useMemo(() => (token ? new Api(token) : undefined), [token]);
+  const [auth, setAuth] = useState<{ needsSetup: boolean; canSetUp: boolean; me?: Me }>();
+  const [link, setLink] = useState(linkToken);
+  const [notice, setNotice] = useState("");
+  const [look, changeLook] = useLook();
+  const { busy, problem, run } = useAction();
 
-  const signOut = useCallback((message = "") => {
-    localStorage.removeItem(TOKEN_KEY);
-    setProblem(message);
-    setToken(null);
+  const load = useCallback(() => run(async () => setAuth(await api.auth())), [run]);
+  useEffect(() => {
+    // The page kept a device token here before people had accounts.
+    localStorage.removeItem("tymora.token");
+    void load();
+    const follow = () => setLink(linkToken());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [load]);
+
+  const enter = (me: Me) => {
+    if (link) history.replaceState(null, "", location.pathname);
+    setLink(undefined);
+    setNotice("");
+    setAuth({ needsSetup: false, canSetUp: false, me });
+  };
+  const leave = useCallback((message = "") => {
+    setNotice(message);
+    setAuth({ needsSetup: false, canSetUp: false });
   }, []);
 
-  if (api) return <TimesheetPage api={api} onSignOut={signOut} />;
-  return (
-    <Connect
-      problem={problem}
-      onConnect={(value) => {
-        localStorage.setItem(TOKEN_KEY, value);
-        setToken(value);
-      }}
-    />
-  );
-}
-
-function Connect({ problem, onConnect }: { problem: string; onConnect: (token: string) => void }) {
-  const [message, setMessage] = useState(problem);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const token = String(new FormData(event.currentTarget).get("token")).trim();
-    setBusy(true);
-    try {
-      await new Api(token).review(0, 1);
-      onConnect(token);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Something went wrong.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <main className="connect">
-      <h1>Connect to Tymora</h1>
-      <p>
-        In the Tymora folder on the server, make a device token for this browser, then paste it here. It stays in this browser until you
-        disconnect.
-      </p>
-      <pre>docker compose run --rm tymora device add browser</pre>
-      <p className="muted">
-        Without Docker: <code>npm run server -- device add browser</code>
-      </p>
-      <form onSubmit={submit}>
-        <label htmlFor="token">Device token</label>
-        <input id="token" name="token" type="password" autoComplete="off" required autoFocus />
-        {message && (
-          <p className="problem" role="alert">
-            {message}
-          </p>
-        )}
-        <button className="primary" disabled={busy}>
-          Connect
+  if (link) return <Join key={link} api={api} token={link} onDone={enter} />;
+  if (!auth) {
+    // Blank for the moment it takes to find out who is signed in.
+    if (!problem) return null;
+    return (
+      <Screen title="Tymora is not answering">
+        <Problem text={problem} />
+        <button className="primary" disabled={busy} onClick={() => void load()}>
+          Try again
         </button>
-      </form>
-    </main>
-  );
+      </Screen>
+    );
+  }
+  if (auth.me) {
+    return (
+      <TimesheetPage key={auth.me.id} api={api} me={auth.me} onMe={enter} look={look} onLook={changeLook} onSignOut={leave} />
+    );
+  }
+  if (auth.needsSetup) return <SetUp api={api} allowed={auth.canSetUp} onDone={enter} />;
+  return <SignIn api={api} notice={notice} onDone={enter} />;
 }

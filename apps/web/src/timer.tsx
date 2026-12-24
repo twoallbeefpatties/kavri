@@ -1,7 +1,11 @@
 import { shortKey, type NewMark, type Timer, type WorkContext } from "@tymora/core";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { newId, type Api } from "./api.js";
+import { Icon } from "./icons.js";
+import { useShared } from "./shared.js";
+import { useDismiss } from "./ui.js";
 import { keyFrom } from "./week.js";
+import { find, labelFor } from "./work.js";
 
 export const PlayIcon = () => (
   <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10">
@@ -17,8 +21,8 @@ export const StopIcon = () => (
 /** Sends timer marks. One that may have arrived already keeps its ID, so trying again cannot count it twice. */
 export function useTimerMarks(api: Api) {
   const unsure = useRef<{ what: string; id: string }>(undefined);
-  return async (context?: WorkContext) => {
-    const what = JSON.stringify(context ?? "stop");
+  return async (context?: WorkContext, taskId?: string) => {
+    const what = JSON.stringify(context ? [context, taskId] : "stop");
     const id = unsure.current?.what === what ? unsure.current.id : newId();
     unsure.current = { what, id };
     const common = {
@@ -27,7 +31,7 @@ export function useTimerMarks(api: Api) {
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       actor: { type: "person" as const },
     };
-    const mark: NewMark = context ? { ...common, kind: "start", context } : { ...common, kind: "stop" };
+    const mark: NewMark = context ? { ...common, kind: "start", context, ...(taskId && { taskId }) } : { ...common, kind: "stop" };
     await api.mark(mark);
     unsure.current = undefined;
   };
@@ -53,28 +57,54 @@ export function TimerPanel(props: {
   last: Timer | undefined;
   known: readonly string[];
   busy: boolean;
-  onStart: (context: WorkContext) => void;
+  onStart: (context: WorkContext, taskId?: string) => void;
   onStop: () => void;
+  onAdd: () => void;
 }) {
   const { running, last, known, busy } = props;
+  const { catalog, me } = useShared();
+  const [taskId, setTaskId] = useState("");
   const [typed, setTyped] = useState<string>();
   const [problem, setProblem] = useState("");
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (open) box.current?.querySelector("input")?.focus();
+  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, box, close);
+
+  const addTime = (
+    <button className="round" onClick={props.onAdd} aria-label="Add time" title="Add time">
+      <Icon name="add" />
+    </button>
+  );
 
   if (running) {
+    const task = find(catalog.tasks, running.taskId);
     return (
       <div className="timer running">
         <div className="what">
-          <Elapsed since={running.start} />
           <span className="name">{shortKey(running.context.key)}</span>
-          {running.context.branch && <span className="name">{running.context.branch}</span>}
+          {(task || running.context.branch) && (
+            <span className="name">{task ? `${task.key} ${task.name}` : running.context.branch}</span>
+          )}
         </div>
-        <button disabled={busy} onClick={props.onStop}>
-          <StopIcon /> Stop timer
-        </button>
+        <div className="shortcuts">
+          <button className="pill" disabled={busy} onClick={props.onStop} aria-label="Stop timer" title={`Stop timer: ${shortKey(running.context.key)}`}>
+            <StopIcon /> <Elapsed since={running.start} />
+          </button>
+          {addTime}
+        </div>
       </div>
     );
   }
 
+  // The person's own tasks first, since those are the likely ones.
+  const tasks = catalog.tasks
+    .filter((task) => !task.archived && task.column !== "done")
+    .sort((a, b) => Number(b.personId === me.id) - Number(a.personId === me.id));
   const value = typed ?? (last ? shortKey(last.context.key) : "");
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -82,30 +112,61 @@ export function TimerPanel(props: {
     if (!key) return setProblem("Use a name for this, not a web address.");
     setProblem("");
     setTyped(undefined);
-    props.onStart({ key });
+    setTaskId("");
+    setOpen(false);
+    props.onStart({ key }, taskId || undefined);
   }
   return (
-    <form className="timer" onSubmit={submit}>
-      <label htmlFor="timer-label">What are you working on?</label>
-      <input
-        id="timer-label"
-        list="labels"
-        value={value}
-        onChange={(event) => setTyped(event.target.value)}
-        onFocus={(event) => event.target.select()}
-        placeholder="Repo or label"
-        maxLength={500}
-        autoComplete="off"
-        required
-      />
-      <button className="primary" disabled={busy}>
-        <PlayIcon /> Start timer
-      </button>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
+    <div
+      className="timer"
+      ref={box}
+    >
+      <div className="shortcuts">
+        <button className="pill" aria-label="Timer" title="Timer" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon name="timesheet" /> <span>Timer</span>
+        </button>
+        {addTime}
+      </div>
+      <form className={open ? "timer-form open" : "timer-form"} onSubmit={submit}>
+        <label htmlFor="timer-label">What are you working on?</label>
+        <input
+          id="timer-label"
+          list="labels"
+          value={value}
+          onChange={(event) => setTyped(event.target.value)}
+          onFocus={(event) => event.target.select()}
+          placeholder="Repo or label"
+          maxLength={500}
+          autoComplete="off"
+          required
+        />
+        {tasks.length > 0 && (
+          <select
+            aria-label="Task"
+            value={taskId}
+            onChange={(event) => {
+              const task = find(catalog.tasks, event.target.value);
+              setTaskId(task?.id ?? "");
+              if (task) setTyped(shortKey(labelFor(find(catalog.projects, task.projectId))));
+            }}
+          >
+            <option value="">No task</option>
+            {tasks.map(({ id, key, name }) => (
+              <option key={id} value={id}>
+                {key} {name}
+              </option>
+            ))}
+          </select>
+        )}
+        <button className="primary" disabled={busy}>
+          <PlayIcon /> Start timer
+        </button>
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
+      </form>
+    </div>
   );
 }

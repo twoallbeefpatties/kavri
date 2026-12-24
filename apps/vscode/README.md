@@ -13,7 +13,7 @@ npm run package -w tymora-vscode
 In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/tymora.vsix`. Then:
 
 1. Set `tymora.serverUrl` if the server is not at `http://127.0.0.1:4170`.
-2. Create a token with `docker compose run --rm tymora device add <name>`, or `npm run server -- device add <name>` without Docker.
+2. Open Tymora in your browser, go to **Devices**, and choose **Add device** to get a token.
 3. Run **Tymora: Connect to Server** and paste it.
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.
@@ -27,6 +27,8 @@ Each device uses one of two modes. Switch in the Tymora sidebar, the status bar 
 
 The status bar shows the current session or timer. Click it for a menu to start, stop, pause, add a note, or review the day. The sidebar has the same, plus today's list with a button to start any of it again.
 
+You can start a timer for a task from the board. **Start Timer** lists the ones that are not done, with the one on your branch first, and in manual mode the sidebar has a list to choose from. The last tasks seen can be chosen while the server is out of reach.
+
 A timer is the same one everywhere, so you can start it here and stop it with the CLI.
 
 ## Settings
@@ -38,7 +40,8 @@ Run **Tymora: Device Settings**, or use the gear in the sidebar. They are also i
 | Mode | Automatic |
 | Repos to skip (automatic) | None |
 | Reminder to start a timer (manual) | After 10 minutes |
-| Away for 15 minutes while a timer runs (manual) | Ask |
+| Away for 15 minutes, or your own idle time, while a timer runs (manual) | Ask |
+| Show my commits beside my time | On |
 | Fill in the open repo when starting a timer | On |
 | Show the time in the status bar | On |
 
@@ -49,6 +52,8 @@ In automatic mode, one small record a minute while the window has focus and you 
 - the git remote, such as `github.com/owner/repo`, without any login details
 - the branch
 - the folder's name, such as `local/notes`, when there is no usable remote
+
+Commits send the first line of the message, the commit ID, and the time, repo, and branch. Only your own are sent, only ones made while time is being recorded in this window, and never from a repo you skip. A commit is shown beside your time and never counts as time.
 
 Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped, so the session ends there.
 
@@ -61,6 +66,7 @@ Records are saved on this computer first and removed only once the server confir
 ## Limits
 
 - Pausing lasts until you resume, also after a restart. The status bar shows "Paused".
-- The idle time that ends a session is 15 minutes on every device.
+- The idle time that ends a session is the same on every device. Change it in the web app, under Settings.
+- Commits made while VS Code is closed are not shown.
 - VS Code reports you as active for up to about 100 seconds after your last key press or click, and longer while it shows progress on a task. Sessions can end that much late.
 - In remote windows (SSH, containers), the extension runs on the remote machine, so the server must be reachable from there.

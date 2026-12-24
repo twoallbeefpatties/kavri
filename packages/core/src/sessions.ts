@@ -14,7 +14,7 @@ import type {
 
 const MINUTE = 60_000;
 
-export const defaultSessionOptions: Readonly<SessionOptions> = {
+export const defaultSessionOptions: Readonly<SessionOptions & { idleTimeoutMs: number }> = {
   idleTimeoutMs: 15 * MINUTE,
   briefVisitMs: MINUTE,
   clockToleranceMs: 2 * MINUTE,
@@ -34,7 +34,10 @@ export function buildSessions(
   pauses: readonly { at: Timestamp; actor: Actor }[] = [],
 ): SessionResult {
   const settings = { ...defaultSessionOptions, ...options };
+  const { idleTimeoutMs: idle } = settings;
+  const idleAt = typeof idle === "function" ? idle : () => idle;
   for (const [name, value] of Object.entries(settings)) {
+    if (typeof value === "function") continue;
     if (!Number.isFinite(value) || value < 0) {
       throw new RangeError(`${name} must be zero or more milliseconds`);
     }
@@ -47,7 +50,7 @@ export function buildSessions(
   for (const stream of splitByActor(accepted)) {
     const { actor } = stream[0]!;
     const breaks = pauses.filter((pause) => sameActor(pause.actor, actor)).map((pause) => pause.at).sort((a, b) => a - b);
-    const built = foldBriefVisits(buildStream(stream, settings.idleTimeoutMs, breaks), settings.briefVisitMs);
+    const built = foldBriefVisits(buildStream(stream, idleAt, breaks), settings.briefVisitMs);
     sessions.push(...built);
     if (actor.type === "person") gaps.push(...findGaps(built));
   }
@@ -88,13 +91,13 @@ function splitByActor(events: ActivityEvent[]): ActivityEvent[][] {
   return [...streams.values()];
 }
 
-function buildStream(events: ActivityEvent[], idleTimeoutMs: number, breaks: Timestamp[]): Session[] {
+function buildStream(events: ActivityEvent[], idleAt: (at: Timestamp) => number, breaks: Timestamp[]): Session[] {
   const sessions: Session[] = [];
   let current: Session | undefined;
   let next = 0;
 
   for (const event of events) {
-    const wentIdle = current !== undefined && event.at - current.end > idleTimeoutMs;
+    const wentIdle = current !== undefined && event.at - current.end > idleAt(event.at);
 
     while (current && next < breaks.length && breaks[next]! < current.end) next++;
     const paused = next < breaks.length && breaks[next]! < event.at;

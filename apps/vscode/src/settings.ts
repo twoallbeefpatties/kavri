@@ -9,6 +9,7 @@ export interface Settings {
   remindAfterMinutes: number;
   whenAway: "ask" | "keep" | "stop";
   showTime: boolean;
+  recordCommits: boolean;
 }
 
 /** Someone can type anything into settings.json, so values that make no sense fall back. */
@@ -24,6 +25,7 @@ export function readSettings(): Settings {
     remindAfterMinutes: Number.isFinite(remind) && remind >= 0 ? remind : 10,
     whenAway: away === "keep" || away === "stop" ? away : "ask",
     showTime: config.get("showTime") !== false,
+    recordCommits: config.get("recordCommits") !== false,
   };
 }
 

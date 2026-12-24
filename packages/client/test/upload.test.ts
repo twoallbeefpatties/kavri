@@ -28,7 +28,7 @@ const event = (id: string, minute: number, extra: Partial<NewEvent> = {}): NewEv
   ...extra,
 });
 const upload = (from = queue, to = connection) => uploadQueue(from, (events) => sendEvents(to, events));
-const stored = () => store.eventsBetween(0, T0 * 2).map((item) => item.id.split(":")[1]);
+const stored = () => store.eventsBetween(null, 0, T0 * 2).map((item) => item.id.split(":")[1]);
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "tymora-queue-"));

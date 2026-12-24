@@ -1,6 +1,8 @@
 import { formatDuration, shortKey, total, type Item, type Range } from "@tymora/core";
 import { useLayoutEffect, useRef } from "react";
 import { clock, hourLabel, shortDay, timesOf } from "./format.js";
+import { useShared } from "./shared.js";
+import { find } from "./work.js";
 import { blocksOf, gridOf, hoursShown, type Block } from "./week.js";
 
 const HOUR_PX = 56;
@@ -105,10 +107,15 @@ export function Calendar(
 
 function CalendarBlock(props: { block: Block; live: boolean; tone: number; top: number; height: number; onOpen: () => void }) {
   const { item } = props.block;
+  const { catalog } = useShared();
+  const task = find(catalog.tasks, item.taskId);
+  const second = task ? `${task.key} ${task.name}` : item.context.branch;
   const { live, height } = props;
   const length = formatDuration(item.end - item.start);
-  const state = live ? "running" : item.status === "draft" ? "to review" : "accepted";
-  const text = `${shortKey(item.context.key)}${item.context.branch ? `, ${item.context.branch}` : ""}, ${
+  const state = live ? "running" : item.status === "draft" ? "to accept" : "accepted";
+  const text = `${shortKey(item.context.key)}${item.context.branch ? `, ${item.context.branch}` : ""}${
+    task ? `, ${item.status === "draft" ? "probably " : ""}${task.key} ${task.name}` : ""
+  }, ${
     live ? `since ${clock.format(item.start)}` : timesOf(item)
   }, ${length}, ${state}`;
   const inside = height >= ROOM_FOR_NAME && (
@@ -117,7 +124,7 @@ function CalendarBlock(props: { block: Block; live: boolean; tone: number; top: 
         <span className="name">{shortKey(item.context.key).split("/").at(-1)}</span>
         <span>{length}</span>
       </span>
-      {height >= ROOM_FOR_BRANCH && <span className="name">{live ? "Running" : item.context.branch}</span>}
+      {height >= ROOM_FOR_BRANCH && <span className="name">{live ? "Running" : second}</span>}
     </>
   );
   const shared = {

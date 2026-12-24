@@ -1,14 +1,16 @@
-import { formatDuration, shortKey } from "@tymora/core";
+import { contextForTask, formatDuration, shortKey, type TimerTask } from "@tymora/core";
 import type { ToSidebar } from "../messages.js";
 import { clock, contextFrom, nameOf, type Line, type View } from "../view.js";
 import { get, onClick, send, setText } from "./dom.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const label = get<HTMLInputElement>("label");
+const task = get<HTMLSelectElement>("task");
 const noteText = get<HTMLInputElement>("note-text");
 let view: View | undefined;
 let suggested = "";
 let drawn = "";
+let drawnTasks = "";
 
 addEventListener("message", ({ data }: MessageEvent<ToSidebar>) => {
   view = data.view;
@@ -16,7 +18,7 @@ addEventListener("message", ({ data }: MessageEvent<ToSidebar>) => {
 });
 
 function draw(now: View) {
-  const { mode, running, session, paused, problem, here } = now;
+  const { mode, running, session, paused, problem } = now;
   const automatic = mode === "automatic";
   const focused = document.activeElement?.closest("section, form")?.id;
 
@@ -40,15 +42,13 @@ function draw(now: View) {
   }
 
   get("start").hidden = automatic || !!running;
-  const suggestion = here ? shortKey(here.key) : "";
-  // Follow the open repo until the person types a label of their own.
-  if (label.value === suggested) label.value = suggestion;
-  suggested = suggestion;
-  drawBranch();
+  drawTasks(now.tasks);
+  suggestLabel();
 
   get("running").hidden = !running;
   if (running) {
     setText("running-name", shortKey(running.context.key));
+    setText("running-task", running.task ? `${running.task.key} ${running.task.name}` : "");
     setText("running-detail", [running.context.branch, `since ${time.format(running.start)}`].filter(Boolean).join(", "));
   }
   get("takes-over").hidden = !automatic || paused;
@@ -66,8 +66,34 @@ function draw(now: View) {
   if (focused === "running" && !running) (automatic ? get("start-other") : label).focus();
 }
 
+function drawTasks(tasks: TimerTask[]) {
+  const text = JSON.stringify(tasks);
+  if (text === drawnTasks) return;
+  drawnTasks = text;
+  const chosen = task.value;
+  task.replaceChildren(new Option("No task", ""), ...tasks.map(({ id, key, name }) => new Option(`${key} ${name}`, id)));
+  // A task that was finished or removed elsewhere is no longer offered.
+  task.value = tasks.some(({ id }) => id === chosen) ? chosen : "";
+  task.hidden = get("task-label").hidden = tasks.length === 0;
+}
+
+/** What the timer is for if the person leaves the label alone. */
+function workHere() {
+  const chosen = view?.tasks.find(({ id }) => id === task.value);
+  return chosen ? contextForTask(chosen, view?.here) : view?.here;
+}
+
+/** Follows the open repo and the chosen task until the person types a label of their own. */
+function suggestLabel() {
+  const here = workHere();
+  const suggestion = here ? shortKey(here.key) : "";
+  if (label.value === suggested) label.value = suggestion;
+  suggested = suggestion;
+  drawBranch();
+}
+
 function drawBranch() {
-  const chosen = contextFrom(label.value, view?.here);
+  const chosen = contextFrom(label.value, workHere());
   setText("branch", chosen?.branch ? `On branch ${chosen.branch}` : "");
 }
 
@@ -78,10 +104,10 @@ function drawLine(line: Line): HTMLElement {
   const words = document.createElement("div");
   const name = document.createElement("div");
   name.textContent = shortKey(line.context.key);
-  name.title = nameOf(line.context);
+  name.title = [nameOf(line.context), line.task && `${line.task.key} ${line.task.name}`].filter(Boolean).join("\n");
   const detail = document.createElement("div");
   detail.className = "muted";
-  detail.textContent = [time.format(line.start), line.context.branch, { activity: "", timer: "timer", accepted: "accepted" }[line.source]]
+  detail.textContent = [time.format(line.start), line.task?.key ?? line.context.branch, { activity: "", timer: "timer", accepted: "accepted" }[line.source]]
     .filter(Boolean)
     .join(", ");
   words.append(name, detail);
@@ -90,9 +116,9 @@ function drawLine(line: Line): HTMLElement {
   length.textContent = formatDuration(line.length);
   const again = document.createElement("button");
   again.className = "again";
-  again.title = `Start a timer for ${nameOf(line.context)}`;
+  again.title = `Start a timer for ${line.task ? `${line.task.key} ${line.task.name}` : nameOf(line.context)}`;
   again.setAttribute("aria-label", again.title);
-  again.addEventListener("click", () => send({ type: "start", context: line.context }));
+  again.addEventListener("click", () => send({ type: "start", context: line.context, ...(line.task && { taskId: line.task.id }) }));
   item.append(mark, words, length, again);
   return item;
 }
@@ -109,12 +135,15 @@ setInterval(tick, 1000);
 
 for (const mode of ["automatic", "manual"] as const) get(mode).addEventListener("click", () => send({ type: "mode", mode }));
 label.addEventListener("input", drawBranch);
+task.addEventListener("change", suggestLabel);
 get("start").addEventListener("submit", (event) => {
   event.preventDefault();
-  const context = contextFrom(label.value, view?.here);
+  const context = contextFrom(label.value, workHere());
   if (!context) return;
-  send({ type: "start", context });
+  send({ type: "start", context, ...(task.value && { taskId: task.value }) });
   label.value = suggested;
+  task.value = "";
+  suggestLabel();
 });
 get("note").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -2,6 +2,7 @@ import {
   formatDuration,
   shortKey,
   total,
+  type Commit,
   type Item,
   type Note,
   type Range,
@@ -9,8 +10,10 @@ import {
   type Timer,
   type WorkContext,
 } from "@tymora/core";
-import { linesOf, type Line } from "./day.js";
+import type { ProjectReview } from "./work.js";
+import { gapChoices, linesOf, type Line } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
+import { LinkText } from "./links.js";
 import { Elapsed, PlayIcon, StopIcon } from "./timer.js";
 
 export interface DayListProps {
@@ -20,20 +23,27 @@ export interface DayListProps {
   live: readonly Item[];
   tones: ReadonlyMap<string, number>;
   notes: readonly Note[];
+  commits: readonly Commit[];
   running: readonly Timer[];
   selected: ReadonlySet<string>;
+  /** The review that time is part of, which keeps it from changing. */
+  reviewOf: (item: Item) => ProjectReview | undefined;
   busy: boolean;
   onSelect: (id: string, on: boolean) => void;
   onEdit: (item: Item) => void;
+  onSplit: (item: Item) => void;
+  /** Counts a gap as more of the same work as an item beside it. */
+  onFill: (gap: Range, like: Item) => void;
+  onAdd: (gap: Range) => void;
   onDecide: (item: Item, status: TimeEntry["status"]) => void;
   onAcceptAll: (drafts: readonly Item[]) => void;
   onUndo: (entry: TimeEntry) => void;
-  onStart: (context: WorkContext) => void;
+  onStart: (context: WorkContext, taskId?: string) => void;
   onStop: () => void;
 }
 
 export function DayList(props: DayListProps) {
-  const { day, items, live, notes, running } = props;
+  const { day, items, live, notes, commits, running } = props;
   const kept = items.filter((item) => item.status !== "deleted");
   const deleted = items.filter((item) => item.status === "deleted");
   const mine = kept.filter((item) => item.actor.type === "person");
@@ -48,8 +58,17 @@ export function DayList(props: DayListProps) {
     if (entry.type === "item") return row(entry.item);
     if (entry.type === "gap") {
       return (
-        <li key={`gap-${entry.id}`} className="aside">
-          {formatDuration(entry.length)} gap
+        <li key={`gap-${entry.id}`} className="aside gap">
+          <Gap before={entry.before} after={entry.after} {...props} />
+        </li>
+      );
+    }
+    if (entry.type === "commit") {
+      const { id, at, context, subject } = entry.commit;
+      return (
+        <li key={`commit-${id}`} className="aside note">
+          <span className="times">{clock.format(at)}</span> <span className="commit">{id.slice(0, 7)}</span> {subject}
+          <span className="muted"> in {shortKey(context.key)}</span>
         </li>
       );
     }
@@ -68,7 +87,7 @@ export function DayList(props: DayListProps) {
           <div>
             <strong>{shortKey(timer.context.key)}</strong> {timer.context.branch}
             <div className="muted">
-              Running since {(timer.start < day.start ? dateAndClock : clock).format(timer.start)}. You can review it once
+              Running since {(timer.start < day.start ? dateAndClock : clock).format(timer.start)}. You can accept it once
               it stops.
             </div>
           </div>
@@ -79,12 +98,12 @@ export function DayList(props: DayListProps) {
         </div>
       )}
 
-      {mine.length + myNotes.length > 0 && (
+      {mine.length + myNotes.length + commits.length > 0 && (
         <ol className="items" aria-label="Your time">
-          {linesOf(mine, myNotes).map(line)}
+          {linesOf(mine, myNotes, commits).map(line)}
         </ol>
       )}
-      {mine.length + myNotes.length + live.length === 0 && <p className="empty">You have no time on this day.</p>}
+      {mine.length + myNotes.length + commits.length + live.length === 0 && <p className="empty">You have no time on this day.</p>}
       {mine.length + live.length > 0 && (
         <p className="day-total">
           Day total <strong>{formatDuration(total([...mine, ...live], day))}</strong>
@@ -131,9 +150,38 @@ export function DayList(props: DayListProps) {
   );
 }
 
-function Row({ item, day, tones, busy, selected, ...on }: DayListProps & { item: Item }) {
+function Gap({ before, after, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item }) {
+  const gap = { start: before.end, end: after.start };
+  const length = formatDuration(gap.end - gap.start);
+  // Time in a submitted week cannot be added to.
+  const choices = gapChoices(before, after).filter((item) => !reviewOf(item));
+  const same = choices.length === 2 && choices[0]!.context.key === choices[1]!.context.key;
+  return (
+    <>
+      <span>{length} gap</span>
+      {choices.map((item) => {
+        const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
+        return (
+          <button key={item.id} className="link" disabled={busy} onClick={() => onFill(gap, item)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as ${name}`}>
+            Count as {name}
+          </button>
+        );
+      })}
+      <button className="link" disabled={busy} onClick={() => onAdd(gap)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as something else`}>
+        Something else
+      </button>
+    </>
+  );
+}
+
+/** Shorter time than this is not worth cutting in two. */
+const MIN_SPLIT_MS = 2 * 60_000;
+
+function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps & { item: Item }) {
   const times = timesOf(item);
   const name = `${shortKey(item.context.key)}, ${times}`;
+  const review = reviewOf(item);
+  const fixed = review && item.status === "accepted";
   const crossesMidnight = item.start < day.start || item.end > day.end;
   const inDay = Math.min(item.end, day.end) - Math.max(item.start, day.start);
   return (
@@ -144,7 +192,7 @@ function Row({ item, day, tones, busy, selected, ...on }: DayListProps & { item:
         <input
           type="checkbox"
           checked={selected.has(item.id)}
-          disabled={busy}
+          disabled={busy || review !== undefined}
           onChange={(event) => on.onSelect(item.id, event.target.checked)}
           aria-label={`Select ${name}`}
         />
@@ -161,6 +209,12 @@ function Row({ item, day, tones, busy, selected, ...on }: DayListProps & { item:
           {item.status === "draft" && item.source === "timer" && ", from a timer"}
           {crossesMidnight && `. Crosses midnight, ${formatDuration(inDay)} on this day`}
         </span>
+        {(item.projectId || item.taskId || item.workTypeId) && (
+          <span className="part">
+            {item.status === "draft" && "Suggested: "}
+            <LinkText links={item} />
+          </span>
+        )}
       </span>
       <span className="duration">{formatDuration(item.end - item.start)}</span>
       <span className="actions">
@@ -174,25 +228,38 @@ function Row({ item, day, tones, busy, selected, ...on }: DayListProps & { item:
               <button
                 className="icon"
                 disabled={busy}
-                onClick={() => on.onStart(item.context)}
+                onClick={() => on.onStart(item.context, item.taskId)}
                 aria-label={`Start a timer for ${shortKey(item.context.key)}`}
                 title="Start a timer for this"
               >
                 <PlayIcon />
               </button>
             )}
-            <button disabled={busy} onClick={() => on.onEdit(item)} aria-label={`Edit ${name}`}>
-              Edit
-            </button>
+            {!fixed && (
+              <button disabled={busy} onClick={() => on.onEdit(item)} aria-label={`Edit ${name}`}>
+                Edit
+              </button>
+            )}
+            {!review && item.end - item.start >= MIN_SPLIT_MS && (
+              <button disabled={busy} onClick={() => on.onSplit(item)} aria-label={`Split ${name}`}>
+                Split
+              </button>
+            )}
             {item.status === "draft" ? (
               <>
                 <button disabled={busy} onClick={() => on.onDecide(item, "deleted")} aria-label={`Delete ${name}`}>
                   Delete
                 </button>
-                <button disabled={busy} onClick={() => on.onDecide(item, "accepted")} aria-label={`Accept ${name}`}>
-                  Accept
-                </button>
+                {review ? (
+                  <span className="done">Week submitted</span>
+                ) : (
+                  <button disabled={busy} onClick={() => on.onDecide(item, "accepted")} aria-label={`Accept ${name}`}>
+                    Accept
+                  </button>
+                )}
               </>
+            ) : fixed ? (
+              <span className="done">✓ {review.status === "reviewed" ? "Reviewed" : "In review"}</span>
             ) : (
               <>
                 <button disabled={busy} onClick={() => on.onUndo(item)} aria-label={`Undo ${name}`}>

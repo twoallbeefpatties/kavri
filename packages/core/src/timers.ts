@@ -15,11 +15,13 @@ export type NewMark = {
   timeZone: string;
   actor: Actor;
 } & (
-  | { kind: "start"; context: WorkContext }
+  | { kind: "start"; context: WorkContext; /** The task it was started from. */ taskId?: string }
   | { kind: "stop" }
   /** Recording was turned off here on purpose, so a session must not carry on across it. Timers are not affected. */
   | { kind: "pause" }
   | { kind: "note"; text: string }
+  /** A git commit, to show beside the time. Its ID is the commit's, and its text the first line of the message. It is never time. */
+  | { kind: "commit"; context: WorkContext; text: string }
 );
 
 export interface Timer {
@@ -27,6 +29,7 @@ export interface Timer {
   id: string;
   actor: Actor;
   context: WorkContext;
+  taskId?: string;
   start: Timestamp;
   /** Missing while the timer runs. */
   end?: Timestamp;
@@ -48,8 +51,8 @@ export function buildTimers(marks: readonly Mark[]): Timer[] {
     if (current) current.end = mark.at;
     running.delete(who);
     if (mark.kind === "start") {
-      const { id, actor, context, at, timeZone } = mark;
-      const timer: Timer = { id, actor, context, start: at, timeZone };
+      const { id, actor, context, taskId, at, timeZone } = mark;
+      const timer: Timer = { id, actor, context, ...(taskId && { taskId }), start: at, timeZone };
       timers.push(timer);
       running.set(who, timer);
     }

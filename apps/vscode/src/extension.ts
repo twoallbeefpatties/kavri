@@ -1,8 +1,11 @@
-import { checkConnection, DiskQueue, loadReview, sendEvents, sendMarks, type Connection } from "@tymora/client";
+import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, type Connection } from "@tymora/client";
 import {
+  contextForTask,
   dayRange,
   folderContext,
   formatDuration,
+  isOnBranch,
+  openTasks,
   repoContext,
   shortKey,
   uploadQueue,
@@ -11,11 +14,13 @@ import {
   type Range,
   type Review,
   type Timer,
+  type TimerTask,
   type WorkContext,
 } from "@tymora/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import type { OwnCommit } from "./commits.js";
 import { Git } from "./git.js";
 import { PAGE_COMMANDS, type FromPage } from "./messages.js";
 import { HEARTBEAT_MS, Recorder } from "./recorder.js";
@@ -24,9 +29,11 @@ import { SettingsPage } from "./settings-page.js";
 import { SharedState } from "./shared-state.js";
 import { Sidebar } from "./sidebar.js";
 import { Tracker } from "./tracker.js";
-import { clock, contextFrom, dayView, nameOf, statusLabel, type Mode, type Problem, type View } from "./view.js";
+import { clock, contextFrom, dayView, nameOf, statusLabel, taskName, type Mode, type Problem, type View } from "./view.js";
 
 const TOKEN_KEY = "deviceToken";
+const TASKS_KEY = "tasks";
+const IDLE_KEY = "idleMinutes";
 const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 export async function activate(extension: vscode.ExtensionContext) {
@@ -115,6 +122,10 @@ export async function activate(extension: vscode.ExtensionContext) {
   let savingMarks = 0;
   let markCount = 0;
   let loaded: { day: Range; review: Review } | undefined;
+  /** Kept between restarts, so a task can be chosen while the server is out of reach. */
+  let tasks = extension.globalState.get<TimerTask[]>(TASKS_KEY, []);
+  /** Set for the person in the web app. */
+  let idleMinutes = extension.globalState.get<number>(IDLE_KEY);
   /** Start of a timer the server has not confirmed yet. */
   let unconfirmed: number | undefined;
 
@@ -132,6 +143,18 @@ export async function activate(extension: vscode.ExtensionContext) {
       .add(mark)
       .finally(() => savingMarks--)
       .then(upload, cannotSave);
+  }
+
+  /** Shown beside time, never counted as time, and only while time here is being recorded. */
+  function saveCommits(root: vscode.Uri, commits: OwnCommit[]) {
+    const { recordCommits, trackingMode } = readSettings();
+    const context = contextFor(root);
+    const recording = trackingMode === "manual" ? tracker.running !== undefined : !tracker.paused;
+    if (!recordCommits || !recording || !context || context === "loading" || isSkipped(context)) return;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    for (const { id, at, subject } of commits) {
+      saveMark({ id, at, timeZone, actor: { type: "person" }, kind: "commit", context, text: subject });
+    }
   }
 
   function cannotSave(error: unknown) {
@@ -200,6 +223,10 @@ export async function activate(extension: vscode.ExtensionContext) {
     const review = await loadReview(connection, day.start, day.end);
     if ("status" in review) return problemFrom(review);
     loaded = { day, review };
+    if (review.idleMinutes !== idleMinutes) {
+      idleMinutes = review.idleMinutes;
+      void extension.globalState.update(IDLE_KEY, idleMinutes);
+    }
     // A mark made since then is not in the answer, so what this device knows is newer.
     if (savingMarks === 0 && markCount === asked && (await marks.counts()).waiting === 0) {
       const running = review.running.find((timer) => timer.actor.type === "person");
@@ -211,7 +238,16 @@ export async function activate(extension: vscode.ExtensionContext) {
       }
       unconfirmed = undefined;
     }
+    const found = await loadTasks(connection);
+    // The address may have changed while waiting, and a task belongs to one server.
+    if (!("status" in found) && connection.url === serverUrl()) keepTasks(found);
     return undefined;
+  }
+
+  function keepTasks(found: TimerTask[]) {
+    if (JSON.stringify(found) === JSON.stringify(tasks)) return;
+    tasks = found;
+    void extension.globalState.update(TASKS_KEY, found);
   }
 
   function problemFrom(result: { status: string; message?: string }): Problem {
@@ -240,14 +276,15 @@ export async function activate(extension: vscode.ExtensionContext) {
     const now = Date.now();
     const day = dayRange(new Date(now));
     // Yesterday's list must not show as today's while the server is out of reach.
-    const { busyUntil: _, ...today } = dayView(loaded?.day.start === day.start ? loaded.review : undefined, day, now);
+    const { busyUntil: _, ...today } = dayView(loaded?.day.start === day.start ? loaded.review : undefined, day, now, tasks);
     return {
       mode,
       paused,
       problem,
       recording: paused ? "paused" : !context ? "nothing" : isSkipped(context) ? "skipped" : "on",
-      running: running && { context: running.context, start: running.start },
+      running: running && { context: running.context, start: running.start, task: taskName(tasks, running.taskId) },
       here: fillLabel ? context : undefined,
+      tasks: openTasks(tasks, context),
       ...today,
     };
   }
@@ -261,7 +298,9 @@ export async function activate(extension: vscode.ExtensionContext) {
     }
     const kept = `${waitingCount} waiting to upload${refusedCount ? `, ${refusedCount} refused` : ""}. Nothing is lost.`;
     status.tooltip = [
-      view.running ? `Timer: ${nameOf(view.running.context)}` : stateText(view),
+      view.running
+        ? `Timer: ${nameOf(view.running.context)}${view.running.task ? `\n${view.running.task.key} ${view.running.task.name}` : ""}`
+        : stateText(view),
       problem ? `${problem.text} ${kept}` : refusedCount ? kept : "Everything is uploaded.",
     ].join("\n");
     status.accessibilityInformation = { label: `Tymora, ${view.running ? "timer running" : stateText(view)}`, role: "button" };
@@ -285,8 +324,8 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   // --- Timers
 
-  function startTimer(context: WorkContext, at?: number) {
-    unconfirmed = tracker.start(context, at);
+  function startTimer(context: WorkContext, at?: number, taskId?: string) {
+    unconfirmed = tracker.start(context, at, taskId);
     render();
   }
 
@@ -296,19 +335,54 @@ export async function activate(extension: vscode.ExtensionContext) {
     render();
   }
 
+  /** The open repo and tasks to choose from, or anything typed instead. */
   async function askAndStart() {
     const here = readSettings().fillLabel ? currentContext() : undefined;
-    const text = await vscode.window.showInputBox({
-      title: "What are you working on?",
-      value: here ? shortKey(here.key) : "",
-      prompt: here
-        ? `Filled in from the open repo${here.branch ? `, on branch ${here.branch}` : ""}. Type over it for other work.`
-        : "Such as a repo, a client, or a call.",
-      validateInput: (value) =>
-        !value.trim() ? "Enter a label" : value.trim().length > 500 ? "Use 500 characters at most" : undefined,
+    const work = await new Promise<{ context: WorkContext; taskId?: string } | undefined>((resolve) => {
+      type Choice = vscode.QuickPickItem & { work?: { context: WorkContext; taskId?: string } };
+      const plain = (text: string) => text.replaceAll("$(", "$ (");
+      const pick = vscode.window.createQuickPick<Choice>();
+      const repo: Choice[] = here
+        ? [{ label: `$(repo) ${plain(shortKey(here.key))}`, description: plain(here.branch ?? ""), work: { context: here } }]
+        : [];
+      const choices = openTasks(tasks, currentContext()).map((task) => ({
+        task,
+        choice: {
+          label: `$(tasklist) ${plain(`${task.key} ${task.name}`)}`,
+          description: plain(task.projectName),
+          work: { context: contextForTask(task, currentContext()), taskId: task.id },
+        } satisfies Choice,
+      }));
+      const [first, ...others] = choices;
+      const onBranch = first && isOnBranch(first.task, currentContext());
+      const known: Choice[] = [
+        ...(onBranch ? [first.choice] : []),
+        ...repo,
+        ...(others.length || (first && !onBranch) ? [{ label: "Tasks", kind: vscode.QuickPickItemKind.Separator }] : []),
+        ...(onBranch ? others : choices).map(({ choice }) => choice),
+      ];
+      const show = (typed: string) => {
+        const context = contextFrom(typed, here);
+        pick.items = context
+          ? [...known, { label: `$(edit) Start "${plain(typed.trim())}"`, alwaysShow: true, work: { context } }]
+          : known;
+      };
+      pick.title = "What are you working on?";
+      pick.placeholder = "Choose a task, or type a label such as a client or a call";
+      pick.matchOnDescription = true;
+      pick.onDidChangeValue(show);
+      pick.onDidAccept(() => {
+        resolve(pick.selectedItems[0]?.work);
+        pick.hide();
+      });
+      pick.onDidHide(() => {
+        resolve(undefined);
+        pick.dispose();
+      });
+      show("");
+      pick.show();
     });
-    const context = text === undefined ? undefined : contextFrom(text, here);
-    if (context) startTimer(context);
+    if (work) startTimer(work.context, undefined, work.taskId);
   }
 
   async function addNote() {
@@ -324,7 +398,7 @@ export async function activate(extension: vscode.ExtensionContext) {
   /** Runs before this moment counts as work, so it still knows when the person left. */
   function checkAway(personIsBack: boolean) {
     const { trackingMode, whenAway } = readSettings();
-    const left = tracker.awaySince();
+    const left = tracker.awaySince(idleMinutes);
     const timer = tracker.running;
     if (trackingMode !== "manual" || whenAway === "keep" || left === undefined || !timer) return;
     if (whenAway === "stop") void stopAway(timer, left);
@@ -338,7 +412,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       `Stopped the timer for ${nameOf(timer.context)} at ${timeOfDay.format(left)}, when you were last in VS Code.`,
       keep,
     );
-    if (answer === keep && !tracker.running) startTimer(timer.context, left);
+    if (answer === keep && !tracker.running) startTimer(timer.context, left, timer.taskId);
   }
 
   async function askAboutAway(timer: Timer, left: number, back: number) {
@@ -353,7 +427,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     // The timer may have been stopped or changed before the answer.
     if (tracker.running?.start !== timer.start) return;
     if (answer === stop || answer === leaveOut) stopTimer(left);
-    if (answer === leaveOut) startTimer(timer.context, back);
+    if (answer === leaveOut) startTimer(timer.context, back, timer.taskId);
   }
 
   /** Runs after an upload, so time recorded on another device is known first. */
@@ -442,7 +516,10 @@ export async function activate(extension: vscode.ExtensionContext) {
         return;
       case "start": {
         const { key, branch } = message.context;
-        if (typeof key === "string" && key) startTimer({ key, ...(typeof branch === "string" && branch ? { branch } : {}) });
+        if (typeof key === "string" && key) {
+          const taskId = tasks.find(({ id }) => id === message.taskId)?.id;
+          startTimer({ key, ...(typeof branch === "string" && branch ? { branch } : {}) }, undefined, taskId);
+        }
         return;
       }
       case "note":
@@ -456,7 +533,7 @@ export async function activate(extension: vscode.ExtensionContext) {
         if (message.key === "whenAway" && (message.value === "ask" || message.value === "keep" || message.value === "stop")) {
           void saveSetting(message.key, message.value);
         }
-        if ((message.key === "fillLabel" || message.key === "showTime") && typeof message.value === "boolean") {
+        if ((message.key === "fillLabel" || message.key === "showTime" || message.key === "recordCommits") && typeof message.value === "boolean") {
           void saveSetting(message.key, message.value);
         }
     }
@@ -489,7 +566,14 @@ export async function activate(extension: vscode.ExtensionContext) {
         validateInput: (value) => (isWebAddress(value.trim()) ? undefined : "Enter a web address, such as https://tymora.example.com"),
       })
     )?.trim();
-    if (!url || url === serverUrl()) return;
+    if (!url) return;
+    if (url === serverUrl()) {
+      // Closing without a word looks like the button did nothing.
+      const enter = "Enter token";
+      const answer = await vscode.window.showInformationMessage(`Tymora already uses ${url}. To connect again, enter a device token.`, enter);
+      if (answer === enter) await connect();
+      return;
+    }
     // A token belongs to one server, so it must not be sent to the new one.
     await extension.secrets.delete(TOKEN_KEY);
     await vscode.workspace.getConfiguration("tymora").update("serverUrl", url, vscode.ConfigurationTarget.Global);
@@ -509,7 +593,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const token = (
       await vscode.window.showInputBox({
         title: "Connect to Tymora",
-        prompt: `Device token for ${url}. Make one with "docker compose run --rm tymora device add <name>".`,
+        prompt: `Device token for ${url}. Make one in the web app, under Devices.`,
         password: true,
         ignoreFocusOut: true,
       })
@@ -565,6 +649,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     vscode.window.onDidChangeActiveNotebookEditor(contextChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(contextChanged),
     git.onDidChange(contextChanged),
+    git.onDidCommit(({ root, commits }) => saveCommits(root, commits)),
     extension.secrets.onDidChange((change) => {
       if (change.key === TOKEN_KEY) void upload();
     }),
@@ -576,6 +661,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       }
       if (change.affectsConfiguration("tymora.serverUrl")) {
         loaded = undefined;
+        keepTasks([]);
         void upload();
       }
       contextChanged();

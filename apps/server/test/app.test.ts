@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { Store } from "../src/store.js";
+import { migrations, Store } from "../src/store.js";
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 0, 5, 15);
@@ -83,7 +83,7 @@ describe("access", () => {
       const remove = await app.inject({ method: "DELETE", url: "/v1/entries/x", headers });
       expect([get, post, review, put, remove].map((r) => r.statusCode)).toEqual([401, 401, 401, 401, 401]);
     }
-    expect(store.eventsBetween(0, T0 * 2)).toEqual([]);
+    expect(store.eventsBetween(null, 0, T0 * 2)).toEqual([]);
   });
 
   it("stops a revoked device at once", async () => {
@@ -322,7 +322,7 @@ describe("bad requests", () => {
     const response = await send([event("good", 1), ...events].slice(events.length === 0 ? 1 : 0));
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toBeTruthy();
-    expect(store.eventsBetween(0, T0 * 2)).toEqual([]);
+    expect(store.eventsBetween(null, 0, T0 * 2)).toEqual([]);
   });
 
   it("refuses backwards and very long ranges", async () => {
@@ -334,40 +334,47 @@ describe("bad requests", () => {
 it("describes itself", async () => {
   const spec = (await app.inject("/openapi.json")).json();
   expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions", "/v1/review", "/v1/entries/{id}", "/v1/marks", "/v1/timer"]));
-  expect(spec.paths["/v1/events"].post.security).toEqual([{ deviceToken: [] }]);
+  expect(spec.paths["/v1/events"].post.security).toContainEqual({ deviceToken: [] });
+  // Every endpoint says what it does and has a group in the docs.
+  for (const [path, methods] of Object.entries<Record<string, { summary?: string; tags?: string[] }>>(spec.paths)) {
+    for (const [method, { summary, tags }] of Object.entries(methods)) expect([path, method, !!summary, tags?.length]).toEqual([path, method, true, 1]);
+  }
+});
+
+it("serves docs that load nothing from other sites", async () => {
+  const page = await app.inject("/docs/");
+  expect(page.statusCode).toBe(200);
+  expect(page.body).not.toMatch(/(src|href)="(https?:)?\/\//);
+  expect(page.body).not.toMatch(/<style|<script>|style="/);
+  expect(page.headers["content-security-policy"]).toMatch(/default-src 'self';.*img-src 'self' data:$/);
+  const start = (await app.inject("/docs/static/swagger-initializer.js")).body;
+  expect(start).toMatch(/validatorUrl: (null|false)/);
+  expect((await app.inject("/docs/static/swagger-ui-bundle.js")).statusCode).toBe(200);
+  expect((await app.inject("/health")).headers["content-security-policy"]).not.toContain("data:");
 });
 
 it("keeps saved marks when a database from before pauses is opened", () => {
   const folder = mkdtempSync(join(tmpdir(), "tymora-"));
   const path = join(folder, "old.sqlite");
   try {
-    const first = new Store(path);
-    const { device } = first.createDevice("laptop");
-    first.close();
     const old = new DatabaseSync(path);
-    old.exec(`DROP TABLE marks;
-      CREATE TABLE marks (
-        device_id TEXT NOT NULL REFERENCES devices(id), id TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note')),
-        at INTEGER NOT NULL, received_at INTEGER NOT NULL, time_zone TEXT NOT NULL,
-        agent_id TEXT, context_key TEXT, branch TEXT, text TEXT, PRIMARY KEY (device_id, id)) STRICT;
-      CREATE INDEX marks_at ON marks(at);
-      PRAGMA user_version = 3;`);
+    for (const step of migrations.slice(0, 3)) old.exec(step);
+    old.exec("PRAGMA user_version = 3; INSERT INTO devices VALUES ('d', 'laptop', 'x', 1, NULL)");
     const insert = old.prepare("INSERT INTO marks VALUES (?, ?, ?, ?, ?, 'UTC', NULL, ?, ?, ?)");
-    insert.run(device.id, "s", "start", 10, 11, "app", "main", null);
-    insert.run(device.id, "n", "note", 15, 16, null, null, "hi");
-    insert.run(device.id, "e", "stop", 20, 21, null, null, null);
+    insert.run("d", "s", "start", 10, 11, "app", "main", null);
+    insert.run("d", "n", "note", 15, 16, null, null, "hi");
+    insert.run("d", "e", "stop", 20, 21, null, null, null);
     old.close();
 
     const store = new Store(path);
-    expect(store.timerMarks()).toMatchObject([
+    expect(store.timerMarks(null)).toMatchObject([
       { kind: "start", at: 10, receivedAt: 11, context: { key: "app", branch: "main" } },
       { kind: "stop", at: 20 },
     ]);
-    expect(store.notesBetween(0, 100)).toMatchObject([{ text: "hi", at: 15 }]);
+    expect(store.notesBetween(null, 0, 100)).toMatchObject([{ text: "hi", at: 15 }]);
     const pause = { id: "p", kind: "pause" as const, at: 30, timeZone: "UTC", actor: { type: "person" as const } };
-    expect(store.addMarks(device.id, [pause], 30)).toBe(1);
-    expect(store.pausesBetween(0, 100)).toHaveLength(1);
+    expect(store.addMarks("d", [pause], 30)).toBe(1);
+    expect(store.pausesBetween(null, 0, 100)).toHaveLength(1);
     store.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -384,7 +391,7 @@ it("keeps data after a restart and never writes the token to disk", () => {
     expect(readFileSync(path).includes(created.token)).toBe(false);
 
     const second = new Store(path);
-    expect(second.deviceIdForToken(created.token)).toBe(created.device.id);
+    expect(second.callerForDevice(created.token, 0)?.deviceId).toBe(created.device.id);
     second.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });

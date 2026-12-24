@@ -91,7 +91,7 @@
           "enumDescriptions": ["Ask me when I am back.", "Keep the time.", "Stop the timer when I left."],
           "default": "ask",
           "scope": "machine",
-          "description": "In manual mode, what to do with a running timer after 15 minutes with no use of VS Code."
+          "description": "In manual mode, what to do with a running timer after 15 minutes with no use of VS Code, or the idle time chosen in the web app."
         },
         "tymora.fillLabel": {
           "type": "boolean",
@@ -104,6 +104,12 @@
           "default": true,
           "scope": "machine",
           "description": "Show the time in the status bar, not only the icon."
+        },
+        "tymora.recordCommits": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Send the first line of each commit you make while time is recorded, to show beside your time."
         }
       }
     }
@@ -113,7 +119,7 @@
     "build:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.cjs",
     "build:pages": "esbuild src/webview/sidebar.ts src/webview/settings.ts --bundle --platform=browser --format=iife --target=es2022 --outdir=dist",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/webview/tsconfig.json",
-    "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository --out dist/tymora.vsix"
+    "package": "npm run build && vsce package 0.0.$(($(date +%s) / 60)) --no-update-package-json --no-git-tag-version --no-dependencies --skip-license --allow-missing-repository --out dist/tymora.vsix"
   },
   "devDependencies": {
     "@tymora/client": "0.0.1",

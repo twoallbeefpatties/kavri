@@ -1,5 +1,6 @@
 import fastifyStatic from "@fastify/static";
 import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
 import {
   buildSessions,
   buildTimers,
@@ -13,13 +14,10 @@ import {
   type TimeEntry,
 } from "@tymora/core";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
-import type { Store } from "./store.js";
-
-declare module "fastify" {
-  interface FastifyRequest {
-    deviceId: string;
-  }
-}
+import { addAccountRoutes } from "./accounts.js";
+import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
+import { addWorkRoutes } from "./work-routes.js";
+import { SIGN_IN_MS, type Person, type Store } from "./store.js";
 
 const DAY = 86_400_000;
 const MAX_RANGE_DAYS = 93;
@@ -27,7 +25,6 @@ const MAX_ENTRY_DAYS = 31;
 /** Latest instant a JavaScript Date can hold, less room for padding. */
 const MAX_TIME = 8.64e15 - 2 * DAY;
 
-const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 const time = { type: "integer", minimum: 0, maximum: MAX_TIME, description: "UTC milliseconds since 1970" };
 const count = { type: "integer" };
 
@@ -49,6 +46,13 @@ const context = {
     key: { ...text(500), description: "What is being worked on, such as github.com/owner/repo" },
     branch: text(500),
   },
+};
+
+const link = { type: "string", minLength: 1, maxLength: 100 };
+const links = {
+  projectId: { ...link, description: "Set from the task when there is one" },
+  taskId: link,
+  workTypeId: link,
 };
 
 const eventsBody = {
@@ -93,14 +97,16 @@ const marksBody = {
           id: { ...text(100), description: "Unique on this device. Sending it again is safe." },
           kind: {
             type: "string",
-            enum: ["start", "stop", "note", "pause"],
-            description: "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone",
+            enum: ["start", "stop", "note", "pause", "commit"],
+            description:
+              "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone. A commit is shown beside time and never counts as time. Its ID is the commit's hash",
           },
           at: time,
           timeZone: { ...text(100), description: "IANA zone, such as America/Chicago" },
           actor,
-          context: { ...context, description: "Required for a start, and for nothing else" },
-          text: { ...text(2000), description: "Required for a note, and for nothing else" },
+          context: { ...context, description: "Required for a start or a commit, and for nothing else" },
+          text: { ...text(2000), description: "Required for a note or a commit, and for nothing else. For a commit, the first line of its message" },
+          taskId: { ...link, description: "For a start: the task its time belongs to" },
         },
       },
     },
@@ -113,6 +119,7 @@ const timer = {
     id: { type: "string" },
     actor,
     context,
+    taskId: link,
     start: time,
     end: { ...time, description: "Missing while the timer runs" },
     timeZone: { type: "string" },
@@ -154,6 +161,7 @@ const entryFields = {
   end: time,
   timeZone: text(100),
   corrected: { type: "boolean", description: "The recording had to be merged, relabeled, moved, or deleted, or the time was added by hand" },
+  ...links,
 };
 
 const entryId = {
@@ -164,27 +172,19 @@ const entryId = {
 
 const entry = { type: "object", properties: { id: { type: "string" }, ...entryFields } };
 
-const errorBody = {
-  type: "object",
-  properties: {
-    error: {
-      type: "object",
-      properties: { code: { type: "string" }, message: { type: "string" } },
-    },
-  },
-};
+const secured = [{ deviceToken: [] }, { signIn: [] }];
 
-const secured = [{ deviceToken: [] }];
-
-class ApiError extends Error {
-  constructor(
-    readonly statusCode: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+/** How the API docs group endpoints: a name, a description, and how their paths start. */
+const API_GROUPS: [string, string, RegExp][] = [
+  ["Time", "Drafts, accepted time, and what it is linked to", /^\/v1\/(sessions|review|entries|time|task-times|export)(\/|$)/],
+  ["Recording", "Activity, timers, and notes", /^\/v1\/(events|marks|timer|timer-tasks)(\/|$)/],
+  ["Work", "Clients, projects, tasks, and work types", /^\/v1\/(catalog|clients|projects|tasks|work-types)(\/|$)/],
+  ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
+  ["Planning", "Planned hours and time off", /^\/v1\/(plans|time-off|people\/[^/]+\/hours)(\/|$)/],
+  ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|devices|people)(\/|$)/],
+  ["Server", "Whether it is up", /^\/health$/],
+];
+const apiGroup = (url: string) => API_GROUPS.find(([, , starts]) => starts.test(url))?.[0];
 
 export interface AppOptions {
   store: Store;
@@ -204,8 +204,21 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
 
   await app.register(swagger, {
     openapi: {
-      info: { title: "Tymora API", version: "0.0.1" },
-      components: { securitySchemes: { deviceToken: { type: "http", scheme: "bearer" } } },
+      info: {
+        title: "Tymora API",
+        version: "0.0.1",
+        description:
+          "Times are UTC milliseconds since 1970.\n\n**Try it out** uses your real data. If you are signed in to Tymora in this browser, calls run as you. To call as a device, choose Authorize and enter its token.",
+      },
+      tags: API_GROUPS.map(([name, description]) => ({ name, description })),
+      components: { securitySchemes: {
+          deviceToken: { type: "http", scheme: "bearer", description: "A device's token, shown once when you add it. It is forgotten when this page closes." },
+          signIn: { type: "apiKey", in: "cookie", name: "tymora_session", description: "Set when you sign in to Tymora in this browser. Leave this empty." },
+        } },
+    },
+    transform: ({ schema, url }) => {
+      const group = apiGroup(url);
+      return { schema: { ...schema, ...(group && { tags: [group] }) }, url };
     },
   });
 
@@ -222,12 +235,14 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
   });
 
   app.setNotFoundHandler((_request, reply) =>
-    reply.code(404).send({ error: { code: "not_found", message: "No such endpoint. See /openapi.json." } }),
+    reply.code(404).send({ error: { code: "not_found", message: "No such endpoint. See /docs." } }),
   );
 
-  app.addHook("onSend", async (_request, reply) => {
+  app.addHook("onSend", async (request, reply) => {
+    // Swagger's own stylesheet has its icons built in as data images.
+    const images = /^\/docs(\/|$)/.test(request.routeOptions.url ?? "") ? "; img-src 'self' data:" : "";
     reply.headers({
-      "content-security-policy": "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "content-security-policy": `default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'${images}`,
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
     });
@@ -235,29 +250,40 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
 
   if (webRoot) await app.register(fastifyStatic, { root: webRoot });
 
-  app.get("/health", { schema: { response: { 200: { type: "object", properties: { status: { type: "string" } } } } } }, () => ({
+  await app.register(swaggerUi, {
+    routePrefix: "/docs",
+    theme: { title: "Tymora API" },
+    // The online validator would send the API description to another server.
+    validatorUrl: false,
+    uiConfig: { layout: "BaseLayout", docExpansion: "list", defaultModelsExpandDepth: -1 },
+  });
+
+  app.get("/health", { schema: { summary: "Check that the server is up", response: { 200: { type: "object", properties: { status: { type: "string" } } } } } }, () => ({
     status: "ok",
   }));
 
   app.get("/openapi.json", { schema: { hide: true } }, () => app.swagger());
 
-  // Everything registered in here needs a device token.
   await app.register(
     async (api) => {
-      api.decorateRequest("deviceId", "");
       api.addHook("onRequest", async (request, reply) => {
-        const token = /^Bearer ([^\s]+)$/i.exec(request.headers.authorization ?? "")?.[1];
-        const deviceId = token && store.deviceIdForToken(token);
-        if (!deviceId) {
-          reply.header("www-authenticate", "Bearer");
-          throw new ApiError(
-            401,
-            "unauthorized",
-            "Send a valid device token as 'Authorization: Bearer <token>'. It may be missing or revoked.",
-          );
+        reply.header("cache-control", "no-store");
+        // A device token is sent on purpose. A cookie is not, so make sure that Tymora's own page is asking.
+        const safe = request.method === "GET" || request.method === "HEAD" || request.headers.authorization !== undefined;
+        if (!safe && fromAnotherSite(request)) {
+          throw new ApiError(403, "other_site", "Changes must come from Tymora's own page.");
         }
-        request.deviceId = deviceId;
       });
+      await addAccountRoutes(api, { store, now, requireCaller });
+      await addWorkRoutes(api, { store, now, requireCaller });
+    },
+    { prefix: "/v1" },
+  );
+
+  // Everything registered in here needs a device token or a signed-in person.
+  await app.register(
+    async (api) => {
+      requireCaller(api);
 
       api.post<{ Body: { events: NewEvent[] } }>(
         "/events",
@@ -277,7 +303,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
           events.forEach((event, index) => {
             checkZoneAndActor(event, `events/${index}/`);
           });
-          const added = store.addEvents(request.deviceId, events, now());
+          const added = store.addEvents(request.caller.deviceId, events, now());
           return { added, duplicates: events.length - added };
         },
       );
@@ -287,11 +313,18 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         {
           bodyLimit: 5 * 1_048_576,
           schema: {
-            summary: "Start or stop a timer, add a note, or pause recording",
+            summary: "Start or stop a timer, add a note or commit, or pause recording",
             security: secured,
             body: marksBody,
             response: {
-              200: { type: "object", properties: { added: count, duplicates: count } },
+              200: {
+                type: "object",
+                properties: {
+                  added: count,
+                  duplicates: count,
+                  unlinked: { ...count, description: "Starts saved without their task, because it no longer exists. Missing if there are none" },
+                },
+              },
               "4xx": errorBody,
             },
           },
@@ -300,16 +333,31 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
           const { marks } = request.body;
           marks.forEach((mark, index) => {
             checkZoneAndActor(mark, `marks/${index}/`);
-            if ((mark.kind === "start") !== "context" in mark || (mark.kind === "note") !== "text" in mark) {
+            const isCommit = mark.kind === "commit";
+            if ((mark.kind === "start" || isCommit) !== "context" in mark || (mark.kind === "note" || isCommit) !== "text" in mark) {
               throw new ApiError(
                 400,
                 "invalid_mark",
-                `marks/${index} must have a context only for a start, and text only for a note`,
+                `marks/${index} must have a context only for a start or commit, and text only for a note or commit`,
               );
             }
+            if (isCommit && !/^[0-9a-f]{7,64}$/.test(mark.id)) {
+              throw new ApiError(400, "invalid_mark", `marks/${index}/id must be the commit's hash`);
+            }
+            if ("taskId" in mark && mark.kind !== "start") {
+              throw new ApiError(400, "invalid_mark", `marks/${index} can name a task only for a start`);
+            }
           });
-          const added = store.addMarks(request.deviceId, marks, now());
-          return { added, duplicates: marks.length - added };
+          // A start saved offline can arrive after its task was deleted. The time matters more than the link.
+          const isLost = (mark: NewMark) => mark.kind === "start" && mark.taskId !== undefined && !store.work.hasTask(mark.taskId);
+          const linked = marks.map((mark) => {
+            if (!isLost(mark)) return mark;
+            const { taskId: _, ...rest } = mark as NewMark & { kind: "start" };
+            return rest;
+          });
+          const added = store.addMarks(request.caller.deviceId, linked, now());
+          const unlinked = marks.filter(isLost).length;
+          return { added, duplicates: marks.length - added, ...(unlinked && { unlinked }) };
         },
       );
 
@@ -326,11 +374,45 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         (request) => {
           const { agent } = request.query;
           const who: Actor = agent === undefined ? { type: "person" } : { type: "agent", id: agent };
-          const timers = currentTimers().filter((item) => sameActor(item.actor, who));
+          const timers = currentTimers(request.caller.userId).filter((item) => sameActor(item.actor, who));
           const running = timers.find((item) => item.end === undefined);
           const last = timers.filter((item) => item.end !== undefined).at(-1);
           return { ...(running && { running }), ...(last && { last }) };
         },
+      );
+
+      api.get(
+        "/timer-tasks",
+        {
+          schema: {
+            summary: "Tasks that a timer can be started for",
+            security: secured,
+            response: {
+              200: {
+                type: "object",
+                properties: {
+                  tasks: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string" },
+                        key: { type: "string", description: "Such as BOOK-12" },
+                        name: { type: "string" },
+                        column: { type: "string", enum: ["todo", "doing", "review", "done"] },
+                        projectName: { type: "string" },
+                        repos: { type: "array", items: { type: "string" }, description: "Repos and labels that belong to its project" },
+                        mine: { type: "boolean", description: "Given to whoever is asking" },
+                      },
+                    },
+                  },
+                },
+              },
+              "4xx": errorBody,
+            },
+          },
+        },
+        (request) => ({ tasks: store.work.timerTasks(request.caller.userId) }),
       );
 
       api.get<{ Querystring: { from: number; to: number } }>(
@@ -378,7 +460,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         },
         (request) => {
           const { from, to } = request.query;
-          const built = build(from, to);
+          const built = build(request.caller.userId, from, to);
           const overlaps = (range: { start: number; end: number }) => range.start < to && range.end >= from;
           return {
             sessions: built.sessions.filter(overlaps).map((item) => ({
@@ -423,6 +505,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
                         start: time,
                         end: time,
                         timeZone: text(100),
+                        ...links,
                       },
                     },
                   },
@@ -434,8 +517,14 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
                       properties: { id: { type: "string" }, at: time, actor, text: { type: "string" } },
                     },
                   },
+                  commits: {
+                    type: "array",
+                    description: "Git commits, which are never time",
+                    items: { type: "object", properties: { id: { type: "string" }, at: time, context, subject: { type: "string" } } },
+                  },
                   entries: { type: "array", items: entry },
                   rejected: { ...count, description: "Records set aside because their device clock ran ahead" },
+                  idleMinutes: { ...count, description: "A recorded session ends after this long without activity" },
                 },
               },
               "4xx": errorBody,
@@ -444,8 +533,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         },
         (request) => {
           const { from, to } = request.query;
-          const built = build(from, to);
-          const timers = currentTimers();
+          const built = build(request.caller.userId, from, to);
+          const timers = currentTimers(request.caller.userId);
           // Sessions and timers can reach past the range, so entries out there matter to them too.
           const reach = { from: from - DAY, to: to + DAY };
           for (const { start, end } of timers) {
@@ -453,18 +542,23 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
             reach.from = Math.min(reach.from, start);
             reach.to = Math.max(reach.to, end);
           }
-          const entries = store.entriesBetween(reach.from, reach.to);
-          const notes = store.notesBetween(from, to);
+          const entries = store.entriesBetween(request.caller.userId, reach.from, reach.to);
+          const notes = store.notesBetween(request.caller.userId, from, to);
           const overlaps = (range: { start: number; end: number }) => range.start < to && range.end > from;
+          const suggest = store.work.suggester();
           const inRange = (at: number) => at >= from && at < to;
           return {
-            drafts: draftsFrom(built.sessions, entries, timers).filter(overlaps),
+            drafts: draftsFrom(built.sessions, entries, timers)
+              .filter(overlaps)
+              .map((draft) => ({ ...draft, ...suggest(draft.context, draft.taskId) })),
             entries: entries.filter(overlaps),
             running: timers.filter((item) => item.end === undefined && item.start < to && now() > from),
             notes: notes.filter((note) => !isClockAhead(note)),
+            commits: store.commitsBetween(request.caller.userId, from, to).filter((commit) => !isClockAhead(commit)),
+            idleMinutes: store.idleMinutes(request.caller.userId),
             rejected:
               built.rejected.filter(({ event }) => inRange(event.at)).length +
-              [...store.timerMarks(), ...notes].filter((mark) => isClockAhead(mark) && inRange(mark.at)).length,
+              [...store.timerMarks(request.caller.userId), ...notes].filter((mark) => isClockAhead(mark) && inRange(mark.at)).length,
           };
         },
       );
@@ -495,13 +589,10 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         },
         (request) => {
           const { replaces = [], ...fields } = request.body;
-          const saved = { ...fields, id: request.params.id };
-          checkZoneAndActor(saved, "");
-          if (saved.end <= saved.start) throw new ApiError(400, "invalid_range", "'end' must be later than 'start'");
-          if (saved.end - saved.start > MAX_ENTRY_DAYS * DAY) {
-            throw new ApiError(400, "entry_too_long", `An entry can cover ${MAX_ENTRY_DAYS} days at most`);
-          }
-          if (!store.putEntry(saved, replaces, now())) {
+          const saved = settled({ ...fields, id: request.params.id }, "");
+          const result = store.putEntry(request.caller.userId, saved, replaces, now());
+          if (result === "locked") timeLocked();
+          if (result === "overlap") {
             throw new ApiError(
               409,
               "overlap",
@@ -510,6 +601,83 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
           }
           return saved;
         },
+      );
+
+      api.post<{ Body: { entries: TimeEntry[] } }>(
+        "/entries/import",
+        {
+          bodyLimit: 2 * 1_048_576,
+          schema: {
+            summary: "Add many entries at once, such as from another time tracker",
+            description: "Never changes an entry that is there, so sending the same ones again is safe.",
+            security: secured,
+            body: {
+              type: "object",
+              required: ["entries"],
+              additionalProperties: false,
+              properties: {
+                entries: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 500,
+                  items: {
+                    type: "object",
+                    required: ["id", "status", "actor", "context", "start", "end", "timeZone", "corrected"],
+                    additionalProperties: false,
+                    properties: { id: text(100), ...entryFields },
+                  },
+                },
+              },
+            },
+            response: {
+              200: {
+                type: "object",
+                properties: {
+                  added: count,
+                  skipped: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string" },
+                        reason: {
+                          type: "string",
+                          enum: ["known", "overlap", "locked"],
+                          description: "Already there, over another entry, or in a week submitted for review",
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              "4xx": errorBody,
+            },
+          },
+        },
+        (request) => {
+          const entries = request.body.entries.map((item, index) => settled(item, `entries/${index}/`));
+          const results = store.importEntries(request.caller.userId, entries, now());
+          const skipped = results.flatMap(({ id, result }) => (result === "saved" ? [] : [{ id, reason: result }]));
+          return { added: results.length - skipped.length, skipped };
+        },
+      );
+
+      api.post<{ Body: { ids: string[] } }>(
+        "/entries/remove",
+        {
+          schema: {
+            summary: "Undo many decisions at once, apart from those in a week submitted for review",
+            security: secured,
+            body: {
+              type: "object",
+              required: ["ids"],
+              additionalProperties: false,
+              properties: { ids: { type: "array", minItems: 1, maxItems: 500, items: text(100) } },
+            },
+            response: { 200: { type: "object", properties: { removed: count } }, "4xx": errorBody },
+          },
+        },
+        (request) => ({ removed: store.removeEntries(request.caller.userId, request.body.ids) }),
       );
 
       api.delete<{ Params: { id: string } }>(
@@ -522,7 +690,11 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
             response: { 200: { type: "object", properties: { removed: { type: "boolean" } } }, "4xx": errorBody },
           },
         },
-        (request) => ({ removed: store.removeEntry(request.params.id) }),
+        (request) => {
+          const result = store.removeEntry(request.caller.userId, request.params.id);
+          if (result === "locked") timeLocked();
+          return { removed: result === "removed" };
+        },
       );
     },
     { prefix: "/v1" },
@@ -530,18 +702,66 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
 
   return app;
 
-  function currentTimers() {
-    return buildTimers(store.timerMarks().filter((mark) => !isClockAhead(mark)));
+  function requireCaller(api: FastifyInstance) {
+    api.decorateRequest("caller");
+    api.addHook("onRequest", async (request, reply) => {
+      const { authorization } = request.headers;
+      if (authorization !== undefined) {
+        const token = /^Bearer ([^\s]+)$/i.exec(authorization)?.[1];
+        const caller = token && store.callerForDevice(token, now());
+        if (caller) {
+          request.caller = caller;
+          return;
+        }
+        reply.header("www-authenticate", "Bearer");
+        throw new ApiError(
+          401,
+          "unauthorized",
+          "Send a valid device token as 'Authorization: Bearer <token>'. It may be missing or revoked.",
+        );
+      }
+      const token = readCookie(request);
+      const found = token && store.callerForSignIn(token, now());
+      if (!found) {
+        reply.header("www-authenticate", "Bearer");
+        throw new ApiError(401, "unauthorized", "Sign in, or send a device token as 'Authorization: Bearer <token>'.");
+      }
+      if (request.method !== "GET" && fromAnotherSite(request)) {
+        throw new ApiError(403, "other_site", "Changes must come from Tymora's own page.");
+      }
+      if (found.renewed) reply.header("set-cookie", cookie(request, token, SIGN_IN_MS));
+      reply.header("cache-control", "no-store");
+      request.caller = found.caller;
+    });
   }
 
-  function build(from: number, to: number) {
+  /** Checks an entry from a client and fills in what its links decide. */
+  function settled({ projectId, taskId, workTypeId, ...recorded }: TimeEntry, path: string): TimeEntry {
+    checkZoneAndActor(recorded, path);
+    // Deleted time is for nothing, so it must not keep a task from being deleted.
+    const linked =
+      recorded.status === "deleted"
+        ? {}
+        : store.work.settle({ ...(projectId && { projectId }), ...(taskId && { taskId }), ...(workTypeId && { workTypeId }) });
+    if (recorded.end <= recorded.start) throw new ApiError(400, "invalid_range", `${path}end must be later than start`);
+    if (recorded.end - recorded.start > MAX_ENTRY_DAYS * DAY) {
+      throw new ApiError(400, "entry_too_long", `${path || "An entry"} can cover ${MAX_ENTRY_DAYS} days at most`);
+    }
+    return { ...recorded, ...linked };
+  }
+
+  function currentTimers(person: Person) {
+    return buildTimers(store.timerMarks(person).filter((mark) => !isClockAhead(mark)));
+  }
+
+  function build(person: Person, from: number, to: number) {
     if (to <= from) throw new ApiError(400, "invalid_range", "'to' must be later than 'from'");
     if (to - from > MAX_RANGE_DAYS * DAY) {
       throw new ApiError(400, "range_too_long", `Ask for ${MAX_RANGE_DAYS} days or fewer at a time`);
     }
     // Read a day either side so sessions that cross the edges come back whole.
-    const pauses = store.pausesBetween(from - DAY, to + DAY).filter((pause) => !isClockAhead(pause));
-    return buildSessions(store.eventsBetween(from - DAY, to + DAY), {}, pauses);
+    const pauses = store.pausesBetween(person, from - DAY, to + DAY).filter((pause) => !isClockAhead(pause));
+    return buildSessions(store.eventsBetween(person, from - DAY, to + DAY), { idleTimeoutMs: store.idleAt(person) }, pauses);
   }
 }
 
@@ -556,6 +776,14 @@ function checkZoneAndActor({ timeZone, actor }: { timeZone: string; actor: Actor
       `${path}actor needs an id for an agent, and must not have one for a person`,
     );
   }
+}
+
+function timeLocked(): never {
+  throw new ApiError(
+    409,
+    "time_locked",
+    "This project's time in that week was submitted for review, so it cannot change. Take it back, or ask for it to be sent back.",
+  );
 }
 
 function isTimeZone(value: string): boolean {

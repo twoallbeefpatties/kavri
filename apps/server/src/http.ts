@@ -1,0 +1,81 @@
+import type { FastifyRequest } from "fastify";
+import type { Role } from "./access.js";
+
+/** Who a request is from. Everything it reads or changes is limited to this person. */
+export interface Caller {
+  /** Null only for devices added before the server had its first account. */
+  userId: string | null;
+  role: Role | null;
+  deviceId: string;
+  /** Set when a person signed in, and missing for a device. */
+  signIn?: string;
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    caller: Caller;
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+
+export const errorBody = {
+  type: "object",
+  properties: {
+    error: {
+      type: "object",
+      properties: { code: { type: "string" }, message: { type: "string" } },
+    },
+  },
+};
+
+const COOKIE = "tymora_session";
+
+export function readCookie(request: FastifyRequest): string | undefined {
+  for (const part of (request.headers.cookie ?? "").split(";")) {
+    const [name, value] = part.trim().split("=");
+    if (name === COOKIE && value) return value;
+  }
+  return undefined;
+}
+
+/** Scripts cannot read it, and other sites cannot make the browser send it. */
+export function cookie(request: FastifyRequest, token: string, maxAgeMs: number): string {
+  const secure = request.protocol === "https" || request.headers["x-forwarded-proto"] === "https";
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? "; Secure" : ""}`;
+}
+
+/** SameSite treats every port on one computer as the same site, so pages are checked by their full address too. */
+export function fromAnotherSite(request: FastifyRequest): boolean {
+  const site = request.headers["sec-fetch-site"];
+  if (site !== undefined) return site !== "same-origin" && site !== "none";
+  const { origin } = request.headers;
+  if (origin === undefined) return false;
+  try {
+    return new URL(origin).host !== request.headers.host;
+  } catch {
+    return true;
+  }
+}
+
+/** True when the page was opened at an address that only works on the server's own computer. */
+export function isLocalAddress(request: FastifyRequest): boolean {
+  // A proxy can pass on requests from anywhere under a local name.
+  if (["forwarded", "via", "x-forwarded-for", "x-forwarded-host"].some((name) => name in request.headers)) return false;
+  try {
+    const { hostname } = new URL(`http://${request.headers.host}`);
+    return ["localhost", "127.0.0.1", "[::1]"].includes(hostname) || hostname.endsWith(".localhost");
+  } catch {
+    return false;
+  }
+}

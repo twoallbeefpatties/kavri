@@ -1,0 +1,149 @@
+import type { WorkContext } from "@tymora/core";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { Api, Me } from "./api.js";
+import { shiftDay } from "./day.js";
+import { useAction } from "./ui.js";
+import type { Catalog } from "./work.js";
+
+/** What every page can use. */
+export interface Shared {
+  api: Api;
+  me: Me;
+  now: number;
+  catalog: Catalog;
+  /** Repos and labels seen lately. */
+  known: readonly string[];
+  /** Changes whenever something may have changed on the server. */
+  stamp: unknown;
+  /** Loads everything again. */
+  refresh: () => Promise<void>;
+  onFail: (error: unknown) => void;
+  startTimer: (context: WorkContext, taskId?: string) => void;
+}
+const SharedContext = createContext<Shared | undefined>(undefined);
+export const SharedProvider = SharedContext.Provider;
+
+export function useShared(): Shared & { manages: boolean; reviews: boolean } {
+  const shared = useContext(SharedContext)!;
+  const { permissions } = shared.me;
+  return { ...shared, manages: permissions.includes("projects.manage"), reviews: permissions.includes("time.review") };
+}
+
+/** Loads something for a page, and again whenever the server may have changed. The key says what is asked for. */
+export function useLoad<T>(key: string, load: (api: Api) => Promise<T>): T | undefined {
+  const { api, stamp, onFail } = useShared();
+  const [got, setGot] = useState<{ key: string; value: T }>();
+  const latest = useRef(load);
+  latest.current = load;
+  useEffect(() => {
+    let wanted = true;
+    latest.current(api).then(
+      (value) => wanted && setGot({ key, value }),
+      (error: unknown) => wanted && onFail(error),
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [api, key, stamp, onFail]);
+  return got?.key === key ? got.value : undefined;
+}
+
+/** Runs one change, shows the result everywhere, then does what comes next, such as closing the form. */
+export function useChange() {
+  const { api, refresh, onFail } = useShared();
+  const { busy, problem, run } = useAction(onFail);
+  const change = (work: () => Promise<unknown>, next?: () => void) =>
+    void run(async () => {
+      await work();
+      await refresh();
+      next?.();
+    });
+  return { api, busy, problem, change };
+}
+
+/** The last 30 days, up to the end of today. */
+export function recentDays(now: number) {
+  return { start: shiftDay(new Date(now), -29).getTime(), end: shiftDay(new Date(now), 1).getTime() };
+}
+export function useRecentTime() {
+  const { now } = useShared();
+  const range = recentDays(now);
+  const entries = useLoad(`time:${range.start}`, (api) => api.time(range))?.entries ?? [];
+  return { range, entries };
+}
+
+/** Asks once more, since nothing brings a deleted record back. */
+export function DeleteButton({ busy, onDelete }: { busy: boolean; onDelete: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <button type="button" className="danger" disabled={busy} onClick={() => (sure ? onDelete() : setSure(true))} onBlur={() => setSure(false)}>
+      {sure ? "Delete for good" : "Delete"}
+    </button>
+  );
+}
+
+export const To = ({ to, children }: { to: string; children: ReactNode }) => (
+  <a className="to" href={`#${to}`}>
+    {children}
+  </a>
+);
+
+/** A person's name, which opens their page. */
+export function PersonLink({ id }: { id: string | null | undefined }) {
+  const person = useShared().catalog.people.find((one) => one.id === id);
+  return person ? <To to={`dashboards/${person.id}`}>{person.name}</To> : <>Nobody yet</>;
+}
+
+export function Table({ head, children, plain = false }: { head: string[]; children: ReactNode; plain?: boolean }) {
+  return (
+    <div className={plain ? "scroll framed plain" : "scroll framed"}>
+      <table>
+        <thead>
+          <tr>
+            {head.map((name) => (
+              <th key={name} aria-label={name ? undefined : "Actions"}>
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Meter({ part }: { part: number }) {
+  return (
+    <span className="meter" aria-hidden="true">
+      <span style={{ width: `${Math.min(100, part * 100)}%` }} />
+    </span>
+  );
+}
+
+export const Figure = ({ name, value }: { name: string; value: string }) => (
+  <div>
+    <p>{name}</p>
+    <p className="big">{value}</p>
+  </div>
+);
+
+/** The heading of a page, or of one thing on it with the way back. */
+export function PageHead({ title, back, children }: { title: string; back?: [to: string, name: string]; children?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <h1>{title}</h1>
+      <div className="group">
+        {back && <To to={back[0]}>{back[1]}</To>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export const Missing = ({ to, name }: { to: string; name: string }) => (
+  <>
+    <PageHead title="Not found" back={[to, name]} />
+    <p>It may have been deleted, or the address is wrong.</p>
+  </>
+);

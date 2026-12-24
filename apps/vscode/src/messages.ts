@@ -21,7 +21,7 @@ export type PageCommand = (typeof PAGE_COMMANDS)[number];
 export type FromPage =
   | { type: "ready" }
   | { type: "command"; command: string }
-  | { type: "start"; context: WorkContext }
+  | { type: "start"; context: WorkContext; taskId?: string }
   | { type: "note"; text: string }
   | { type: "mode"; mode: Mode }
   | { type: "set"; key: keyof Settings; value: unknown };

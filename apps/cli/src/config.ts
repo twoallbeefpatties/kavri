@@ -1,4 +1,5 @@
 import type { Connection } from "@tymora/client";
+import type { TimerTask } from "@tymora/core";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,27 @@ export async function saveConnection(env: Env, { url, token }: Connection) {
   // A new file each time, so it is private even if an older one was not.
   await writeFile(`${path}.tmp`, `${JSON.stringify({ url, token }, null, 2)}\n`, { mode: 0o600 });
   await rename(`${path}.tmp`, path);
+}
+
+/** The tasks last seen, so a timer can be started for one while the server is out of reach. */
+export async function saveTasks(env: Env, url: string, tasks: readonly TimerTask[]) {
+  const folder = configFolder(env);
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const path = join(folder, "tasks.json");
+  // Commands can run at the same time, so each writes its own file first.
+  await writeFile(`${path}.${process.pid}.tmp`, JSON.stringify({ url, tasks }), { mode: 0o600 });
+  await rename(`${path}.${process.pid}.tmp`, path);
+}
+
+/** None if they are from another server, since a task there is not the same one here. */
+export async function savedTasks(env: Env, url: string | undefined): Promise<TimerTask[]> {
+  try {
+    const saved = JSON.parse(await readFile(join(configFolder(env), "tasks.json"), "utf8"));
+    return saved?.url === url && Array.isArray(saved.tasks) ? saved.tasks : [];
+  } catch {
+    // Only a copy, so a missing or damaged one is the same as none.
+    return [];
+  }
 }
 
 async function readSaved(folder: string): Promise<Partial<Connection>> {

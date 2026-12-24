@@ -4,8 +4,8 @@ import type { State } from "./shared-state.js";
 const MINUTE = 60_000;
 /** A longer break than this starts a new stretch of work, for the reminder to start a timer. */
 const BREAK_MS = 5 * MINUTE;
-/** Away for this long while a timer runs is worth asking about. */
-export const AWAY_MS = defaultSessionOptions.idleTimeoutMs;
+/** Away for this long while a timer runs is worth asking about, unless the person chose another idle time. */
+const AWAY_MINUTES = defaultSessionOptions.idleTimeoutMs / MINUTE;
 
 export interface TrackerOptions {
   state: { read(): State; update(change: Partial<State>): void };
@@ -15,7 +15,7 @@ export interface TrackerOptions {
   timeZone?: () => string;
 }
 
-type MarkBody = { kind: "start"; context: WorkContext } | { kind: "stop" | "pause" } | { kind: "note"; text: string };
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "pause" } | { kind: "note"; text: string };
 
 /** Timers, pauses, and how long the person has been working or away. */
 export class Tracker {
@@ -38,10 +38,10 @@ export class Tracker {
   }
 
   /** Starting a timer stops the last one. Returns when it started. */
-  start(context: WorkContext, at = this.#options.now()): number {
-    const mark = this.#mark(at, { kind: "start", context });
-    const { id, actor, timeZone } = mark;
-    this.#update({ running: { id, actor, context, start: at, timeZone } });
+  start(context: WorkContext, at = this.#options.now(), taskId?: string): number {
+    const work = { context, ...(taskId && { taskId }) };
+    const { id, actor, timeZone } = this.#mark(at, { kind: "start", ...work });
+    this.#update({ running: { id, actor, ...work, start: at, timeZone } });
     return at;
   }
 
@@ -84,7 +84,7 @@ export class Tracker {
   /** Takes the server's answer, which includes timers started and stopped elsewhere. */
   sync(running: Timer | undefined) {
     const known = this.#state.running;
-    if (known?.id !== running?.id || known?.start !== running?.start) this.#update({ running });
+    if (known?.id !== running?.id || known?.start !== running?.start || known?.taskId !== running?.taskId) this.#update({ running });
   }
 
   /** The person is at work in this window right now. */
@@ -98,10 +98,10 @@ export class Tracker {
    * When the person was last seen, if they have been away long enough to matter to the timer.
    * A timer started while they were away, such as from a phone, is left alone.
    */
-  awaySince(): number | undefined {
+  awaySince(idleMinutes = AWAY_MINUTES): number | undefined {
     const { running, lastActive } = this.#state;
     const away = this.#options.now() - lastActive;
-    return running && running.start < lastActive && away >= AWAY_MS ? lastActive : undefined;
+    return running && running.start < lastActive && away >= idleMinutes * MINUTE ? lastActive : undefined;
   }
 
   /**

@@ -2,51 +2,65 @@ import {
   sameActor,
   total,
   type Actor,
+  type Commit,
   type Item,
+  type Links,
   type Note,
   type Range,
   type TimeEntry,
   type WorkContext,
 } from "@tymora/core";
+import { linksOf } from "./work.js";
 
 export function shiftDay(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+/** Local midnight at the start of a day written as 2026-12-21. */
+export function dayOf(text: string): Date {
+  const [year, month, date] = text.split("-").map(Number);
+  return new Date(year!, month! - 1, date!);
+}
+
 /** One line of a day's list. */
 export type Line =
   | { type: "item"; item: Item }
-  | { type: "gap"; id: string; length: number }
-  | { type: "note"; note: Note };
+  | { type: "gap"; id: string; length: number; before: Item; after: Item }
+  | { type: "note"; note: Note }
+  | { type: "commit"; commit: Commit };
 
 /** Idle time shorter than this is not worth a line of its own. */
 export const SHOW_IDLE_MS = 60_000;
 
-/** Items with the gaps between them, and each note after the work it was written in. */
-export function linesOf(items: readonly Item[], notes: readonly Note[]): Line[] {
+/** Items with the gaps between them, and each note and commit after the work it was made in. */
+export function linesOf(items: readonly Item[], noted: readonly Note[], commits: readonly Commit[] = []): Line[] {
   const lines: Line[] = [];
+  const notes = [
+    ...noted.map((note) => ({ at: note.at, line: { type: "note" as const, note } })),
+    ...commits.map((commit) => ({ at: commit.at, line: { type: "commit" as const, commit } })),
+  ].sort((a, b) => a.at - b.at);
   let next = 0;
   const addNotes = (until: number) => {
-    for (; next < notes.length && notes[next]!.at < until; next++) lines.push({ type: "note", note: notes[next]! });
+    for (; next < notes.length && notes[next]!.at < until; next++) lines.push(notes[next]!.line);
   };
-  let end: number | undefined;
+  let before: Item | undefined;
   for (const item of items) {
-    if (end !== undefined) addNotes(end);
-    if (end !== undefined && item.start - end >= SHOW_IDLE_MS) {
-      lines.push({ type: "gap", id: item.id, length: item.start - end });
+    if (before) addNotes(before.end);
+    if (before && item.start - before.end >= SHOW_IDLE_MS) {
+      lines.push({ type: "gap", id: item.id, length: item.start - before.end, before, after: item });
     }
     addNotes(item.start);
     lines.push({ type: "item", item });
-    end = item.end;
+    before = item;
   }
   addNotes(Infinity);
   return lines;
 }
 
-/** Accepts, relabels, moves, or deletes one item. */
+/** Accepts, relabels, links, moves, or deletes one item. Accepting a draft keeps the task and project suggested for it. */
 export function decide(
   item: Item,
-  change: { status: TimeEntry["status"]; context?: WorkContext; range?: Range },
+  change: { status: TimeEntry["status"]; context?: WorkContext; links?: Links; range?: Range },
   newId: () => string,
 ): TimeEntry {
   const context = change.context ?? item.context;
@@ -61,8 +75,49 @@ export function decide(
     start,
     end,
     timeZone: item.timeZone,
+    // Choosing a task is not a fix: the time itself was right.
+    ...(change.status !== "deleted" && linksOf(change.links ?? item)),
     corrected: change.status === "deleted" || changed || (item.status !== "draft" && item.corrected),
   };
+}
+
+/** What a gap can count as with one click: the work before it, or after it if that was something else. */
+export function gapChoices(before: Item, after: Item): Item[] {
+  const what = ({ context, projectId, taskId, workTypeId }: Item) => JSON.stringify([context.key, context.branch, projectId, taskId, workTypeId]);
+  return what(before) === what(after) ? [before] : [before, after];
+}
+
+/** Cuts an item in two. The first part keeps what it was for, and the second gets its own. Both are accepted. */
+export function splitItem(
+  item: Item,
+  at: number,
+  second: { context: WorkContext; links: Links },
+  newId: () => string,
+): [TimeEntry, TimeEntry] {
+  const first = decide(item, { status: "accepted", range: { start: item.start, end: at } }, newId);
+  return [
+    first,
+    {
+      id: newId(),
+      status: "accepted",
+      actor: item.actor,
+      context: second.context,
+      start: at,
+      end: item.end,
+      timeZone: item.timeZone,
+      ...linksOf(second.links),
+      corrected: true,
+    },
+  ];
+}
+
+/** The first moment after the start that a clock shows this time, such as 14:30. */
+export function nextClock(start: number, time: string): number {
+  const [hour, minute] = time.split(":").map(Number);
+  const date = new Date(start);
+  date.setHours(hour!, minute!, 0, 0);
+  if (date.getTime() <= start) date.setDate(date.getDate() + 1);
+  return date.getTime();
 }
 
 export interface MergePlan {
@@ -106,6 +161,10 @@ export function planMerge(selected: readonly Item[], all: readonly Item[]): Merg
 
 export function mergedEntry(plan: MergePlan, context: WorkContext, newId: () => string) {
   const first = plan.covered[0]!;
+  // The label says what the time was for, so its longest part decides the links too.
+  const main = plan.covered
+    .filter((item) => item.status !== "deleted" && sameContext(item.context, context))
+    .reduce<Item | undefined>((most, item) => (most && most.end - most.start >= item.end - item.start ? most : item), undefined);
   const entry: TimeEntry = {
     id: newId(),
     status: "accepted",
@@ -113,6 +172,7 @@ export function mergedEntry(plan: MergePlan, context: WorkContext, newId: () => 
     context,
     ...plan.range,
     timeZone: first.timeZone,
+    ...linksOf(main ?? {}),
     corrected: true,
   };
   return { entry, replaces: plan.covered.filter((item) => item.status !== "draft").map((item) => item.id) };
@@ -147,6 +207,7 @@ export function undoOf({ saved, before }: Change): Undo {
 
 export interface TimeFields extends Range {
   context: WorkContext;
+  links?: Links;
 }
 
 export type SavePlan =
@@ -160,7 +221,7 @@ export type SavePlan =
  */
 export function planSave(
   target: Item | undefined,
-  { context, start, end }: TimeFields,
+  { context, links = {}, start, end }: TimeFields,
   around: readonly Item[],
   options: { now: number; timeZone: string; newId: () => string },
 ): SavePlan {
@@ -180,9 +241,9 @@ export function planSave(
   const drafts = around.filter((item) => item.status === "draft" && sameActor(item.actor, actor));
   const already = target ? { start: Math.max(start, target.start), end: Math.min(end, target.end) } : undefined;
   const saved: TimeEntry = target
-    ? decide(target, { status: "accepted", context, range }, options.newId)
+    ? decide(target, { status: "accepted", context, links, range }, options.newId)
     : // The recording missed it, so it counts as a correction.
-      { id: options.newId(), status: "accepted", actor, context, start, end, timeZone: options.timeZone, corrected: true };
+      { id: options.newId(), status: "accepted", actor, context, start, end, timeZone: options.timeZone, ...linksOf(links), corrected: true };
   return {
     change: { saved, before: [...(target && target.status !== "draft" ? [target] : []), ...entries] },
     replaces: entries.map((entry) => entry.id),

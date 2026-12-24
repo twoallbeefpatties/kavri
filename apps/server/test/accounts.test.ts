@@ -1,0 +1,331 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { FastifyInstance } from "fastify";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { checkPassword, hashPassword, Throttle } from "../src/access.js";
+import { buildApp } from "../src/app.js";
+import { migrations, Store } from "../src/store.js";
+
+const MIN = 60_000;
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 0, 5, 15);
+const PASSWORD = "correct horse battery";
+const HOST = { host: "127.0.0.1:4170" };
+
+let store: Store;
+let app: FastifyInstance;
+let now: number;
+
+beforeEach(async () => {
+  now = T0 + 300 * MIN;
+  store = new Store(":memory:");
+  app = await buildApp({ store, now: () => now });
+});
+afterEach(async () => {
+  await app.close();
+  store.close();
+});
+
+type Reply = Awaited<ReturnType<FastifyInstance["inject"]>>;
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+const call = (method: Method, url: string, headers: Record<string, string> = {}, payload?: object): Promise<Reply> =>
+  app.inject({ method, url: `/v1${url}`, headers: { ...HOST, ...headers }, ...(payload && { payload }) });
+const cookieOf = (reply: Reply) => ({ cookie: String(reply.headers["set-cookie"]).split(";")[0]! });
+const code = (reply: Reply) => [reply.statusCode, reply.json().error?.code];
+
+const setUp = async () =>
+  cookieOf(await call("POST", "/auth/setup", {}, { name: "Zach", email: "Zach@Example.com ", password: PASSWORD }));
+const signIn = (email: string, password = PASSWORD) => call("POST", "/auth/sign-in", {}, { email, password });
+const invite = async (owner: Record<string, string>, email = "sam@example.com", role = "user") => {
+  const { person, link } = (await call("POST", "/people", owner, { name: "Sam", email, role })).json();
+  const joined = await call("POST", "/auth/join", {}, { token: link, password: PASSWORD });
+  return { id: person.id as string, link: link as string, session: cookieOf(joined) };
+};
+const event = (id: string, minute: number) => ({
+  id,
+  at: T0 + minute * MIN,
+  timeZone: "UTC",
+  actor: { type: "person" },
+  context: { key: "github.com/owner/repo" },
+});
+const entry = (from: number, to: number) => ({
+  status: "accepted",
+  actor: { type: "person" },
+  context: { key: "app" },
+  start: T0 + from * MIN,
+  end: T0 + to * MIN,
+  timeZone: "UTC",
+  corrected: false,
+});
+const RANGE = `from=${T0 - DAY}&to=${T0 + DAY}`;
+const reviewed = async (headers: Record<string, string>) => (await call("GET", `/review?${RANGE}`, headers)).json();
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+describe("the first account", () => {
+  it("takes over earlier devices and time, and their tokens keep working", async () => {
+    const { token } = store.createDevice("laptop");
+    await call("POST", "/events", bearer(token), { events: [event("a", 0), event("b", 5)] });
+    await call("PUT", "/entries/one", bearer(token), entry(60, 90));
+    expect((await call("GET", "/auth")).json()).toEqual({ needsSetup: true, canSetUp: true });
+
+    const zach = await setUp();
+    expect((await call("GET", "/auth", zach)).json()).toMatchObject({
+      needsSetup: false,
+      me: { name: "Zach", email: "zach@example.com", role: "owner", permissions: ["people.manage", "projects.manage", "time.review"] },
+    });
+    for (const headers of [zach, bearer(token)]) {
+      const { drafts, entries } = await reviewed(headers);
+      expect([drafts.length, entries.length]).toEqual([1, 1]);
+    }
+    await call("POST", "/events", bearer(token), { events: [event("c", 200), event("d", 205)] });
+    expect((await reviewed(zach)).drafts).toHaveLength(2);
+    expect((await call("GET", "/devices", zach)).json().devices).toMatchObject([{ name: "laptop", lastSeenAt: now }]);
+  });
+
+  it("can be made once, and only from the server's own computer", async () => {
+    const account = { name: "Eve", email: "eve@example.com", password: PASSWORD };
+    expect(code(await call("POST", "/auth/setup", { host: "tymora.example.com" }, account))).toEqual([403, "not_local"]);
+    expect(code(await call("POST", "/auth/setup", { "x-forwarded-for": "1.2.3.4" }, account))).toEqual([403, "not_local"]);
+    expect((await call("GET", "/auth", { host: "evil.test:4170" })).json().canSetUp).toBe(false);
+    const both = await Promise.all([1, 2].map(() => call("POST", "/auth/setup", {}, account)));
+    expect(both.map((reply) => reply.statusCode).sort()).toEqual([200, 409]);
+    expect(store.users()).toHaveLength(1);
+  });
+
+  it("refuses short passwords, bad emails, and unknown fields", async () => {
+    const good = { name: "Z", email: "z@example.com", password: PASSWORD };
+    for (const change of [{ password: "short" }, { email: "nope" }, { name: "  " }, { role: "owner" }]) {
+      expect((await call("POST", "/auth/setup", {}, { ...good, ...change })).statusCode).toBe(400);
+    }
+    expect(store.hasUsers()).toBe(false);
+  });
+});
+
+describe("signing in", () => {
+  it("works with the right password, and says the same thing for every wrong one", async () => {
+    await setUp();
+    expect((await signIn("ZACH@example.com")).json().name).toBe("Zach");
+    const wrong = await signIn("zach@example.com", "wrong");
+    const unknown = await signIn("nobody@example.com", "wrong");
+    expect(code(wrong)).toEqual([401, "wrong_password"]);
+    expect(wrong.body).toBe(unknown.body);
+  });
+
+  it("uses a cookie that scripts and other sites cannot use", async () => {
+    const reply = await call("POST", "/auth/setup", {}, { name: "Z", email: "z@example.com", password: PASSWORD });
+    const plain = String(reply.headers["set-cookie"]);
+    expect(plain).toMatch(/HttpOnly; SameSite=Strict/);
+    expect(plain).not.toContain("Secure");
+    const secure = await call("POST", "/auth/sign-in", { "x-forwarded-proto": "https" }, { email: "z@example.com", password: PASSWORD });
+    expect(String(secure.headers["set-cookie"])).toContain("; Secure");
+    expect(reply.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("refuses changes sent by another page", async () => {
+    const zach = await setUp();
+    const change = (headers: Record<string, string>) => call("PUT", "/entries/x", { ...zach, ...headers }, entry(0, 5));
+    expect(code(await change({ origin: "http://127.0.0.1:3000" }))).toEqual([403, "other_site"]);
+    expect(code(await change({ origin: "null" }))).toEqual([403, "other_site"]);
+    expect(code(await change({ "sec-fetch-site": "same-site", origin: "http://127.0.0.1:4170" }))).toEqual([403, "other_site"]);
+    expect((await change({ origin: "http://127.0.0.1:4170" })).statusCode).toBe(200);
+    const login = { email: "zach@example.com", password: PASSWORD };
+    expect(code(await call("POST", "/auth/sign-in", { "sec-fetch-site": "cross-site" }, login))).toEqual([403, "other_site"]);
+  });
+
+  it("ends on sign-out, and after 30 days without use", async () => {
+    const first = await setUp();
+    const second = cookieOf(await signIn("zach@example.com"));
+    expect((await call("POST", "/auth/sign-out", first)).statusCode).toBe(200);
+    expect(code(await call("GET", "/timer", first))).toEqual([401, "unauthorized"]);
+    now += 20 * DAY;
+    expect((await call("GET", "/timer", second)).headers["set-cookie"]).toContain("Max-Age=2592000");
+    now += 20 * DAY;
+    expect((await call("GET", "/timer", second)).statusCode).toBe(200);
+    now += 31 * DAY;
+    expect((await call("GET", "/timer", second)).statusCode).toBe(401);
+  });
+
+  it("stops guessing, for that account only", async () => {
+    await invite(await setUp());
+    const tries = await Promise.all(Array.from({ length: 11 }, () => signIn("zach@example.com", "wrong")));
+    expect(tries.filter((reply) => reply.statusCode === 429)).toHaveLength(1);
+    expect((await signIn("zach@example.com")).statusCode).toBe(429);
+    expect((await signIn("sam@example.com")).statusCode).toBe(200);
+    now += 16 * MIN;
+    expect((await signIn("zach@example.com")).statusCode).toBe(200);
+  }, 20_000);
+
+  it("changes the password and signs out everywhere else", async () => {
+    const here = await setUp();
+    const other = cookieOf(await signIn("zach@example.com"));
+    const next = "a different password";
+    expect(code(await call("POST", "/me/password", here, { current: "wrong", password: next }))).toEqual([400, "wrong_password"]);
+    expect((await call("POST", "/me/password", here, { current: PASSWORD, password: next })).statusCode).toBe(200);
+    expect((await call("GET", "/timer", here)).statusCode).toBe(200);
+    expect((await call("GET", "/timer", other)).statusCode).toBe(401);
+    expect((await signIn("zach@example.com")).statusCode).toBe(401);
+    expect((await signIn("zach@example.com", next)).statusCode).toBe(200);
+  });
+});
+
+describe("two people", () => {
+  it("never see or change each other's time, not even an owner", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    const samsDevice = (await call("POST", "/devices", sam.session, { name: "desktop" })).json();
+    const samsToken = bearer(samsDevice.token);
+    await call("POST", "/events", samsToken, { events: [event("a", 0), event("b", 5)] });
+    const marks = [
+      { id: "s", kind: "start", at: T0 + 10 * MIN, timeZone: "UTC", actor: { type: "person" }, context: { key: "secret" } },
+      { id: "n", kind: "note", at: T0 + 11 * MIN, timeZone: "UTC", actor: { type: "person" }, text: "secret" },
+    ];
+    expect((await call("POST", "/marks", sam.session, { marks })).json().added).toBe(2);
+    expect((await call("PUT", "/entries/sams", sam.session, entry(60, 90))).statusCode).toBe(200);
+
+    expect(await reviewed(zach)).toEqual({ drafts: [], entries: [], notes: [], commits: [], running: [], rejected: 0, idleMinutes: 15 });
+    expect((await call("GET", "/timer", zach)).json()).toEqual({});
+    expect((await call("GET", `/sessions?${RANGE}`, zach)).json().sessions).toEqual([]);
+    expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);
+
+    // Taking, replacing, or removing it by ID changes nothing.
+    expect((await call("PUT", "/entries/sams", zach, entry(300, 310))).statusCode).toBe(409);
+    expect((await call("PUT", "/entries/mine", zach, { ...entry(60, 90), replaces: ["sams"] })).statusCode).toBe(200);
+    expect((await call("DELETE", "/entries/sams", zach)).json()).toEqual({ removed: false });
+    const { id } = samsDevice.device;
+    expect((await call("PUT", `/devices/${id}`, zach, { name: "mine" })).statusCode).toBe(404);
+    expect((await call("DELETE", `/devices/${id}`, zach)).statusCode).toBe(404);
+
+    for (const headers of [sam.session, samsToken]) {
+      const mine = await reviewed(headers);
+      expect(mine.entries).toMatchObject([{ id: "sams", start: T0 + 60 * MIN }]);
+      expect(mine.running).toMatchObject([{ context: { key: "secret" } }]);
+      expect(mine.notes).toHaveLength(1);
+      expect(mine.drafts.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("only an owner manages people, and never through a device", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    expect(code(await call("GET", "/people", sam.session))).toEqual([403, "not_allowed"]);
+    expect(code(await call("PUT", `/people/${sam.id}`, sam.session, { role: "owner" }))).toEqual([403, "not_allowed"]);
+    const { token } = (await call("POST", "/devices", zach, { name: "laptop" })).json();
+    for (const path of ["/people", "/devices"]) {
+      expect(code(await call("GET", path, bearer(token)))).toEqual([403, "sign_in_needed"]);
+      expect((await call("GET", path)).statusCode).toBe(401);
+    }
+    const people = (await call("GET", "/people", zach)).body;
+    expect(JSON.parse(people).people).toMatchObject([{ name: "Sam", status: "active" }, { name: "Zach" }]);
+    expect(people).not.toContain("scrypt");
+  });
+
+  it("stops everything when an account is turned off, and keeps its time", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    const { token } = (await call("POST", "/devices", sam.session, { name: "desktop" })).json();
+    await call("PUT", "/entries/sams", sam.session, entry(0, 30));
+    expect((await call("PUT", `/people/${sam.id}`, zach, { disabled: true })).json().status).toBe("disabled");
+    expect((await call("GET", "/timer", sam.session)).statusCode).toBe(401);
+    expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(401);
+    expect(code(await signIn("sam@example.com"))).toEqual([403, "account_off"]);
+    await call("PUT", `/people/${sam.id}`, zach, { disabled: false });
+    expect((await reviewed(bearer(token))).entries).toHaveLength(1);
+  });
+
+  it("always leaves an owner", async () => {
+    const zach = await setUp();
+    const me = (await call("GET", "/auth", zach)).json().me;
+    expect(code(await call("PUT", `/people/${me.id}`, zach, { disabled: true }))).toEqual([409, "yourself"]);
+    expect(store.changeUser(me.id, { role: "user" }, now)).toBe("last_owner");
+    expect(store.user(me.id)?.role).toBe("owner");
+    expect(code(await call("POST", "/people", zach, { name: "Z", email: "ZACH@example.com", role: "user" }))).toEqual([409, "email_taken"]);
+  });
+});
+
+describe("password links", () => {
+  it("work once, expire, and are replaced by a new one", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    const join = (token: string) => call("POST", "/auth/join", {}, { token, password: "another password" });
+    expect(code(await join(sam.link))).toEqual([404, "bad_link"]);
+    const link = async () => (await call("POST", `/people/${sam.id}/link`, zach)).json().link as string;
+    const old = await link();
+    const current = await link();
+    expect((await join(old)).statusCode).toBe(404);
+    expect((await call("POST", "/auth/link", {}, { token: current })).json()).toEqual({ name: "Sam", email: "sam@example.com" });
+    now += DAY + 1;
+    expect((await join(current)).statusCode).toBe(404);
+    const fresh = await link();
+    expect((await join(fresh)).json().name).toBe("Sam");
+    expect((await call("GET", "/timer", sam.session)).statusCode).toBe(401);
+  });
+
+  it("let an owner made on the command line take over earlier time", async () => {
+    const { token } = store.createDevice("laptop");
+    const user = store.createUser({ email: "zach@example.com", name: "zach", role: "user" }, now)!;
+    expect(user).toMatchObject({ role: "owner", status: "invited" });
+    expect((await signIn("zach@example.com")).statusCode).toBe(401);
+    const joined = await call("POST", "/auth/join", {}, { token: store.createPasswordLink(user.id, now), password: PASSWORD });
+    expect((await call("GET", "/devices", cookieOf(joined))).json().devices).toHaveLength(1);
+    expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(200);
+  });
+});
+
+it("a removed device cannot connect, and its time stays", async () => {
+  const zach = await setUp();
+  const { device, token } = (await call("POST", "/devices", zach, { name: " laptop " })).json();
+  expect(device.name).toBe("laptop");
+  await call("POST", "/events", bearer(token), { events: [event("a", 0), event("b", 5)] });
+  expect((await call("DELETE", `/devices/${device.id}`, zach)).statusCode).toBe(200);
+  expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(401);
+  expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);
+  expect((await reviewed(zach)).drafts).toHaveLength(1);
+});
+
+it("upgrades a database from before accounts, keeps a copy, and stores no secrets", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const path = join(folder, "old.sqlite");
+  try {
+    const old = new DatabaseSync(path);
+    for (const step of migrations.slice(0, 4)) old.exec(step);
+    old.exec(`PRAGMA user_version = 4;
+      INSERT INTO devices VALUES ('d', 'laptop', 'x', 1, NULL);
+      INSERT INTO events VALUES ('d', 'e', 10, 11, 'UTC', NULL, 'app', NULL);
+      INSERT INTO marks VALUES ('d', 'm', 'note', 12, 12, 'UTC', NULL, NULL, NULL, 'hi');
+      INSERT INTO entries VALUES ('t', 'accepted', 10, 20, 'UTC', NULL, 'app', NULL, 0, 1, 1);`);
+    old.close();
+    const upgraded = new Store(path);
+    const user = upgraded.createUser({ email: "z@x", name: "Z", role: "user", passwordHash: await hashPassword(PASSWORD) }, 1)!;
+    expect(upgraded.eventsBetween(user.id, 0, 100)).toHaveLength(1);
+    expect(upgraded.notesBetween(user.id, 0, 100)).toHaveLength(1);
+    expect(upgraded.entriesBetween(user.id, 0, 100)).toHaveLength(1);
+    expect(upgraded.entriesBetween(null, 0, 100)).toEqual([]);
+    const secrets = [PASSWORD, upgraded.signIn(user.id, 1), upgraded.createPasswordLink(user.id, 1)];
+    upgraded.close();
+    const saved = readFileSync(path);
+    for (const secret of secrets) expect(saved.includes(secret)).toBe(false);
+    const copy = `${path}.before-v${migrations.length}`;
+    expect(existsSync(copy)).toBe(true);
+    const before = new DatabaseSync(copy);
+    expect(before.prepare("SELECT count(*) AS n FROM entries").get()?.n).toBe(1);
+    before.close();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it("checks passwords", async () => {
+  const saved = await hashPassword(PASSWORD);
+  expect(saved).not.toBe(await hashPassword(PASSWORD));
+  expect(await checkPassword(PASSWORD, saved)).toBe(true);
+  expect(await checkPassword(`${PASSWORD} `, saved)).toBe(false);
+  expect(await checkPassword(PASSWORD, null)).toBe(false);
+});
+
+it("forgets old tries", () => {
+  const throttle = new Throttle(2, 100);
+  expect([throttle.allow("a", 0), throttle.allow("a", 1), throttle.allow("a", 2), throttle.allow("b", 2)]).toEqual([true, true, false, true]);
+  expect(throttle.allow("a", 101)).toBe(true);
+});

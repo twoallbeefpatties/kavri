@@ -18,7 +18,7 @@ const entry = (start: number, end: number, status: TimeEntry["status"]): TimeEnt
   const { source: _, ...rest } = draft(start, end);
   return { ...rest, id: `e${start}`, status, corrected: false };
 };
-const review = (drafts: Draft[], entries: TimeEntry[] = []): Review => ({ drafts, entries, running: [], notes: [], rejected: 0 });
+const review = (drafts: Draft[], entries: TimeEntry[] = []): Review => ({ drafts, entries, running: [], notes: [], commits: [], rejected: 0 });
 
 it("lists the person's day, newest first, without deleted or agent time", () => {
   const agent = draft(0, 500, { actor: { type: "agent", id: "a" } });
@@ -34,6 +34,12 @@ it("lists the person's day, newest first, without deleted or agent time", () => 
   ]);
   expect([view.total, view.toReview, view.busyUntil]).toEqual([60 * MIN, 2, 110 * MIN]);
   expect(view.session).toBeUndefined();
+});
+
+it("names the task a line is for, if it is known", () => {
+  const task = { id: "t", key: "BOOK-1", name: "Reminders", column: "done" as const, projectName: "Booking", repos: [], mine: true };
+  const view = dayView(review([draft(0, 30, { taskId: "t" }), draft(40, 50, { taskId: "gone" })]), day, 600 * MIN, [task]);
+  expect(view.lines.map((line) => line.task)).toEqual([undefined, { id: "t", key: "BOOK-1", name: "Reminders" }]);
 });
 
 it("shows the session that is still going, until it has been idle too long", () => {
@@ -65,4 +71,10 @@ it("keeps labels from drawing icons or filling the status bar", () => {
   expect(statusLabel({ key: "x".repeat(60) })).toHaveLength(40);
   expect(clock(3_725_900)).toBe("01:02:05");
   expect(clock(-5)).toBe("00:00:00");
+});
+
+it("goes by the idle time the person chose", () => {
+  const recorded = { ...review([draft(0, 30)]), idleMinutes: 45 };
+  expect(dayView(recorded, day, 70 * MIN).session).toBeDefined();
+  expect(dayView(recorded, day, 80 * MIN).session).toBeUndefined();
 });

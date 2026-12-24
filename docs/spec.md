@@ -24,11 +24,12 @@ Building something that can grow over time is part of the goal. Existing tracker
 
 **Not planned**
 
-- Project management features such as boards and sprints
-- Payroll, shift scheduling, and timesheet approvals
+- Project management beyond one simple task board: no sprints, dependencies, or custom workflows
+- Payroll and shift scheduling
+- Expenses, invoices, and estimates
 - Screenshots or any other employee monitoring
 
-Clients, billable rates, and invoicing are left out of v1. They could return as a freelance pack.
+Billable rates and invoicing are left out of v1. They could return as a freelance pack.
 
 ## Prototype
 
@@ -187,7 +188,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
-- **Sign-in:** passkeys or two-factor sign-in, and no default passwords
+- **Sign-in:** passkeys or two-factor sign-in, and no default passwords. For now it is a password only, which is enough while the server is reachable from one computer. Add the stronger sign-in before opening it to others
 - **Data collected:** never code; file paths, window titles, and full URLs are off by default
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
@@ -227,6 +228,88 @@ Entries record whether a person or an agent did the work, and agent runs link to
 - Every agent action is logged under the agent’s name
 - Notes, commit messages, and page titles are treated as untrusted, since they can carry hidden instructions
 
+## Web app plan
+
+The web app follows Harvest’s layout and feel, with Tymora’s own name, logo, and colors. Mint is the default color. The sidebar is Tymora’s own: grouped pages, the timer docked at the bottom, and a button that collapses it to icons.
+
+| Stage | Pages | Starts |
+| --- | --- | --- |
+| 1. Look and reports | New look, light and dark themes, custom colors, Customize, Settings, Reports | Built |
+| 2. Organize | Clients, Projects, Tasks, and rules that match repos to projects | Built |
+| 3. Plan | Dashboards, Time off, Forecast | Built |
+| 4. People | Review | Built |
+| | Members of a project, and roles beyond Owner and User | Later |
+
+Zach chose to build stages 2 to 4 before the two-week check. None of it changes how time is recorded, so the check still measures the same thing.
+
+- **Tasks** are pieces of work on a kanban board with four columns: To do, In progress, In review, and Done. Time entries link to them
+- **Work types** are kinds of work, such as design or meetings. They are a label on time, separate from tasks
+- **Review** is a setting on a project, off by default. Time without a project, or on any other project, never needs anyone's OK
+- On a project that needs review, people accept their own time first, then submit a week of it. An owner marks it reviewed or sends it back. It cannot change in between, or once reviewed
+- Reviewers see submitted entries on those projects, never other time and never raw activity
+- Time you have not accepted yet is "to accept" in the web app, so it is not mixed up with Review
+- Accounts were moved ahead of the trial, because the web app is the server's own page and should not connect like a device. People sign in; only capture clients are devices
+- Everyone works on the board. Only owners change clients, projects, work types, plans, and people's hours
+
+## How everything connects
+
+Every record has a planned link to the others, both in the database and on screen. Build each stage to this map, and change the map first if a link needs to change.
+
+```text
+Client -< Project -< Task
+             |         |
+             +---------+--< Time entry >-- Person, Work type
+             |
+             +--< Repo rule, Plan, Submitted week, Member
+
+Person --< Device, Time off, Submitted week, Plan, Member
+```
+
+**In the database**
+
+| Record | Links to | Rule | Stage |
+| --- | --- | --- | --- |
+| Client | Nothing | Archived, not deleted, once it has projects | 2 |
+| Project | One client, or none for internal work | Archived, not deleted, once it has time | 2 |
+| Repo rule | One project | A repo matches one project at most | 2 |
+| Work type | Nothing | One list for the whole server | 2 |
+| Task | One project. One person, or nobody yet | Has a short key, such as `BOOK-12`, that never changes or gets reused | 2 |
+| Time entry | One person. Optionally one project, one task, and one work type | A task sets the project, so the two can never disagree. The client comes from the project and is not stored twice | 2 |
+| Timer start | Optionally one task | The task carries over to the time it records | 2 |
+| Plan | One person, one project, one week | Holds planned hours, never real ones | 3 |
+| Time off | One person, and whoever decided on it | Lowers the hours that person has free in Forecast | 3 |
+| Member | One person, one project | Decides who can see a project and its tasks. Not built, so everyone sees every project | Later |
+| Submitted week | One person, one project, and whoever decided on it | Only on projects that need review. Covers that person's accepted entries there in the week, and locks them until sent back | 4 |
+
+**Linking time to tasks**
+
+- An entry has one task at most. Split the time to cover two
+- A repo added to a project brings along accepted time that has no project yet
+- Drafts are worked out, not stored, so they only ever suggest a task. Accepting one saves the link on the entry
+- A branch that contains a task's key, such as `book-12-reminders`, suggests that task. Nothing is linked until the person accepts it
+- Time can also be linked by starting a timer from a task, or by choosing a task in Add time and Edit
+- Moving a card never changes time, and linking time never moves a card
+- A task that moves to another project takes its time along. This is refused if any of that time falls in a week submitted for review, on either project
+- Deleting a task is only possible while it has no time. After that it can be archived
+- Agent time on a task is shown beside person time and never added to it
+- A task shows your own time. Other people's time appears only once they submit it for review
+
+**On screen**
+
+| Page | Leads to |
+| --- | --- |
+| Timesheet | An entry opens its task and project |
+| Clients | A client opens its projects and their time |
+| Projects | A project opens its client, repos, tasks, people, planned hours, and time |
+| Tasks | A task opens its project, client, person, and linked time |
+| Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page |
+| Dashboards | A project opens its page. A person opens their time, tasks, plans, and time off |
+| Forecast | A person and their projects open, and time off shows in the week it falls |
+| Time off | A person opens their page |
+| Review | A submitted week opens its time by task and day, with the person and project |
+
+Links on screen follow permissions: a name the person may not open is plain text or hidden.
+
 ## Roadmap
 
 Each phase starts only when the one before it has proved itself in daily use. No dates are set yet.
@@ -255,8 +338,10 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Topic | Decision |
 | --- | --- |
 | License | AGPL. Outside contributions need an agreement that still allows other license terms |
-| Tasks and estimates | Not in v1. The git branch acts as the task; estimates arrive in phase 2 with GitHub issues |
-| Idle timeout | 15 minutes by default, adjustable, and tuned with prototype data |
+| Tasks and estimates | Tasks and their board are in the web app, and a branch name can suggest one. Time estimates arrive in phase 2 with GitHub issues |
+| Idle timeout | 15 minutes by default, and tuned with prototype data. Each person sets their own for all their devices, and a change counts from then on, so earlier days do not change |
+| Commits | Only the first line of a person's own commits, only while time is recorded, and it can be turned off on each device. They are never time, and nothing about the changed files is sent |
+| Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand |
 | Raw activity | Kept 30 days by default, adjustable. The prototype keeps everything. Accepted entries stay until deleted |
 | Private projects | Admins cannot see inside them, and v1 has no audit option. Any later option applies only to projects created after people are told |
 | Name | Tymora |

@@ -83,6 +83,7 @@ it("counts a running timer up to now, but not where time was already entered", (
     entries: [entry(20, 30)],
     running: [{ id: "t", actor: person, context: { key: "call" }, start: 10 * MIN, timeZone: "UTC" }],
     notes: [],
+    commits: [],
     rejected: 0,
   };
   expect(liveItems(review, 40 * MIN).map(({ start, end }) => [start / MIN, end / MIN])).toEqual([[10, 20], [30, 40]]);

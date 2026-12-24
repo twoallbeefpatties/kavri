@@ -3,6 +3,7 @@ export {
   checkConnection,
   currentTimer,
   loadReview,
+  loadTasks,
   sendEvents,
   sendMarks,
   type Connection,

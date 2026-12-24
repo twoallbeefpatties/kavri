@@ -34,7 +34,7 @@ ${row(
 ${row(
   "whenAway",
   "If I am away while a timer runs",
-  "After 15 minutes with no use of VS Code",
+  "After 15 minutes with no use of VS Code, or the idle time you chose in the web app",
   choice("whenAway", [["ask", "Ask me when I am back"], ["keep", "Keep the time"], ["stop", "Stop the timer when I left"]]),
 )}
 </section>
@@ -44,10 +44,14 @@ ${row("fillLabel", "Fill in the open repo", "You can change the label before you
 ${row("showTime", "Show the time in the status bar", "Turn this off to keep only the icon", check("showTime"))}
 </section>
 
+<section><h2>Commits</h2>
+${row("recordCommits", "Show my commits beside my time", "Sends the first line of each commit you make while time is recorded. A commit never counts as time", check("recordCommits"))}
+</section>
+
 <section><h2>Connection</h2>
 <div class="setting"><div><div id="server"></div><div class="muted" id="server-state"></div></div>
 <div class="row"><button id="change-server" class="quiet">Change server</button><button id="connect" class="quiet">Enter token</button><button id="disconnect" class="quiet">Disconnect</button></div></div>
-<div class="setting"><div><div>What is sent</div><div class="muted">The time, repo, and branch, and any labels and notes you write. Never code, file names, or paths.</div></div>
+<div class="setting"><div><div>What is sent</div><div class="muted">The time, repo, and branch, the first line of your commits if you allow it, and any labels and notes you write. Never code, file names, or paths.</div></div>
 <button id="log" class="quiet">Show log</button></div>
 </section>
 </main>`;

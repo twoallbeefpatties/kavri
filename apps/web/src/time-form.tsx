@@ -1,13 +1,12 @@
 import { dayRange, formatDuration, shortKey, type Item } from "@tymora/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shiftDay, type TimeFields } from "./day.js";
+import { dateText } from "./format.js";
+import { LinkText, useLinkFields } from "./links.js";
 import { keyFrom } from "./week.js";
+import { linksOf } from "./work.js";
 
 const two = (value: number) => String(value).padStart(2, "0");
-const dateField = (at: number) => {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-};
 const timeField = (at: number) => `${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
 const nextDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -20,14 +19,18 @@ export function TimeForm(props: {
   known: readonly string[];
   busy: boolean;
   problem: string;
+  /** Part of time that was submitted for review. */
+  fixed: boolean;
   onSave: (fields: TimeFields) => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const { editing, busy } = props;
+  const { editing } = props;
+  const busy = props.busy || props.fixed;
   const item = editing.item;
+  const { links, fields } = useLinkFields(item ? linksOf(item) : {});
   const range = item ?? editing;
-  const [day, setDay] = useState(dateField(range.start));
+  const [day, setDay] = useState(dateText(range.start));
   const [from, setFrom] = useState(timeField(range.start));
   const [to, setTo] = useState(timeField(range.end));
   const [mistake, setMistake] = useState("");
@@ -47,7 +50,7 @@ export function TimeForm(props: {
     return shiftTime(new Date(year!, month! - 1, date!), days, hour!, minute!);
   };
   // Fields hold whole minutes. Anything left alone keeps its exact time.
-  const sameDay = day === dateField(range.start);
+  const sameDay = day === dateText(range.start);
   const start = sameDay && from === timeField(range.start) ? range.start : at(0, from);
   const end = sameDay && to === timeField(range.end) ? range.end : at(span, to);
 
@@ -58,7 +61,7 @@ export function TimeForm(props: {
     const branch = String(data.get("branch")).trim();
     if (!key) return setMistake("Use a name for this, not a web address.");
     setMistake("");
-    props.onSave({ context: { key, ...(branch ? { branch } : {}) }, start, end });
+    props.onSave({ context: { key, ...(branch ? { branch } : {}) }, links: linksOf(links), start, end });
   }
 
   const problem = mistake || props.problem;
@@ -86,6 +89,13 @@ export function TimeForm(props: {
           Branch (optional)
           <input name="branch" defaultValue={item?.context.branch} maxLength={500} autoComplete="off" />
         </label>
+        {fields}
+        {item && (item.projectId || item.taskId) && (
+          <p className="muted">
+            {item.status === "draft" ? "Suggested: " : "Linked to: "}
+            <LinkText links={item} />
+          </p>
+        )}
         <label>
           Day
           <input type="date" value={day} onChange={(event) => setDay(event.target.value)} required />
@@ -103,8 +113,14 @@ export function TimeForm(props: {
         <p className="muted">
           {end > start ? formatDuration(end - start) : " "}
           {item && end > start && (start > item.start || end < item.end) && item.status !== "deleted" &&
-            ". Recorded time you cut off goes back to review."}
+            ". Recorded time you cut off goes back to the time to accept."}
         </p>
+        {props.fixed && (
+          <p className="notice">
+            This was submitted for review, so it cannot change. To change it, take the week back in the Timesheet, or ask
+            for it to be sent back.
+          </p>
+        )}
         {problem && (
           <p className="problem" role="alert">
             {problem}

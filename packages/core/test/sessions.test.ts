@@ -82,6 +82,10 @@ describe("buildSessions", () => {
 
   it("respects a custom idle timeout", () => {
     expect(shape([event(0), event(10)], { idleTimeoutMs: 5 * MIN })).toHaveLength(2);
+    // A limit that changed at minute 60 leaves earlier time as it was.
+    const events = [event(0), event(20), event(80), event(100)];
+    const [t0] = events.map(({ at }) => at);
+    expect(shape(events, { idleTimeoutMs: (at: number) => (at >= t0! + 60 * MIN ? 30 : 15) * MIN })).toHaveLength(3);
   });
 
   it("switches repos without losing or double counting time", () => {

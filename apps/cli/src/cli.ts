@@ -1,9 +1,20 @@
-import { checkConnection, currentTimer, DiskQueue, sendMarks, type CurrentTimer } from "@tymora/client";
-import { buildTimers, sameActor, uploadQueue, type Actor, type NewMark, type Timer, type WorkContext } from "@tymora/core";
+import { checkConnection, currentTimer, DiskQueue, loadTasks, sendMarks, type Connection, type CurrentTimer } from "@tymora/client";
+import {
+  buildTimers,
+  contextForTask,
+  openTasks,
+  sameActor,
+  uploadQueue,
+  type Actor,
+  type NewMark,
+  type Timer,
+  type TimerTask,
+  type WorkContext,
+} from "@tymora/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { configFolder, DEFAULT_URL, readConnection, saveConnection, type Env } from "./config.js";
+import { configFolder, DEFAULT_URL, readConnection, saveConnection, savedTasks, saveTasks, type Env } from "./config.js";
 import { gitContext } from "./git.js";
 
 export const usage = `Usage:
@@ -12,10 +23,12 @@ export const usage = `Usage:
   tymora stop               Stop the timer
   tymora status             Show the timer
   tymora note <text>        Add a note to your day
+  tymora tasks              List tasks that are not done, the likeliest first
 
 Without a label, start uses the git repo and branch you are in.
 
 Options:
+  --task <key>      Start the timer for a task, such as BOOK-12
   --branch <name>   Branch to go with a label
   --agent <name>    Track an agent's time instead of yours
   --json            Print one JSON object. Times are UTC milliseconds
@@ -65,6 +78,7 @@ async function dispatch(args: string[], io: Io): Promise<number> {
   if (values.branch !== undefined && (command !== "start" || !text)) {
     throw new UsageError("--branch goes with a label: tymora start <label> --branch <name>");
   }
+  if (values.task !== undefined && command !== "start") throw new UsageError("--task goes with start: tymora start --task <key>");
   const actor: Actor = values.agent === undefined ? { type: "person" } : { type: "agent", id: limit(values.agent, 200, "--agent") };
   const say = (data: object, lines: string[]) =>
     io.out(values.json ? JSON.stringify(data) : lines.map(clean).join("\n"));
@@ -72,18 +86,23 @@ async function dispatch(args: string[], io: Io): Promise<number> {
   switch (command) {
     case "connect":
       return connect(text, io, say);
-    case "start":
-      return record(io, say, actor, {
-        kind: "start",
-        context: text
-          ? {
-              key: limit(text, 500, "The label"),
-              ...(values.branch === undefined ? {} : { branch: limit(values.branch, 500, "--branch") }),
-            }
-          : await repoHere(io.cwd),
-      });
+    case "start": {
+      const task = values.task === undefined ? undefined : await findTask(io, limit(values.task, 100, "--task"));
+      const context = text
+        ? {
+            key: limit(text, 500, "The label"),
+            ...(values.branch === undefined ? {} : { branch: limit(values.branch, 500, "--branch") }),
+          }
+        : task
+          ? contextForTask(task, await gitContext(io.cwd))
+          : await repoHere(io.cwd);
+      return record(io, say, actor, { kind: "start", context, ...(task && { taskId: task.id }) });
+    }
     case "note":
       return record(io, say, actor, { kind: "note", text: limit(text, 2000, "The note") });
+    case "tasks":
+      if (text) throw new UsageError("tymora tasks takes no other words");
+      return listTasks(io, say);
     case "stop":
     case "status":
       if (text) throw new UsageError(`tymora ${command} takes no other words`);
@@ -96,7 +115,7 @@ async function dispatch(args: string[], io: Io): Promise<number> {
 }
 
 type Say = (data: object, lines: string[]) => void;
-type MarkBody = { kind: "start"; context: WorkContext } | { kind: "stop" } | { kind: "note"; text: string };
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" } | { kind: "note"; text: string };
 
 /** Saves the mark on this computer first, so nothing after that can lose it. */
 async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<number> {
@@ -106,7 +125,7 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
   const queue = await openQueue(io.env);
   await queue.add(mark);
 
-  const { timers, waiting, refused, problem } = await sync(io, queue, actor);
+  const { timers, tasks, waiting, refused, problem } = await sync(io, queue, actor);
   const uploaded = !problem;
   const shared = { uploaded, waiting, ...(problem ? { problem } : {}) };
   const lines: string[] = [];
@@ -124,20 +143,20 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
   }
 
   const stopped = timers.last?.end === at ? timers.last : undefined;
-  if (stopped) lines.push(`Stopped ${name(stopped.context)} after ${duration(stopped.end - stopped.start)}`);
+  if (stopped) lines.push(`Stopped ${name(stopped, tasks)} after ${duration(stopped.end - stopped.start)}`);
   if (body.kind === "stop") {
     if (!stopped) lines.push(uploaded ? "No timer was running" : "Stop saved");
-    say({ stopped: stopped ? describe(stopped) : null, ...shared }, [...lines, ...saved(problem)]);
+    say({ stopped: stopped ? describe(stopped, tasks) : null, ...shared }, [...lines, ...saved(problem)]);
     return code;
   }
 
   const running = timers.running;
-  if (running?.start === at) lines.push(`Started ${name(running.context)}`);
+  if (running?.start === at) lines.push(`Started ${name(running, tasks)}`);
   else {
     code = 1;
     lines.push("The server is not using this start. Check that this computer's clock is right.");
   }
-  say({ timer: running ? describe(running) : null, stopped: stopped ? describe(stopped) : null, ...shared }, [
+  say({ timer: running ? describe(running, tasks) : null, stopped: stopped ? describe(stopped, tasks) : null, ...shared }, [
     ...lines,
     ...saved(problem),
   ]);
@@ -145,14 +164,14 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
 }
 
 async function status(io: Io, say: Say, actor: Actor): Promise<number> {
-  const { timers, waiting, problem } = await sync(io, await openQueue(io.env), actor);
+  const { timers, tasks, waiting, problem } = await sync(io, await openQueue(io.env), actor);
   const now = (io.now ?? Date.now)();
   const { running } = timers;
   const lines = running
-    ? [`${name(running.context)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
+    ? [`${name(running, tasks)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
     : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
   if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
-  say({ timer: running ? describe(running, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}) }, lines);
+  say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}) }, lines);
   return problem ? 1 : 0;
 }
 
@@ -179,7 +198,55 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
 
   const waiting = await queue.peek(Infinity);
   timers ??= fromMarks(waiting, actor);
-  return { timers, waiting: waiting.length, refused, problem };
+  let tasks = await savedTasks(io.env, connection?.url);
+  const named = [timers.running?.taskId, timers.last?.taskId].filter((id) => id !== undefined);
+  // Ask only when a timer has a task that is new to this computer.
+  if (connection && !problem && named.some((id) => !tasks.some((task) => task.id === id))) {
+    tasks = (await freshTasks(io, connection)) ?? tasks;
+  }
+  return { timers, tasks, waiting: waiting.length, refused, problem };
+}
+
+async function freshTasks(io: Io, connection: Connection): Promise<TimerTask[] | undefined> {
+  const tasks = await loadTasks(connection);
+  if ("status" in tasks) return undefined;
+  await saveTasks(io.env, connection.url, tasks);
+  return tasks;
+}
+
+/** The server's tasks, or the ones last seen if it cannot be reached. */
+async function knownTasks(io: Io): Promise<{ tasks: TimerTask[]; online: boolean }> {
+  const connection = await readConnection(io.env);
+  if (!connection) throw new Error(explain("not_connected"));
+  const fresh = await freshTasks(io, connection);
+  return { tasks: fresh ?? (await savedTasks(io.env, connection.url)), online: fresh !== undefined };
+}
+
+async function findTask(io: Io, key: string): Promise<TimerTask> {
+  const { tasks, online } = await knownTasks(io);
+  const task = tasks.find((task) => task.key.toLowerCase() === key.toLowerCase());
+  if (task) return task;
+  throw new Error(
+    online
+      ? `There is no task called ${key}. Run tymora tasks to see them.`
+      : `Could not get tasks from the server, and ${key} is not one this computer has seen. Start without --task, and link it in the web app.`,
+  );
+}
+
+const COLUMNS = { todo: "to do", doing: "in progress", review: "in review", done: "done" };
+
+async function listTasks(io: Io, say: Say): Promise<number> {
+  const known = await knownTasks(io);
+  const tasks = openTasks(known.tasks, await gitContext(io.cwd));
+  const width = Math.max(0, ...tasks.map((task) => task.key.length));
+  const lines = tasks.map(
+    ({ key, name, projectName, column, mine }) =>
+      `${key.padEnd(width)}  ${name}  (${[projectName, COLUMNS[column], ...(mine ? ["yours"] : [])].join(", ")})`,
+  );
+  if (!tasks.length) lines.push("No open tasks. Add them in the web app.");
+  if (!known.online) lines.push("Could not get tasks from the server, so these are the ones last seen.");
+  say({ tasks: tasks.map(({ key, name, projectName, column, mine }) => ({ key, name, project: projectName, column, mine })), online: known.online }, lines);
+  return known.online ? 0 : 1;
 }
 
 function fromMarks(marks: NewMark[], actor: Actor): CurrentTimer {
@@ -230,6 +297,7 @@ function parse(args: string[]) {
       allowPositionals: true,
       options: {
         branch: { type: "string" },
+        task: { type: "string" },
         agent: { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -257,12 +325,14 @@ function explain(problem: Problem): string {
   return "Could not reach the server.";
 }
 
-function describe(timer: Timer, now?: number) {
+function describe(timer: Timer, tasks: readonly TimerTask[], now?: number) {
+  const task = tasks.find(({ id }) => id === timer.taskId);
   const { context, actor, start, end, timeZone } = timer;
   const until = end ?? now;
   return {
     label: context.key,
     ...(context.branch === undefined ? {} : { branch: context.branch }),
+    ...(task && { task: { key: task.key, name: task.name } }),
     actor,
     start,
     ...(end === undefined ? {} : { end }),
@@ -271,8 +341,10 @@ function describe(timer: Timer, now?: number) {
   };
 }
 
-function name({ key, branch }: WorkContext): string {
-  return branch === undefined ? key : `${key} (${branch})`;
+function name({ context: { key, branch }, taskId }: Timer, tasks: readonly TimerTask[]): string {
+  const label = branch === undefined ? key : `${key} (${branch})`;
+  const task = taskId === undefined ? undefined : tasks.find(({ id }) => id === taskId);
+  return task ? `${label} for ${task.key} ${task.name}` : label;
 }
 
 function duration(ms: number): string {
