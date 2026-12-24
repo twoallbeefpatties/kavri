@@ -74,7 +74,8 @@ jobs:
         include:
           - { os: ubuntu-latest, name: linux-x64 }
           - { os: ubuntu-24.04-arm, name: linux-arm64 }
-          - { os: macos-latest, name: macos-arm64 }
+          # Off for now, like in ci.yml. Macs can use kavri.js.
+          # - { os: macos-latest, name: macos-arm64 }
           - { os: windows-latest, name: windows-x64, end: .exe }
     runs-on: ${{ matrix.os }}
     permissions:

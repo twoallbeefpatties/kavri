@@ -111,7 +111,8 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes.
 - Projects are visible to everyone until an owner limits them. Names of work types are always visible.
 - Calendar addresses are readable in the database, and calendars on a private network cannot be read.
-- Release files are not signed, so macOS and Windows warn about the `kavri` command.
+- macOS is not tested or built on GitHub, since its Macs were never free. To turn it back on, see `ci.yml` and `release.yml`.
+- Release files are not signed, so Windows may warn about the `kavri` command.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.

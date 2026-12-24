@@ -223,10 +223,10 @@ Everything is on the [releases page](https://github.com/twoallbeefpatties/kavri/
 | --- | --- |
 | `kavri-vscode-….vsix` | The VS Code extension. Run **Extensions: Install from VSIX...** and pick it |
 | `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). Unpack it, then load the folder |
-| `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-macos-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
-| `kavri.js` | The same command for any computer with Node 22, such as an Intel Mac. Run it with `node kavri.js` |
+| `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
+| `kavri.js` | The same command for any computer with Node 22 or newer, such as a Mac. Run it with `node kavri.js` |
 
-On Linux and macOS, put the command in a folder on your `PATH` and make it runnable, such as `install -m 755 kavri-linux-x64 ~/.local/bin/kavri`. The files are not signed. macOS blocks the command until you run `xattr -d com.apple.quarantine` on it, and Windows may ask first.
+On Linux, put the command in a folder on your `PATH` and make it runnable, such as `install -m 755 kavri-linux-x64 ~/.local/bin/kavri`. The files are not signed, so Windows may ask first.
 
 Releases before 0.2.0 have only the server's image.
 

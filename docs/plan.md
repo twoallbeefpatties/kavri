@@ -107,6 +107,6 @@ People can sign in with a fingerprint, face, or screen lock, beside their passwo
 
 ## 18 and 19. Downloads and updates
 
-Each release gets the VS Code extension, the browser extension, and the `kavri` command for Linux, macOS, and Windows. They share the server's version, so each can tell from the server alone whether it is old. The server asks GitHub about newer releases only if an owner turns that on.
+Each release gets the VS Code extension, the browser extension, and the `kavri` command for Linux and Windows. On a Mac it needs Node, since GitHub had no free Macs to build on. They share the server's version, so each can tell from the server alone whether it is old. The server asks GitHub about newer releases only if an owner turns that on.
 
-The files are not signed, so macOS and Windows warn about the command.
+The files are not signed, so Windows may warn about the command.
