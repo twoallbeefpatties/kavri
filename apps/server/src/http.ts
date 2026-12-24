@@ -60,9 +60,15 @@ export function readCookie(request: FastifyRequest): string | undefined {
   return find(COOKIE) ?? find(OLD_COOKIE);
 }
 
+/** Whether the browser reached Kavri over HTTPS, directly or through a proxy such as Traefik that says so. */
+export function isHttps(request: FastifyRequest): boolean {
+  const forwarded = String(request.headers["x-forwarded-proto"] ?? "").split(",")[0]!.trim();
+  return request.protocol === "https" || forwarded === "https";
+}
+
 /** Scripts cannot read it, and other sites cannot make the browser send it. */
 export function cookie(request: FastifyRequest, token: string, maxAgeMs: number): string {
-  const secure = request.protocol === "https" || request.headers["x-forwarded-proto"] === "https";
+  const secure = isHttps(request);
   return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAgeMs / 1000)}${secure ? "; Secure" : ""}`;
 }
 

@@ -77,6 +77,7 @@ export class Throttle {
   constructor(
     readonly limit = 10,
     readonly windowMs = 15 * 60_000,
+    readonly most = 10_000,
   ) {}
 
   /** Counts the try before the password is checked, so many at once cannot slip past. */
@@ -84,8 +85,8 @@ export class Throttle {
     for (const [old, { until }] of this.#tries) if (until <= now) this.#tries.delete(old);
     const tries = this.#tries.get(key) ?? { count: 0, until: now + this.windowMs };
     if (tries.count >= this.limit) return false;
-    // Made-up emails must not fill the memory.
-    if (this.#tries.size >= 10_000 && !this.#tries.has(key)) return false;
+    // Made-up emails must not fill the memory, nor keep anyone else out once it is full.
+    if (this.#tries.size >= this.most && !this.#tries.has(key)) this.#forgetOne();
     tries.count++;
     this.#tries.set(key, tries);
     return true;
@@ -93,5 +94,12 @@ export class Throttle {
 
   clear(key: string) {
     this.#tries.delete(key);
+  }
+
+  /** The one with the fewest tries, and the oldest of those, so a flood of names tried once does not reset one being guessed at. */
+  #forgetOne() {
+    let least: [string, number] | undefined;
+    for (const [key, { count }] of this.#tries) if (!least || count < least[1]) least = [key, count];
+    if (least) this.#tries.delete(least[0]);
   }
 }

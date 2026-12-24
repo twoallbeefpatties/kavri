@@ -284,6 +284,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Backups:** each daily backup can be copied to a second folder, which the host connects from another disk or computer. Kavri holds no sign-in for it, and never makes the folder, since a missing one means the disk is not there. A failed copy counts as a failed backup, so nothing old is deleted that day
 - **Restore test:** `check-backup` restores the newest backup, and its copy, into a temporary place, and says what they hold
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
+- **Browser-facing headers:** every response sets a strict content security policy (own origin only, no framing, no inline scripts or styles), `nosniff`, `no-referrer`, a locked-down permissions policy, and `same-origin` opener policy. Once a browser arrives over HTTPS it is sent HSTS for that host, so it never falls back to plain HTTP. They are set in one place, the server's `onSend` hook
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
 - **Updates:** clients and server are released together with one version. The server tells its version only to a valid token, and the client compares. The server asks GitHub for a newer release only if an owner turned that on, once a day, and says nothing about itself
 - **Releases:** signed, with dependency scanning in CI

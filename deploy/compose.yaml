@@ -29,6 +29,15 @@ services:
       # traefik.http.routers.kavri-rtr.tls.certresolver: dns-cloudflare
       traefik.http.routers.kavri-rtr.service: kavri-service
       traefik.http.services.kavri-service.loadbalancer.server.port: "4170"
+      # Optional: limits how often one address can try to sign in. Leave it off if Traefik sees everyone under one
+      # address, such as behind a tunnel or another proxy, or one person could use up the limit for all.
+      # traefik.http.routers.kavri-auth.rule: Host(`${KAVRI_DOMAIN}`) && PathPrefix(`/v1/auth`)
+      # traefik.http.routers.kavri-auth.entrypoints: websecure
+      # traefik.http.routers.kavri-auth.service: kavri-service
+      # traefik.http.routers.kavri-auth.middlewares: kavri-auth-limit
+      # traefik.http.middlewares.kavri-auth-limit.ratelimit.average: "30"
+      # traefik.http.middlewares.kavri-auth-limit.ratelimit.period: 1m
+      # traefik.http.middlewares.kavri-auth-limit.ratelimit.burst: "30"
     init: true
     read_only: true
     cap_drop: [ALL]

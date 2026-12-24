@@ -15,15 +15,36 @@ async function asked<T>(work: Promise<T | null>): Promise<T> {
     const found = await work;
     if (found) return found;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "InvalidStateError") throw new Error("This device already has a passkey for you.");
+    const name = error instanceof Error || error instanceof DOMException ? error.name : "unknown";
+    if (name === "InvalidStateError") throw new Error("This device already has a passkey for you.");
+    if (name !== "NotAllowedError" && name !== "AbortError") throw new Error(`Your browser or password manager could not use a passkey (${name}).`);
   }
   throw new Error("No passkey was used. Try again, or use your password.");
+}
+
+function base64url(data: BufferSource): string {
+  const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+/** Not the browser's own toJSON: it refuses what the extensions of some password managers answer with, after they saved the passkey. */
+function toJson({ rawId, type, response }: PublicKeyCredential) {
+  const { clientDataJSON, attestationObject, authenticatorData, signature, userHandle } = response as Partial<AuthenticatorAttestationResponse & AuthenticatorAssertionResponse>;
+  const parts = attestationObject ? { clientDataJSON, attestationObject } : { clientDataJSON, authenticatorData, signature, userHandle };
+  const id = base64url(rawId);
+  return {
+    id,
+    rawId: id,
+    type,
+    clientExtensionResults: {},
+    response: Object.fromEntries(Object.entries(parts).flatMap(([name, data]) => (data ? [[name, base64url(data)]] : []))),
+  };
 }
 
 export async function signInWithPasskey(api: Api): Promise<Me> {
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(await api.startPasskeySignIn());
   const credential = (await asked(navigator.credentials.get({ publicKey }))) as PublicKeyCredential;
-  return api.signInWithPasskey(credential.toJSON());
+  return api.signInWithPasskey(toJson(credential));
 }
 
 export function PasskeysCard() {
@@ -58,7 +79,9 @@ export function PasskeysCard() {
       )}
       {!adding && <Problem text={problem} />}
       {hasPasskeys() ? (
-        <button onClick={() => setAdding(true)}>Add passkey</button>
+        <button disabled={busy} onClick={() => setAdding(true)}>
+          {busy && !adding ? "Waiting for your device…" : "Add passkey"}
+        </button>
       ) : (
         <p className="muted">To add one, open Kavri over HTTPS at its name, in a current browser.</p>
       )}
@@ -67,14 +90,13 @@ export function PasskeysCard() {
           <form
             onSubmit={(event) => {
               const field = fieldsOf(event);
-              change(
-                async () => {
-                  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(await api.startPasskey(field("password"), me.twoFactor ? field("code") : undefined));
-                  const credential = (await asked(navigator.credentials.create({ publicKey }))) as PublicKeyCredential;
-                  await api.addPasskey(field("name"), credential.toJSON());
-                },
-                () => setAdding(false),
-              );
+              change(async () => {
+                const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(await api.startPasskey(field("password"), me.twoFactor ? field("code") : undefined));
+                // Some password managers ask inside the page, where nothing outside an open dialog can be clicked.
+                setAdding(false);
+                const credential = (await asked(navigator.credentials.create({ publicKey }))) as PublicKeyCredential;
+                await api.addPasskey(field("name"), toJson(credential));
+              });
             }}
           >
             <label>
@@ -90,7 +112,7 @@ export function PasskeysCard() {
             <Problem text={problem} />
             <div className="buttons">
               <button className="primary" disabled={busy}>
-                {busy ? "Waiting for your device…" : "Continue"}
+                {busy ? "Checking…" : "Continue"}
               </button>
             </div>
           </form>

@@ -109,6 +109,16 @@ describe("adding a passkey", () => {
     expect(store.passkeysOf(sam.id)).toEqual([]);
   });
 
+  it("says when the device did not check the person, or the passkey is not here", async () => {
+    const key = await enroll();
+    const said = async (credential: object) => (await signIn(credential)).json().error.message as string;
+    expect(await said(key.get(await challenge(), { flags: 0x01 }))).toContain("did not check that it was you");
+    expect(await said(authenticator().get(await challenge()))).toContain("does not have that passkey");
+    expect(await said(key.get("made up"))).toContain("did not work");
+    const added = await call("POST", "/me/passkeys", sam.web, { name: "x", credential: authenticator().create((await begin(sam)).json().challenge, { flags: 0x41 }) });
+    expect(added.json().error.message).toContain("did not check that it was you");
+  });
+
   it("works only over HTTPS at a name", async () => {
     for (const origin of ["http://kavri.example.com", "https://192.168.1.5", "http://127.0.0.1:4170", "http://[::1]:4170"]) {
       expect(code(await call("POST", "/me/passkeys/options", sam.web, { password: PASSWORD }, origin))).toEqual([400, "no_passkeys_here"]);

@@ -13,6 +13,20 @@ import type { Passkey, Store } from "./store.js";
 const LASTS_MS = 5 * 60_000;
 const MOST_OPEN = 10_000;
 
+/** Why an answer was not taken. The message is for the log, and `code` says what the person can do about it. */
+export class PasskeyRefused extends Error {
+  readonly code: "unknown" | "unchecked" | "wrong";
+
+  constructor(code: PasskeyRefused["code"], reason: string) {
+    super(reason);
+    this.code = code;
+  }
+}
+
+const refused = (error: unknown) =>
+  error instanceof PasskeyRefused ? error : new PasskeyRefused("wrong", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+const unchecked = () => new PasskeyRefused("unchecked", "the device did not say that it checked the person");
+
 /** Where the page that asks was opened. Undefined where browsers do not allow passkeys: plain HTTP, and addresses without a name. */
 export function siteOf(request: FastifyRequest): { origin: string; name: string } | undefined {
   try {
@@ -53,21 +67,23 @@ export class Passkeys {
     return options;
   }
 
-  /** Returns undefined if the answer is not right. */
-  async add(person: string, name: string, response: RegistrationResponseJSON, site: { origin: string; name: string }, now: number): Promise<Passkey | undefined> {
+  /** Throws PasskeyRefused if the answer is not right. */
+  async add(person: string, name: string, response: RegistrationResponseJSON, site: { origin: string; name: string }, now: number): Promise<Passkey> {
     try {
       const { verified, registrationInfo } = await verifyRegistrationResponse({
         response,
         expectedChallenge: (challenge) => this.#answered(challenge, person, now),
         expectedOrigin: site.origin,
         expectedRPID: site.name,
-        requireUserVerification: true,
+        // Checked below, to be able to say that this is what was wrong.
+        requireUserVerification: false,
       });
-      if (!verified) return undefined;
+      if (!verified) throw new PasskeyRefused("wrong", "the attestation is wrong");
+      if (!registrationInfo.userVerified) throw unchecked();
       const { id, publicKey, counter } = registrationInfo.credential;
       return this.#store.addPasskey(person, { id, publicKey, counter, site: site.name, name }, now);
-    } catch {
-      return undefined;
+    } catch (error) {
+      throw refused(error);
     }
   }
 
@@ -78,10 +94,10 @@ export class Passkeys {
     return options;
   }
 
-  /** Whose passkey it is, or undefined if the answer is not right. */
-  async signIn(response: AuthenticationResponseJSON, site: { origin: string; name: string }, now: number): Promise<string | undefined> {
+  /** Whose passkey it is. Throws PasskeyRefused if the answer is not right. */
+  async signIn(response: AuthenticationResponseJSON, site: { origin: string; name: string }, now: number): Promise<string> {
     const saved = this.#store.passkey(String(response.id));
-    if (!saved || saved.site !== site.name) return undefined;
+    if (!saved || saved.site !== site.name) throw new PasskeyRefused("unknown", "no such passkey is saved for this address");
     try {
       const { verified, authenticationInfo } = await verifyAuthenticationResponse({
         response,
@@ -89,13 +105,15 @@ export class Passkeys {
         expectedOrigin: site.origin,
         expectedRPID: saved.site,
         credential: { id: saved.id, publicKey: saved.publicKey, counter: saved.counter },
-        requireUserVerification: true,
+        // Checked below, to be able to say that this is what was wrong.
+        requireUserVerification: false,
       });
-      if (!verified) return undefined;
+      if (!verified) throw new PasskeyRefused("wrong", "the signature is wrong");
+      if (!authenticationInfo.userVerified) throw unchecked();
       this.#store.usedPasskey(saved.id, authenticationInfo.newCounter, now);
       return saved.person;
-    } catch {
-      return undefined;
+    } catch (error) {
+      throw refused(error);
     }
   }
 
@@ -109,6 +127,8 @@ export class Passkeys {
   #answered(challenge: string, person: string | null, now: number): boolean {
     const asked = this.#open.get(challenge);
     this.#open.delete(challenge);
-    return asked !== undefined && asked.person === person && asked.until > now;
+    // Said here, since the library's own message would put the challenge in the log.
+    if (!asked || asked.person !== person || asked.until <= now) throw new PasskeyRefused("wrong", "the challenge was used, too old, or not for this");
+    return true;
   }
 }

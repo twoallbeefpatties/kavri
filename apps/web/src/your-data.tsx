@@ -170,7 +170,7 @@ function BackupState() {
             <span className="sub">
               {encrypted
                 ? "They are encrypted. Restoring one needs the backup password, so keep it somewhere other than this server."
-                : "They are not encrypted. Set KAVRI_BACKUP_PASSWORD on the server to change that."}
+                : "They are not encrypted, so anyone who gets hold of one can read everyone's time, password hashes, and two-factor keys. Set KAVRI_BACKUP_PASSWORD on the server to change that."}
             </span>
           </p>
           {!copy ? (

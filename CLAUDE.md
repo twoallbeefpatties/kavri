@@ -70,6 +70,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Anything recorded that arrives late goes through `reopenAround`, which takes `automatic` entries near it back so they are worked out again. Retention clears `automatic`, since that time can no longer be worked out.
 - Time entered by hand replaces recorded time, but never another entry a person decided on. It counts as a correction, so the numbers never look better than they are.
 - The served page allows no inline styles or scripts in HTML. Set styles through React.
+- Security response headers (CSP, HSTS, permissions policy, and the rest) are set in one place, the server's `onSend` hook in `app.ts`. Add or change them only there, so no route can be missed. HSTS never has `includeSubDomains`, since names below Kavri's are not its to decide about. A proxy in front can still replace any of these headers.
 - Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
 - Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
 - Totals never count deleted time. Reports show accepted time and time to review side by side.
@@ -77,6 +78,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Only `retention.ts` deletes recorded activity. It must never change time outside its range: refuse when something reaches across an edge, and put back the ends of timers and sessions that relied on what went. Old activity goes only once nothing in that stretch is left to accept, and never on a day the backup failed.
 - While two-factor is required, someone without it gets `two_factor_needed` everywhere except routes with `beforeTwoFactor`. Give that only to what setting it up needs.
 - A right password without a needed code is `code_needed`. Any new way to sign in or set a password must call `checkCode`. A passkey is the one exception, since the device checks its owner first: always require that check. A password set from a link removes all passkeys.
+- Never call `toJSON` on a passkey, or ask for one while a dialog is open. The extensions of some password managers break on both, after saving a passkey that Kavri then never gets. Log why a passkey was refused, never the challenge or the answer.
 - Refuse unknown API fields rather than dropping them.
 - Every endpoint needs a `summary` and a group in `API_GROUPS` (`app.ts`), so `/docs` stays complete.
 - Every read and change of time takes a person, from `request.caller`. Never read `events`, `marks`, or `entries` without one, and test new endpoints with two people. `null` means data from before the first account.
@@ -105,10 +107,10 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 
 - A stolen device token can still add activity and timers for any day, and read the last two days.
 - The keys for authenticator codes and people's GitHub tokens are readable in the database, since the server needs them. Backups leave out the GitHub tokens.
-- Passkeys are untried on real devices and behind Traefik, and GitHub with a real account.
+- Passkeys failed on the first real try, on a hosted server. The tests now act like an extension that breaks `toJSON` and needs the dialog closed, but which of these it was is not confirmed. GitHub is untried with a real account.
 - Sessions of one AI agent that run side by side share a timer.
 - The browser extension keeps its token in the browser's storage, unencrypted. Where the browser cannot tell when the computer was last used, such as on some Linux desktops, an open page can count with nobody there.
-- Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes.
+- Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes. A passkey still works then. `deploy/compose.yaml` has an optional limit per address.
 - Projects are visible to everyone until an owner limits them. Names of work types are always visible.
 - Calendar addresses are readable in the database, and calendars on a private network cannot be read.
 - macOS is not tested or built on GitHub, since its Macs were never free. To turn it back on, see `ci.yml` and `release.yml`.
@@ -117,6 +119,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
+- Backups hold password hashes and the keys for authenticator codes. They stay in on purpose: without them, a restore would turn two-factor off for everyone. So a backup without a password is as sensitive as the database.
 - Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and copied to another disk only when `KAVRI_BACKUP_COPY` is.
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
 - No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.

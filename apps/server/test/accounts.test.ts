@@ -452,3 +452,12 @@ describe("managing people", () => {
     expect(code(await call("GET", `/people/${ada.id}`, sam.session))).toEqual([403, "not_allowed"]);
   });
 });
+
+it("lets people in when made-up emails fill the memory for wrong passwords", () => {
+  const throttle = new Throttle(3, 100, 5);
+  for (let i = 0; i < 3; i++) throttle.allow("guessed", 0);
+  for (let i = 0; i < 50; i++) expect(throttle.allow(`made-up-${i}`, 0)).toBe(true);
+  expect(throttle.allow("someone", 0)).toBe(true);
+  // The flood does not give the one being guessed at more tries.
+  expect(throttle.allow("guessed", 0)).toBe(false);
+});

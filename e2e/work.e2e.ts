@@ -181,3 +181,42 @@ test("a passkey is added, signs in without a password, and can be removed", asyn
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await expect(page.getByRole("alert")).toContainText("passkey");
 });
+
+test("a passkey from a password manager's extension works", async ({ page, context, server }) => {
+  const url = server.url.replace("127.0.0.1", "localhost");
+  await context.addCookies([{ name: "kavri_session", value: server.cookie, url }]);
+  const chrome = await context.newCDPSession(page);
+  await chrome.send("WebAuthn.enable");
+  await chrome.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  // Some extensions answer with a plain object that only looks like the browser's, so the browser's own toJSON refuses it.
+  // They also show their question in the page, where an open dialog would keep it from being clicked.
+  await page.addInitScript(() => {
+    const { credentials } = navigator;
+    const copy = (found: PublicKeyCredential) => {
+      const { id, rawId, type, authenticatorAttachment, response } = found;
+      const { clientDataJSON, attestationObject, authenticatorData, signature, userHandle } = response as AuthenticatorAttestationResponse & AuthenticatorAssertionResponse;
+      const answer = attestationObject ? { clientDataJSON, attestationObject } : { clientDataJSON, authenticatorData, signature, userHandle };
+      const fake = { id, rawId, type, authenticatorAttachment, response: answer, getClientExtensionResults: () => ({}) };
+      return Object.setPrototypeOf(Object.defineProperties({}, Object.getOwnPropertyDescriptors(fake)), PublicKeyCredential.prototype);
+    };
+    const [create, get] = [credentials.create.bind(credentials), credentials.get.bind(credentials)];
+    credentials.create = async (options) => {
+      await new Promise((done) => setTimeout(done, 300));
+      if (document.querySelector("dialog[open]")) throw new DOMException("Nobody could click", "NotAllowedError");
+      return copy((await create(options)) as PublicKeyCredential);
+    };
+    credentials.get = async (options) => copy((await get(options)) as PublicKeyCredential);
+  });
+  await page.goto(`${url}/#profile`);
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  const dialog = page.locator("dialog");
+  await dialog.getByLabel("Name").fill("Manager");
+  await dialog.getByLabel("Current password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("button", { name: "Remove Manager" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await page.getByRole("button", { name: "Use a passkey" }).click();
+  await expect(page.locator("main h1")).toHaveText("My profile");
+});

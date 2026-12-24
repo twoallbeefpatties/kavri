@@ -105,6 +105,7 @@ async function main(args: string[]) {
   });
   const app = await buildApp({ store, logger: true, version, backups: () => daily.status(), ...(existsSync(webRoot) ? { webRoot } : {}) });
   log = app.log;
+  if (keep > 0 && !password) log.warn("The daily backups are not encrypted. They hold everyone's time, password hashes, and two-factor keys. Set KAVRI_BACKUP_PASSWORD to encrypt them");
   app.addHook("onClose", async () => {
     await daily.stop();
     store.close();

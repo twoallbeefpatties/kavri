@@ -396,6 +396,18 @@ it("serves docs that load nothing from other sites", async () => {
   expect((await app.inject("/health")).headers["content-security-policy"]).not.toContain("data:");
 });
 
+it("sends hardening headers, and HSTS only once a browser is on HTTPS", async () => {
+  const plain = await app.inject("/health");
+  expect(plain.headers["cross-origin-opener-policy"]).toBe("same-origin");
+  expect(plain.headers["permissions-policy"]).toContain("geolocation=()");
+  // No HSTS over plain HTTP, or a browser could be locked onto a server with no certificate.
+  expect(plain.headers["strict-transport-security"]).toBeUndefined();
+  const behindProxy = await app.inject({ url: "/health", headers: { "x-forwarded-proto": "https" } });
+  expect(behindProxy.headers["strict-transport-security"]).toMatch(/max-age=\d+/);
+  // Names below this one are not Kavri's to decide about.
+  expect(behindProxy.headers["strict-transport-security"]).not.toContain("includeSubDomains");
+});
+
 it("keeps saved marks when a database from before pauses is opened", () => {
   const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   const path = join(folder, "old.sqlite");

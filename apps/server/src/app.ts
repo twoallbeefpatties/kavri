@@ -20,7 +20,7 @@ import { GitHub, type AskGitHub } from "./github.js";
 import type { BackupStatus } from "./daily.js";
 import { addDataRoutes } from "./data-routes.js";
 import { MAX_ENTRY_DAYS, reopenAround, reviewBetween, sessionsBetween, timersOf, setAside } from "./drafts.js";
-import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
+import { ApiError, cookie, errorBody, fromAnotherSite, isHttps, readCookie, text } from "./http.js";
 import type { RepoId } from "./repos.js";
 import { addWorkRoutes, checkRepos } from "./work-routes.js";
 import { SIGN_IN_MS, type Store } from "./store.js";
@@ -275,7 +275,14 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
       "content-security-policy": `default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'${images}`,
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
+      // The app uses none of these, so no page or script a flaw might slip in can.
+      "permissions-policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+      // A page opened from here keeps no handle back to Kavri's window.
+      "cross-origin-opener-policy": "same-origin",
     });
+    // Once a browser has reached Kavri over HTTPS, keep it from ever trying plain HTTP, which a network attacker could read.
+    // Without includeSubDomains, which would also cover names below this one. Those are not Kavri's to decide about.
+    if (isHttps(request)) reply.header("strict-transport-security", "max-age=63072000");
   });
 
   if (webRoot) await app.register(fastifyStatic, { root: webRoot });

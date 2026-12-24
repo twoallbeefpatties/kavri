@@ -12,7 +12,7 @@ import {
   type Role,
 } from "./access.js";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { Passkeys, siteOf } from "./passkeys.js";
+import { PasskeyRefused, Passkeys, siteOf } from "./passkeys.js";
 import { GitHubError, type GitHub } from "./github.js";
 import { CalendarError, calendarUrl, type Calendars } from "./calendar.js";
 import { ApiError, cookie, errorBody, isLocalAddress, readCookie, text } from "./http.js";
@@ -142,6 +142,20 @@ interface Options {
 export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github, release }: Options) {
   const throttle = new Throttle();
   const passkeys = new Passkeys(store);
+  /** The log says why, or nobody could find out what a device or password manager does differently. */
+  const orRefuse = async <T>(request: FastifyRequest, status: number, code: string, message: string, work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } catch (error) {
+      if (!(error instanceof PasskeyRefused)) throw error;
+      request.log.warn({ reason: error.message }, "A passkey was refused");
+      if (error.code === "unknown") throw new ApiError(status, code, "Kavri does not have that passkey. Sign in with your password, remove it from your device or password manager, then add it again under My profile.");
+      if (error.code === "unchecked") {
+        throw new ApiError(status, code, "Your device or password manager did not check that it was you. Turn on its PIN, fingerprint, or password check for passkeys, or use another one.");
+      }
+      throw new ApiError(status, code, message);
+    }
+  };
   const needSite = (request: FastifyRequest) => {
     const site = siteOf(request);
     if (!site) throw new ApiError(400, "no_passkeys_here", "Passkeys need Kavri to be opened over HTTPS, at a name and not a number.");
@@ -289,9 +303,9 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
     },
     async (request, reply) => {
-      const id = await passkeys.signIn(request.body.credential, needSite(request), now());
-      const user = id === undefined ? undefined : store.user(id);
-      if (!user) throw new ApiError(401, "wrong_passkey", "That passkey did not work. It may have been removed. Sign in with your password.");
+      const wrong = [401, "wrong_passkey", "That passkey did not work. Try again, or sign in with your password."] as const;
+      const user = store.user(await orRefuse(request, ...wrong, passkeys.signIn(request.body.credential, needSite(request), now())));
+      if (!user) throw new ApiError(...wrong);
       if (user.status !== "active") throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
       return begin(request, reply, user);
     },
@@ -444,9 +458,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       async (request) => {
-        const added = await passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now());
-        if (!added) throw new ApiError(400, "bad_passkey", "That passkey could not be added. Start again.");
-        return added;
+        const added = passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now());
+        return orRefuse(request, 400, "bad_passkey", "That passkey could not be added. If your device or password manager saved it, remove it there, then start again.", added);
       },
     );
 
