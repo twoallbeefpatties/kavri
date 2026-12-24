@@ -22,7 +22,7 @@ beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "kavri-cli-"));
   now = T0;
   store = new Store(":memory:");
-  app = await buildApp({ store, now: () => now });
+  app = await buildApp({ store, now: () => now, version: "0.3.0" });
   url = await app.listen({ host: "127.0.0.1", port: 0 });
   token = store.createDevice("laptop").token;
   env = { KAVRI_HOME: join(folder, "home"), KAVRI_URL: url, KAVRI_TOKEN: token };
@@ -34,7 +34,7 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function kavri(args: string[], extra: { cwd?: string; typed?: string } = {}) {
+async function kavri(args: string[], extra: { cwd?: string; typed?: string; version?: string } = {}) {
   let out = "";
   let err = "";
   const code = await run(args, {
@@ -44,6 +44,7 @@ async function kavri(args: string[], extra: { cwd?: string; typed?: string } = {
     err: (text) => (err += text),
     readToken: async () => extra.typed ?? "",
     now: () => now,
+    ...(extra.version && { version: extra.version }),
   });
   return { code, out, err, json: args.includes("--json") ? JSON.parse(out) : undefined };
 }
@@ -280,5 +281,23 @@ describe("tasks", () => {
   it("explains what went wrong", async () => {
     expect(await kavri(["start", "--task", "BOOK-9"])).toMatchObject({ code: 1, err: expect.stringContaining("no task called BOOK-9") });
     expect((await kavri(["stop", "--task", "BOOK-1"])).code).toBe(2);
+  });
+});
+
+describe("versions", () => {
+  it("shows its own", async () => {
+    expect(await kavri(["--version"])).toMatchObject({ code: 0, out: "0.0.1" });
+  });
+
+  it("says in status when it or the server is old", async () => {
+    const url = (release: string) => `https://github.com/twoallbeefpatties/kavri/releases/tag/v${release}`;
+    expect((await kavri(["status"], { version: "0.2.0" })).out).toBe(
+      `No timer is running\nVersion 0.3.0 of the kavri command is out. You have 0.2.0. See ${url("0.3.0")}`,
+    );
+    expect((await kavri(["status", "--json"], { version: "0.4.0" })).json.update).toEqual({
+      text: "The server has version 0.3.0, older than the kavri command (0.4.0). Update the server.",
+      url: url("0.4.0"),
+    });
+    expect((await kavri(["status", "--json"], { version: "0.3.0" })).json).not.toHaveProperty("update");
   });
 });

@@ -28,6 +28,8 @@ export interface Me {
   twoFactor: boolean;
   /** The server requires it, so nothing else works until it is on. */
   needsTwoFactor: boolean;
+  /** Which release the server is. Null when it was built from source. */
+  release: string | null;
   /** The calendar whose meetings are offered for gaps. */
   calendar: { host: string; titles: boolean } | null;
   /** The GitHub account whose merged pull requests are shown. */
@@ -38,6 +40,13 @@ export interface Me {
 export interface ServerSettings {
   currency: string;
   requireTwoFactor: boolean;
+  /** Ask GitHub once a day whether there is a newer release. */
+  lookForUpdates: boolean;
+}
+export interface UpdateStatus {
+  release: string | null;
+  newer: { release: string; url: string } | null;
+  failed: boolean;
 }
 export interface Meeting extends Range {
   /** Only if the person turned names on. */
@@ -256,6 +265,10 @@ export class Api {
 
   meetings({ start, end }: Range, timeZone: string) {
     return this.#send<{ meetings: Meeting[]; failed: boolean }>("GET", `/v1/meetings?${new URLSearchParams({ from: String(start), to: String(end), timeZone })}`);
+  }
+
+  updates() {
+    return this.#send<UpdateStatus>("GET", "/v1/updates");
   }
 
   serverSettings() {

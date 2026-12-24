@@ -41,6 +41,7 @@ const me = {
     awayMinutes: { type: "integer", description: "This long away from the computer ends it too" },
     keepActivityDays: { type: "integer", nullable: true, description: "Recorded activity older than this is deleted for good. Null keeps it" },
     twoFactor: { type: "boolean", description: "Signing in takes a code too" },
+    release: { type: "string", nullable: true, description: "Which release the server is. Null when it was built from source" },
     needsTwoFactor: { type: "boolean", description: "The server requires it, so nothing else works until it is on" },
     calendar: {
       type: "object",
@@ -134,10 +135,11 @@ interface Options {
   requireCaller: (api: FastifyInstance) => void;
   calendars: Calendars;
   github: GitHub;
+  release: string | undefined;
 }
 
 /** Accounts, devices, and people. */
-export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github }: Options) {
+export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github, release }: Options) {
   const throttle = new Throttle();
   const passkeys = new Passkeys(store);
   const needSite = (request: FastifyRequest) => {
@@ -151,6 +153,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     idleMinutes: store.limit("idle_times", user.id),
     awayMinutes: store.limit("away_limits", user.id),
     keepActivityDays: store.keepActivityDays(user.id),
+    release: release ?? null,
     needsTwoFactor: !user.twoFactor && store.settings().requireTwoFactor,
     calendar: store.calendarName(user.id),
     github: ((login) => (login === undefined ? null : { login }))(store.github(user.id)?.login),

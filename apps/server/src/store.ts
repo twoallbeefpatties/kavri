@@ -40,6 +40,8 @@ export interface ServerSettings {
   currency: string;
   /** Everyone has to turn on two-factor before they can use the web app. */
   requireTwoFactor: boolean;
+  /** Ask GitHub once a day whether there is a newer release. */
+  lookForUpdates: boolean;
 }
 
 export interface User {
@@ -466,7 +468,7 @@ export class Store {
 
   settings(): ServerSettings {
     const saved = new Map(this.#db.prepare("SELECT name, value FROM settings").all().map(({ name, value }) => [String(name), String(value)]));
-    return { currency: saved.get("currency") ?? "USD", requireTwoFactor: saved.get("requireTwoFactor") === "true" };
+    return { currency: saved.get("currency") ?? "USD", requireTwoFactor: saved.get("requireTwoFactor") === "true", lookForUpdates: saved.get("lookForUpdates") === "true" };
   }
 
   changeSettings(changes: Partial<ServerSettings>) {

@@ -1,3 +1,4 @@
+import about from "../package.json" with { type: "json" };
 import { currentTimer, loadTasks, loadWorklog, sendMarks, tokenRights, type Connection, type TokenRights, type Worked, type Worklog } from "@kavri/client";
 import { contextForTask, openTasks, type Actor, type NewMark, type WorkContext } from "@kavri/core";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,7 @@ import { gitContext } from "./git.js";
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const PREFIX = "io.modelcontextprotocol/";
-const SERVER = { name: "kavri", version: "0.0.1" };
+const SERVER = { name: "kavri", version: about.version };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 

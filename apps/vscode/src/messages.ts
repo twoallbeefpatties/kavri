@@ -12,6 +12,7 @@ export const PAGE_COMMANDS = [
   "kavri.connect",
   "kavri.disconnect",
   "kavri.showLog",
+  "kavri.showUpdate",
   "kavri.openSettings",
   "kavri.chooseSkippedRepos",
   "kavri.changeServer",

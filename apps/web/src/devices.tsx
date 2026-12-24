@@ -1,3 +1,4 @@
+import { releasePage } from "@kavri/core";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Device } from "./api.js";
 import { agoText, fullDate } from "./format.js";
@@ -7,7 +8,7 @@ import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 type Open = { kind: "add" } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
 
-export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFail: (error: unknown) => void }) {
+export function DevicesPage({ api, now, release, onFail }: { api: Api; now: number; release: string | null; onFail: (error: unknown) => void }) {
   const [devices, setDevices] = useState<Device[]>();
   const [open, setOpen] = useState<Open>();
   const [forAgent, setForAgent] = useState(false);
@@ -37,6 +38,16 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
       <p className="intro">
         VS Code, the command line, and the browser extension each need their own device. This web app needs none. A script
         can use a device's token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
+        {release && (
+          <>
+            {" "}
+            All of them are on{" "}
+            <a href={releasePage(release)} target="_blank" rel="noreferrer">
+              the page of version {release}
+            </a>
+            , which matches this server.
+          </>
+        )}
       </p>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
@@ -89,7 +100,7 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
               <label>
                 For
                 <select value={forAgent ? "agent" : "device"} onChange={(event) => setForAgent(event.target.value === "agent")}>
-                  <option value="device">VS Code or the command line</option>
+                  <option value="device">VS Code, the command line, or a browser</option>
                   <option value="agent">An AI agent</option>
                 </select>
               </label>

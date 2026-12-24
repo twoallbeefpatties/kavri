@@ -60,3 +60,21 @@ test("an AI agent gets its own token, which says what it may do", async ({ page,
   await expect(page.getByRole("row", { name: /claude/ })).toContainText("AI agent, until Apr 7, 2026");
   expect(server.store.devicesOf(server.me).at(-1)?.agent).toMatchObject({ id: "claude", forPerson: false });
 });
+
+test("an owner who looks for new versions is told about one, once", async ({ page, open }) => {
+  await open("timesheet");
+  await expect(page.getByText("is out.")).toHaveCount(0);
+  await open("settings/server");
+  await expect(page.getByText("Version 0.2.0.")).toBeVisible();
+  await page.getByLabel("Look for new versions").click();
+  await expect(page.getByRole("link", { name: "Version 0.3.0" })).toHaveAttribute("href", /releases\/tag\/v0\.3\.0$/);
+  await open("devices");
+  await expect(page.getByRole("link", { name: "the page of version 0.2.0" })).toHaveAttribute("href", /releases\/tag\/v0\.2\.0$/);
+  await open("timesheet");
+  await expect(page.getByText("Kavri 0.3.0 is out.")).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/up1.png` });
+  await page.locator(".notice", { hasText: "0.3.0" }).getByRole("button", { name: "Dismiss" }).click();
+  await page.reload();
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.getByText("Kavri 0.3.0 is out.")).toHaveCount(0);
+});

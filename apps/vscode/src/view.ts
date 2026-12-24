@@ -8,6 +8,7 @@ import {
   type Review,
   type Timer,
   type TimerTask,
+  type Update,
   type WorkContext,
 } from "@kavri/core";
 
@@ -53,6 +54,8 @@ export interface View {
   total?: number | undefined;
   dayStart: number;
   toReview: number;
+  /** This extension and the server are from different releases. */
+  update?: Update | undefined;
 }
 
 /** Only the person's own time. An agent's is never added to it. */

@@ -22,6 +22,10 @@ function show(view: View) {
   say("state", paused ? "Paused" : label !== undefined ? `Recording ${label}` : "Not recording this page");
   say("detail", paused || label !== undefined || sites.length === 0 ? undefined : chosen ? "It starts once you use the page." : "It is not on a site you chose.");
   say("problem", problemOf(view));
+  const { update } = view;
+  say("update", update?.text);
+  get("show-update").hidden = !update;
+  get("show-update").onclick = () => void chrome.tabs.create({ url: update!.url }).then(() => window.close());
   get("add").hidden = chosen || suggestion === undefined;
   get("pause").hidden = sites.length === 0;
   get("pause").textContent = paused ? "Resume" : "Pause";

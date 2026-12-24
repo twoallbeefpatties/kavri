@@ -1,6 +1,8 @@
-name: Release image
+name: Release
 
 # Publishing a release on GitHub builds its tag, such as v0.1.0, as ghcr.io/<owner>/kavri:0.1.0, :0.1, and :latest.
+# Then it adds what people install on their computers to the release. The VS Code extension comes last, after the
+# image, since servers take it as the sign that the release is ready.
 # Tags must look like v1.2.3. A tag like v1.2.3-rc.1 only gets its own version, never :latest.
 on:
   release:
@@ -8,16 +10,21 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: release-image
+  group: release
 
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
+      - run: node scripts/set-release.mjs "$TAG"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
       - uses: docker/setup-buildx-action@v4
       - uses: docker/metadata-action@v6
         id: meta
@@ -58,3 +65,69 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # Each is built and tried on its own kind of computer. One that fails does not hold up the others.
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux-x64 }
+          - { os: ubuntu-24.04-arm, name: linux-arm64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: windows-latest, name: windows-x64, end: .exe }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      FILE: kavri-${{ matrix.name }}${{ matrix.end }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/set-release.mjs "$TAG"
+      - run: npm run build -w @kavri/core -w @kavri/client && npm run package -w @kavri/cli
+      - name: Check that it starts
+        run: |
+          mv "apps/cli/dist/kavri${{ matrix.end }}" "$FILE"
+          test "v$("./$FILE" --version | tr -d '\r')" = "$TAG"
+      - run: gh release upload "$TAG" "$FILE" --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  extensions:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/set-release.mjs "$TAG"
+      - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser -w @kavri/cli && npm run package -w kavri-vscode
+      - name: Name them after the release
+        run: |
+          mv apps/vscode/dist/kavri.vsix "kavri-vscode-${TAG#v}.vsix"
+          mv apps/browser/dist kavri-browser
+          zip -r "kavri-browser-${TAG#v}.zip" kavri-browser
+      - name: Add them to the release
+        run: |
+          gh release upload "$TAG" "kavri-browser-${TAG#v}.zip" apps/cli/dist/kavri.js --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "kavri-vscode-${TAG#v}.vsix" --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

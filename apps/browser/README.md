@@ -4,15 +4,10 @@ Records time on the sites you choose, such as code reviews on GitHub, and sends 
 
 ## Install
 
-It is not in any store. From the repo root:
-
-```sh
-npm install
-npm run build
-```
+It is not in any store. Get `kavri-browser-….zip` from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has, and unpack it to a folder you keep. Or build it with `npm install` and `npm run build` from the repo root, which makes `apps/browser/dist`.
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Choose **Load unpacked** and pick `apps/browser/dist`. Keep that folder. After an update, build again and press reload there.
+2. Choose **Load unpacked** and pick that folder. To update, put the new files in the same folder and press reload there. The button says when it is old.
 3. In Kavri, open **Devices** and choose **Add device** to get a token.
 4. Click the Kavri button in your browser, open **Settings**, and enter your server's address and the token. Your browser asks to allow the address.
 

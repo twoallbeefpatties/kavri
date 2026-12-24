@@ -1,3 +1,4 @@
+import type { Update } from "@kavri/core";
 import type { Problem } from "./storage.js";
 import type { Site } from "./sites.js";
 
@@ -20,6 +21,8 @@ export interface View {
   refused: number;
   problem?: Problem;
   clockAhead: number;
+  /** This extension and the server are from different releases. */
+  update?: Update;
 }
 
 export type Answer = { view: View; error?: string };

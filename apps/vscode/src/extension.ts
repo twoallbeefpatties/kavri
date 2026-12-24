@@ -10,6 +10,8 @@ import {
   repoContext,
   shortKey,
   Tracker,
+  RELEASES,
+  updateFor,
   uploadQueue,
   type NewEvent,
   type NewMark,
@@ -149,6 +151,8 @@ export async function activate(extension: vscode.ExtensionContext) {
   let takesStops = extension.globalState.get<boolean>(STOPS_KEY, false);
   /** How far this computer's clock is ahead of the server's. */
   let clockAhead = 0;
+  /** The server's release, once it has said. */
+  let serverRelease: string | undefined;
   /** When this computer last had input, if it tells. */
   let lastInput: number | undefined;
   /** Repos with time recorded in this window, and the server that knows about each. */
@@ -220,7 +224,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const token = await extension.secrets.get(TOKEN_KEY);
     const before = problem?.text;
     problem = token
-      ? await exchange({ url: serverUrl(), token, onClock: (ahead) => (clockAhead = ahead) })
+      ? await exchange({ url: serverUrl(), token, onClock: (ahead) => (clockAhead = ahead), onRelease: (release) => (serverRelease = release) })
       : {
           icon: "plug",
           text: "Not connected to a server yet. Time is kept on this computer.",
@@ -344,6 +348,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       here: fillLabel ? context : undefined,
       tasks: openTasks(tasks, context),
       seesBreaks: clockHere.works,
+      update: ownUpdate(),
       ...today,
     };
   }
@@ -368,6 +373,8 @@ export async function activate(extension: vscode.ExtensionContext) {
     drawStatus();
     status.show();
   }
+
+  const ownUpdate = () => updateFor("the extension", String(extension.extension.packageJSON.version), serverRelease);
 
   function drawStatus() {
     const { running, session, mode, recording } = view;
@@ -767,6 +774,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       await upload();
     }),
     vscode.commands.registerCommand("kavri.showLog", () => log.show()),
+    vscode.commands.registerCommand("kavri.showUpdate", () => vscode.env.openExternal(vscode.Uri.parse(ownUpdate()?.url ?? RELEASES))),
     vscode.commands.registerCommand("kavri.menu", showMenu),
     vscode.commands.registerCommand("kavri.startTimer", askAndStart),
     vscode.commands.registerCommand("kavri.stopTimer", () => tracker.running && stopTimer()),

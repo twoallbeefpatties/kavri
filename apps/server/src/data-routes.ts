@@ -5,6 +5,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { issueUrl, parseIssue } from "@kavri/core";
 import type { Calendars } from "./calendar.js";
 import { GitHubError, type GitHub } from "./github.js";
+import type { Updates } from "./updates.js";
 import { ApiError, errorBody, text } from "./http.js";
 import { erase, eraseEntry } from "./retention.js";
 import type { ServerSettings, Store } from "./store.js";
@@ -33,16 +34,18 @@ interface Options {
   backups?: (() => BackupStatus) | undefined;
   calendars: Calendars;
   github: GitHub;
+  updates: Updates;
 }
 
 const MAX_MEETING_DAYS = 31;
 const settings = {
   currency: { type: "string", pattern: "^[A-Z]{3}$", description: "What rates are in, such as USD. Changing it does not convert them" },
   requireTwoFactor: { ...flag, description: "Everyone has to turn on two-factor before they can use the web app. Devices are not affected" },
+  lookForUpdates: { ...flag, description: "Ask GitHub once a day whether there is a newer release. It is told nothing about this server" },
 };
 
 /** Deleting for good, meetings, and what an owner sees and sets for the whole server. Devices can do none of it. */
-export async function addDataRoutes(api: FastifyInstance, { store, now, requireCaller, backups, calendars, github }: Options) {
+export async function addDataRoutes(api: FastifyInstance, { store, now, requireCaller, backups, calendars, github, updates }: Options) {
   await api.register(async (own) => {
     requireCaller(own);
     own.addHook("onRequest", async (request) => {
@@ -237,6 +240,32 @@ export async function addDataRoutes(api: FastifyInstance, { store, now, requireC
         }
         store.changeSettings(request.body);
         return store.settings();
+      },
+    );
+
+    own.get(
+      "/updates",
+      {
+        schema: {
+          summary: "Which release this server is, and whether there is a newer one",
+          description: "Only looks for a newer one if `lookForUpdates` is on in the settings, and at most once a day.",
+          security: signedIn,
+          response: {
+            200: {
+              type: "object",
+              properties: {
+                release: { type: "string", nullable: true, description: "Null when it was built from source" },
+                newer: { type: "object", nullable: true, properties: { release: { type: "string" }, url: { type: "string" } } },
+                failed: { ...flag, description: "The last look did not work" },
+              },
+            },
+            "4xx": errorBody,
+          },
+        },
+      },
+      (request) => {
+        managing(request);
+        return updates.status(store.settings().lookForUpdates, now());
       },
     );
 

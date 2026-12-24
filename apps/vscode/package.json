@@ -39,7 +39,8 @@
       { "command": "kavri.connect", "title": "Connect to Server", "category": "Kavri" },
       { "command": "kavri.disconnect", "title": "Forget Device Token", "category": "Kavri" },
       { "command": "kavri.retryRefused", "title": "Retry Refused Activity", "category": "Kavri" },
-      { "command": "kavri.showLog", "title": "Show Log", "category": "Kavri" }
+      { "command": "kavri.showLog", "title": "Show Log", "category": "Kavri" },
+      { "command": "kavri.showUpdate", "title": "Show Releases in Browser", "category": "Kavri" }
     ],
     "menus": {
       "view/title": [{ "command": "kavri.openSettings", "when": "view == kavri.sidebar", "group": "navigation" }],
@@ -120,7 +121,7 @@
     "build:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.cjs",
     "build:pages": "esbuild src/webview/sidebar.ts src/webview/settings.ts --bundle --platform=browser --format=iife --target=es2022 --outdir=dist",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/webview/tsconfig.json",
-    "package": "npm run build && vsce package 0.0.$(($(date +%s) / 60)) --no-update-package-json --no-git-tag-version --no-dependencies --skip-license --allow-missing-repository --out dist/kavri.vsix"
+    "package": "npm run build && vsce package $(node version.js) --no-update-package-json --no-git-tag-version --no-dependencies --skip-license --allow-missing-repository --out dist/kavri.vsix"
   },
   "devDependencies": {
     "@kavri/client": "0.0.1",

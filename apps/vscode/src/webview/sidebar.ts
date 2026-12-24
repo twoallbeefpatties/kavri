@@ -28,6 +28,8 @@ function draw(now: View) {
   get("problem").hidden = !problem;
   setText("problem-text", problem?.text ?? "");
   setText("problem-fix", problem?.fix.title ?? "");
+  get("update").hidden = !now.update;
+  setText("update-text", now.update?.text ?? "");
 
   get("recording").hidden = !automatic || !!running;
   setText("recording-state", { on: "Recording", paused: "Recording paused", skipped: "This repo is skipped", nothing: "Open a folder to start recording" }[now.recording]);
@@ -162,4 +164,5 @@ get("pause").addEventListener("click", () => send({ type: "command", command: vi
 onClick("start-other", "kavri.startTimer");
 onClick("stop", "kavri.stopTimer");
 onClick("review", "kavri.reviewToday");
+onClick("update-show", "kavri.showUpdate");
 send({ type: "ready" });

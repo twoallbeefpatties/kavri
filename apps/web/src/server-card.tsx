@@ -118,6 +118,7 @@ const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "JPY", "SEK
 /** What an owner sets for everyone. */
 export function ServerCard() {
   const settings = useLoad("settings", (api) => api.serverSettings());
+  const updates = useLoad("updates", (api) => api.updates());
   const { api, busy, problem, change } = useChange();
   const { me } = useShared();
   if (!settings) return null;
@@ -157,6 +158,46 @@ export function ServerCard() {
           </select>
         </label>
         <p className="muted">Changing it does not convert rates. Set a rate on a project to see what its time is worth in Reports.</p>
+        {updates?.release && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.lookForUpdates}
+              disabled={busy}
+              onChange={(event) => {
+                const lookForUpdates = event.target.checked;
+                change(() => api.changeServer({ lookForUpdates }));
+              }}
+            />
+            <span>
+              Look for new versions
+              <span className="sub">Asks GitHub once a day. It is told nothing about this server, but sees the internet address it asks from.</span>
+            </span>
+          </label>
+        )}
+        {updates && (
+          <p className="muted">
+            {updates.release ? (
+              <>
+                Version {updates.release}.{" "}
+                {updates.newer ? (
+                  <>
+                    <a href={updates.newer.url} target="_blank" rel="noreferrer">
+                      Version {updates.newer.release}
+                    </a>{" "}
+                    is out.
+                  </>
+                ) : updates.failed ? (
+                  "GitHub could not be asked for a newer one. It is tried again in an hour."
+                ) : (
+                  settings.lookForUpdates && "There is no newer one."
+                )}
+              </>
+            ) : (
+              "This server was built from source, so there is no version to compare."
+            )}
+          </p>
+        )}
         <Problem text={problem} />
       </div>
     </section>

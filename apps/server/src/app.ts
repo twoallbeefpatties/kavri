@@ -24,6 +24,7 @@ import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "
 import type { RepoId } from "./repos.js";
 import { addWorkRoutes, checkRepos } from "./work-routes.js";
 import { SIGN_IN_MS, type Store } from "./store.js";
+import { Updates, type AskLatest } from "./updates.js";
 
 const DAY = 86_400_000;
 const MAX_RANGE_DAYS = 93;
@@ -198,7 +199,7 @@ const API_GROUPS: [string, string, RegExp][] = [
   ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
   ["Planning", "Planned hours and time off", /^\/v1\/(plans|time-off|people\/[^/]+\/hours)(\/|$)/],
   ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|device|devices|people)(\/|$)/],
-  ["Server", "Whether it is up, and backed up", /^(\/health|\/v1\/(backups|settings))$/],
+  ["Server", "Whether it is up, backed up, and up to date", /^(\/health|\/v1\/(backups|settings|updates))$/],
 ];
 const apiGroup = (url: string) => API_GROUPS.find(([, , starts]) => starts.test(url))?.[0];
 
@@ -214,11 +215,16 @@ export interface AppOptions {
   readCalendar?: (url: string) => Promise<string>;
   /** Asks GitHub. Left out, it is the real one. */
   askGitHub?: AskGitHub;
+  /** The version of this server, from its package.json. */
+  version?: string;
+  /** Asks for the latest release. Left out, it is GitHub. */
+  askLatest?: AskLatest;
 }
 
-export async function buildApp({ store, logger = false, now = Date.now, webRoot, backups, readCalendar, askGitHub }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ store, logger = false, now = Date.now, webRoot, backups, readCalendar, askGitHub, version, askLatest }: AppOptions): Promise<FastifyInstance> {
   const calendars = new Calendars(readCalendar);
   const github = new GitHub(askGitHub);
+  const updates = new Updates(version, askLatest);
   const app = Fastify({
     logger,
     bodyLimit: 1_048_576,
@@ -230,7 +236,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
     openapi: {
       info: {
         title: "Kavri API",
-        version: "0.0.1",
+        version: version ?? "0.0.1",
         description:
           "Times are UTC milliseconds since 1970.\n\n**Try it out** uses your real data. If you are signed in to Kavri in this browser, calls run as you. To call as a device, choose Authorize and enter its token.",
       },
@@ -298,9 +304,9 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           throw new ApiError(403, "other_site", "Changes must come from Kavri's own page.");
         }
       });
-      await addAccountRoutes(api, { store, now, requireCaller, calendars, github });
+      await addAccountRoutes(api, { store, now, requireCaller, calendars, github, release: updates.release });
       await addWorkRoutes(api, { store, now, requireCaller });
-      await addDataRoutes(api, { store, now, requireCaller, backups, calendars, github });
+      await addDataRoutes(api, { store, now, requireCaller, backups, calendars, github, updates });
     },
     { prefix: "/v1" },
   );
@@ -982,6 +988,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
         const caller = token && store.callerForDevice(token, now());
         if (caller) {
           request.caller = caller;
+          // Lets a client say that it or the server is out of date. Only those with a token are told.
+          if (updates.release) reply.header("kavri-release", updates.release);
           return;
         }
         reply.header("www-authenticate", "Bearer");

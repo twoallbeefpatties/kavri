@@ -8,13 +8,13 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
 - `docker compose up --build --detach` runs the server in the background, with its data in the `kavri_data` volume. Zach's real time is on a hosted server that runs the released image, not in this copy. Never run `down --volumes` on either, and use another project name (`-p`) and `KAVRI_PORT` for tests.
-- Publishing a GitHub release tagged like `v0.1.0` builds the image on ghcr.io (`release.yml`). `deploy/compose.yaml` runs it behind Traefik; keep it in step with `compose.yaml`.
+- Publishing a GitHub release tagged like `v0.1.0` builds the image on ghcr.io, then adds both extensions and the `kavri` command to the release (`release.yml`). `deploy/compose.yaml` runs it behind Traefik; keep it in step with `compose.yaml`.
 - `docker compose run --rm kavri check-backup` restores the newest backup and its copy into a temporary place, and says whether they work.
 - Add devices in the web app. `docker compose run --rm kavri device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
 - `npm run server -- device add <name>` works the same way without Docker. `npm run server` starts the server. These use the separate `data` folder.
 - `npm run dev -w @kavri/web` runs the page with live reload, using the server on port 4170.
 - `npm run package -w @kavri/cli` makes a standalone `apps/cli/dist/kavri` with Bun, fetched by `npx`.
-- `npm run package -w kavri-vscode` makes the installable `apps/vscode/dist/kavri.vsix`. Each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
+- `npm run package -w kavri-vscode` makes the installable `apps/vscode/dist/kavri.vsix`. Outside a release, each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
 - `npm run build` makes `apps/browser/dist`, which a browser loads as an unpacked extension.
 - `npm run test:browser` opens the pages in Chromium (`e2e/`), each test on its own server in memory. The first time, run `npx playwright install chromium`; the browser extension needs all of it, and its test is skipped without. Run it after changing a page.
 - Tests import the built packages, so run `npm run build` after changing `packages/`.
@@ -23,7 +23,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 - `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review. `tracker.ts` has breaks, pauses, and timers as one device sees them, for VS Code and the browser
 - `packages/client`: disk queue and server calls for clients that run on Node
-- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `repos.ts` notices one repo under several names; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
+- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `updates.ts` looks for newer releases; `repos.ts` notices one repo under several names; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/browser`: Chromium extension that records chosen sites. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
 - `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `link-changer.tsx` changes many entries, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
@@ -58,6 +58,8 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Idle time and the away limit belong to a person and are kept as a history in `idle_times` and `away_limits`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
 - A pause can say why (`reason`), and a `closed` mark says when VS Code was last seen open. Both only explain a gap: `closed` never ends or changes a session.
 - The browser extension sees only sites the person added, through access the browser gives for each. Never ask for access to all sites, add a content script, or send more than the repo or the site's name. `activeTab` is for the popup's suggestion only.
+- The version in the repo stays 0.0.1, which means "built from source". `scripts/set-release.mjs` puts a release's version in, and only `release.yml` runs it. Clients compare themselves with the server's `kavri-release` header, never with GitHub.
+- The server asks nobody about updates unless `lookForUpdates` is on. `kavri-vscode-<version>.vsix` has to be the last file added to a release, since servers take it as ready then.
 - A merged pull request, like a commit, is only shown beside time. Never store it.
 - A `commit` mark is only shown beside time. Never turn commits into time or activity, since agents make them too, and never send more than the first line of the message.
 - Importing never changes an entry that is there. Entry IDs come from the line in the file, so a file can be imported again.
@@ -107,6 +109,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes.
 - Projects are visible to everyone until an owner limits them. Names of work types are always visible.
 - Calendar addresses are readable in the database, and calendars on a private network cannot be read.
+- Release files are not signed, so macOS and Windows warn about the `kavri` command.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.

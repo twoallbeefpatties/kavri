@@ -4,13 +4,11 @@ Tracks your time in VS Code, automatically or with timers, and sends it to your 
 
 ## Install
 
-From the repo root, build the package:
+Get `kavri-vscode-….vsix` from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. In VS Code, run **Extensions: Install from VSIX...** and pick it. Do the same to update: the sidebar says when it is old.
 
-```sh
-npm run package -w kavri-vscode
-```
+To build it instead, run `npm install` and `npm run package -w kavri-vscode` from the repo root, and pick `apps/vscode/dist/kavri.vsix`.
 
-In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/kavri.vsix`. Then:
+Then:
 
 1. Set `kavri.serverUrl` if the server is not at `http://127.0.0.1:4170`.
 2. Open Kavri in your browser, go to **Devices**, and choose **Add device** to get a token.

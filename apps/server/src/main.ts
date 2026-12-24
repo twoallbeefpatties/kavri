@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyBaseLogger } from "fastify";
@@ -87,6 +87,7 @@ async function main(args: string[]) {
     return;
   }
 
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
   if (copyTo === folder) {
     store.close();
@@ -102,7 +103,7 @@ async function main(args: string[]) {
     password,
     log: { info: (message) => log?.info(message), error: (error, message) => log?.error(error, message) },
   });
-  const app = await buildApp({ store, logger: true, backups: () => daily.status(), ...(existsSync(webRoot) ? { webRoot } : {}) });
+  const app = await buildApp({ store, logger: true, version, backups: () => daily.status(), ...(existsSync(webRoot) ? { webRoot } : {}) });
   log = app.log;
   app.addHook("onClose", async () => {
     await daily.stop();

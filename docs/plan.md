@@ -1,6 +1,6 @@
 # What was missing, and what was built
 
-Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polished. Items 1 to 17 are built. The two-week trial they waited for was dropped the same day, by Zach. `docs/spec.md` stays the source of truth.
+Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polished. Items 1 to 19 are built. The two-week trial they waited for was dropped the same day, by Zach. `docs/spec.md` stays the source of truth.
 
 | # | Item | Status |
 | --- | --- | --- |
@@ -22,6 +22,8 @@ Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polish
 | 15 | GitHub issues and pull requests | Built. Not tried with a real GitHub account |
 | 16 | Browser extension | Built. Not tried in daily use |
 | 17 | Passkeys | Built. Not tried with a real fingerprint reader or behind Traefik |
+| 18 | Ready-made downloads | Built. The workflow has not run on GitHub yet |
+| 19 | Update notice | Built |
 
 Left out on purpose: invoices, the Reporting role, workspaces, sharing levels, and phone apps. They are for teams or clients that Kavri does not have.
 
@@ -102,3 +104,9 @@ A task can point to an issue or pull request, and merged pull requests show besi
 ## 17. Passkeys
 
 People can sign in with a fingerprint, face, or screen lock, beside their password.
+
+## 18 and 19. Downloads and updates
+
+Each release gets the VS Code extension, the browser extension, and the `kavri` command for Linux, macOS, and Windows. They share the server's version, so each can tell from the server alone whether it is old. The server asks GitHub about newer releases only if an owner turns that on.
+
+The files are not signed, so macOS and Windows warn about the command.

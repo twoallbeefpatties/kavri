@@ -46,6 +46,7 @@ import { ForecastPage } from "./forecast.js";
 import { LastWeek } from "./last-week.js";
 import { MergeBar } from "./merge-bar.js";
 import { QuietNotice } from "./quiet-notice.js";
+import { UpdateNotice } from "./update-notice.js";
 import { ReportsPage } from "./reports.js";
 import { ReviewBar, ReviewPage } from "./review.js";
 import { ProfilePage, SettingsPage } from "./settings.js";
@@ -510,7 +511,7 @@ export function TimesheetPage(props: {
       <main>
         {place !== "timesheet" && alert}
         {place in pages && (loaded ? pages[place as keyof typeof pages] : !problem && <p className="muted">Loading…</p>)}
-        {place === "devices" && <DevicesPage api={api} now={now} onFail={fail} />}
+        {place === "devices" && <DevicesPage api={api} now={now} release={me.release} onFail={fail} />}
         {place === "team" && <TeamPage key={item} item={item} />}
         {place === "settings" && <SettingsPage look={look} section={item} onChange={onLook} onMe={props.onMe} />}
         {place === "profile" && (
@@ -588,6 +589,7 @@ export function TimesheetPage(props: {
             {alert}
             {!review && !problem && <p className="muted">Loading…</p>}
             <div className={stale ? "stale" : undefined} inert={stale} aria-busy={stale}>
+            <UpdateNotice />
             <QuietNotice />
             <LastWeek />
             {review && review.rejected > 0 && <ClockNotice review={review} />}

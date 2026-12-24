@@ -33,13 +33,15 @@ const askGitHub = async (path: string) => {
   return path === "/repos/me/app/issues/7" ? { code: 200, body: { title: "Totals are off by a cent" } } : { code: 404, body: {} };
 };
 
+const askLatest = async () => ({ code: 200, body: { tag_name: "v0.3.0", assets: [{ name: "kavri-vscode-0.3.0.vsix" }] } });
+
 /**
  * A server of its own for each test, on any free port and in memory, so it can never reach a real copy.
  * Monday is a normal day. Tuesday has six hours without a break.
  */
 async function start() {
   const store = new Store(":memory:");
-  const app = await buildApp({ store, webRoot, now: () => NOW, readCalendar: async () => CALENDAR, askGitHub });
+  const app = await buildApp({ store, webRoot, now: () => NOW, readCalendar: async () => CALENDAR, askGitHub, version: "0.2.0", askLatest });
   const made = NOW - 30 * DAY;
   const me = store.createUser({ name: "Ann Example", email: "ann@example.com", role: "owner", passwordHash }, made)!;
   const sam = store.createUser({ name: "Sam Example", email: "sam@example.com", role: "user", passwordHash: "x" }, made)!;

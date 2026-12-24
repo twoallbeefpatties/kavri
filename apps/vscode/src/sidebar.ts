@@ -52,7 +52,8 @@ const body = `
   <div id="empty" class="muted"></div>
   <ul id="lines"></ul>
 </section>
-<button id="review" class="quiet wide">Review today</button>`;
+<button id="review" class="quiet wide">Review today</button>
+<div id="update" class="muted" hidden><span id="update-text"></span> <button id="update-show" class="link">Show</button></div>`;
 
 export class Sidebar implements vscode.WebviewViewProvider {
   readonly #extensionUri: vscode.Uri;

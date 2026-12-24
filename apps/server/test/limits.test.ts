@@ -294,7 +294,7 @@ describe("two-factor for everyone", () => {
     expect(code(await call("GET", "/settings", sam.web))).toEqual([403, "not_allowed"]);
     expect(code(await settings(zach, { requireTwoFactor: true }))).toEqual([409, "two_factor_first"]);
     turnOn(zach);
-    expect((await settings(zach, { requireTwoFactor: true })).json()).toEqual({ currency: "USD", requireTwoFactor: true });
+    expect((await settings(zach, { requireTwoFactor: true })).json()).toMatchObject({ currency: "USD", requireTwoFactor: true });
   });
 
   it("stops everything but setting it up, and leaves devices alone", async () => {

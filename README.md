@@ -161,9 +161,17 @@ docker compose pull && docker compose up --detach
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code, the browser extension, and the CLI, which only send a device token. An `ipAllowList` does not.
 
-### Release an image
+### Know when to update
 
-Publish a release on GitHub with a tag such as `v0.1.0`. GitHub Actions then builds `ghcr.io/twoallbeefpatties/kavri` for x86-64 and tags it `0.1.0`, `0.1`, and `latest`. A tag such as `v0.1.0-rc.1` does not become `latest`.
+An owner can turn on **Settings → Server → Look for new versions**. The server then asks GitHub once a day, and the timesheet says when a newer release is ready. It is off by default. GitHub is told nothing about your server, but sees the internet address it asks from.
+
+The extensions and the `kavri` command compare themselves with your server, and ask nobody else. VS Code's sidebar, the browser button, and `kavri status` say when they or the server are old. Copies built from source have no version to compare.
+
+Update the server first, then the rest.
+
+### Publish a release
+
+Publish a release on GitHub with a tag such as `v0.1.0`. GitHub Actions then adds the extensions and the `kavri` command to the release, and builds `ghcr.io/twoallbeefpatties/kavri` for x86-64 and tags it `0.1.0`, `0.1`, and `latest`. A tag such as `v0.1.0-rc.1` does not become `latest`.
 
 ### Without Docker
 
@@ -206,6 +214,21 @@ Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>`
 - The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`.
 - An AI agent's token ends by itself, adds only timers and notes, and reads the last 35 days. See [AI agents](#ai-agents).
 - A device token adds activity, timers, and notes for its own person, and reads only the last two days. It cannot change or delete time, or manage devices, people, projects, or tasks.
+
+## Install on your computer
+
+Everything is on the [releases page](https://github.com/twoallbeefpatties/kavri/releases), under **Assets**. Take the release your server has: **Devices** in the web app links to it.
+
+| File | What it is |
+| --- | --- |
+| `kavri-vscode-….vsix` | The VS Code extension. Run **Extensions: Install from VSIX...** and pick it |
+| `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). Unpack it, then load the folder |
+| `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-macos-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
+| `kavri.js` | The same command for any computer with Node 22, such as an Intel Mac. Run it with `node kavri.js` |
+
+On Linux and macOS, put the command in a folder on your `PATH` and make it runnable, such as `install -m 755 kavri-linux-x64 ~/.local/bin/kavri`. The files are not signed. macOS blocks the command until you run `xattr -d com.apple.quarantine` on it, and Windows may ask first.
+
+Releases before 0.2.0 have only the server's image.
 
 ## Record from VS Code
 
@@ -279,7 +302,7 @@ When it is on, each person submits a week of their accepted time on that project
 
 ## Timers and notes
 
-Install the command, then connect it with a token from **Devices** in the web app:
+[Install](#install-on-your-computer) the `kavri` command, or build it as below. Then connect it with a token from **Devices** in the web app:
 
 ```sh
 npm install

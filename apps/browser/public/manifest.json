@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kavri",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Records time on the sites you choose, and sends it to your own Kavri server.",
   "minimum_chrome_version": "123",
   "incognito": "not_allowed",

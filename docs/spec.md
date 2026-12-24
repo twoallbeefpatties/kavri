@@ -285,6 +285,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Restore test:** `check-backup` restores the newest backup, and its copy, into a temporary place, and says what they hold
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
+- **Updates:** clients and server are released together with one version. The server tells its version only to a valid token, and the client compares. The server asks GitHub for a newer release only if an owner turned that on, once a day, and says nothing about itself
 - **Releases:** signed, with dependency scanning in CI
 
 The server can read the data it stores. End-to-end encryption is out of scope for v1 because it would move reports and search onto each device.
@@ -475,6 +476,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Calendar feed | In, as an offer for gaps only. The desktop app stays in phase 3 |
 | Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. It is loaded from a folder, not from a store |
 | Agent tokens | A kind of their own, which ends by itself. They read 35 days, and act as the person only if that was allowed |
+| Looking for updates | Off by default, since it is the one thing the server would ask an outside service by itself |
 | Passkeys | Beside the password. Each needs the device to check its owner, so no code is asked for |
 | Time that ran long | Recorded time of 5 hours or more without a break says "Long: check this" until the person accepts, edits, or deletes it. It is still accepted by itself, since only a project that needs review asks for that. The 5 hours are a guess, to be set by real use |
 | Changing notes and commits | A note can be edited or deleted and a commit deleted, each with undo. The first text stays until it is deleted for good |

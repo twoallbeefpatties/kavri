@@ -4,6 +4,7 @@ import {
   contextForTask,
   openTasks,
   sameActor,
+  updateFor,
   uploadQueue,
   type Actor,
   type NewMark,
@@ -17,6 +18,10 @@ import { parseArgs } from "node:util";
 import { configFolder, DEFAULT_URL, readConnection, saveConnection, savedTasks, saveTasks, type Env } from "./config.js";
 import { gitContext } from "./git.js";
 import { createMcp } from "./mcp.js";
+import about from "../package.json" with { type: "json" };
+
+/** 0.0.1 in the repo. A release has its own, which scripts/set-release.mjs puts there. */
+const { version } = about;
 
 export const usage = `Usage:
   kavri connect [url]      Save the server address and a device token
@@ -34,6 +39,7 @@ Options:
   --branch <name>   Branch to go with a label
   --agent <name>    Track an agent's time instead of yours
   --json            Print one JSON object. Times are UTC milliseconds
+  --version         Show the version
   --help            Show this help
 
 Settings (environment variables, used before saved ones):
@@ -53,6 +59,8 @@ export interface Io {
   now?: () => number;
   /** Standard input, line by line. */
   lines?: () => AsyncIterable<string>;
+  /** Another version than the built one, for tests. */
+  version?: string;
 }
 
 class UsageError extends Error {}
@@ -76,6 +84,10 @@ async function dispatch(args: string[], io: Io): Promise<number> {
   const [command, ...words] = positionals;
   if (values.help) {
     io.out(usage);
+    return 0;
+  }
+  if (values.version) {
+    io.out(values.json ? JSON.stringify({ version }) : version);
     return 0;
   }
   const text = words.join(" ").trim();
@@ -190,14 +202,15 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
 }
 
 async function status(io: Io, say: Say, actor: Actor): Promise<number> {
-  const { timers, tasks, waiting, problem } = await sync(io, await openQueue(io.env), actor);
+  const { timers, tasks, waiting, problem, update } = await sync(io, await openQueue(io.env), actor);
   const now = (io.now ?? Date.now)();
   const { running } = timers;
   const lines = running
     ? [`${name(running, tasks)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
     : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
   if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
-  say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}) }, lines);
+  if (update) lines.push(`${update.text} See ${update.url}`);
+  say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}), ...(update && { update }) }, lines);
   return problem ? 1 : 0;
 }
 
@@ -205,7 +218,9 @@ type Problem = "not_connected" | "unauthorized" | "unavailable";
 
 /** Uploads what is waiting, then asks for the timer. Offline, works the timer out from what is waiting. */
 async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
-  const connection = await readConnection(io.env);
+  const saved = await readConnection(io.env);
+  let release: string | undefined;
+  const connection = saved && { ...saved, onRelease: (server: string) => (release = server) };
   let problem: Problem | undefined;
   let timers: CurrentTimer | undefined;
   let refused = 0;
@@ -230,7 +245,8 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
   if (connection && !problem && named.some((id) => !tasks.some((task) => task.id === id))) {
     tasks = (await freshTasks(io, connection)) ?? tasks;
   }
-  return { timers, tasks, waiting: waiting.length, refused, problem };
+  const update = updateFor("the kavri command", io.version ?? version, release);
+  return { timers, tasks, waiting: waiting.length, refused, problem, update };
 }
 
 async function freshTasks(io: Io, connection: Connection): Promise<TimerTask[] | undefined> {
@@ -333,6 +349,7 @@ function parse(args: string[]) {
         agent: { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
+        version: { type: "boolean" },
       },
     });
   } catch (error) {

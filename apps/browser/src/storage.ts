@@ -18,6 +18,8 @@ export interface Saved {
   awayMinutes?: number | undefined;
   takesStops: boolean;
   askedAt: number;
+  /** The server's release, if it said. */
+  serverRelease?: string | undefined;
   problem?: Problem | undefined;
   /** How far this computer's clock is ahead of the server's. */
   clockAhead: number;

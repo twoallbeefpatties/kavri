@@ -1,5 +1,5 @@
 import { loadReview, sendEvents, sendMarks, tokenRights, type Connection } from "@kavri/client/server";
-import { defaultSessionOptions, newTrackerState, uploadQueue, type NewEvent, type NewMark, type UploadResult } from "@kavri/core";
+import { defaultSessionOptions, newTrackerState, updateFor, uploadQueue, type NewEvent, type NewMark, type UploadResult } from "@kavri/core";
 import { lastInput } from "./last-input.js";
 import type { Answer, Ask, View } from "./messages.js";
 import { labelOf, nameOf, type Site } from "./sites.js";
@@ -58,7 +58,8 @@ async function send() {
   const { server, askedAt } = await storage.read();
   if (!server) return;
   let clockAhead: number | undefined;
-  const connection: Connection = { ...server, onClock: (ahead) => (clockAhead = ahead) };
+  let serverRelease: string | undefined;
+  const connection: Connection = { ...server, onClock: (ahead) => (clockAhead = ahead), onRelease: (release) => (serverRelease = release) };
   let status: UploadResult["status"] | undefined;
   // Ask first, since what the server understands decides which marks are made from here on. It also shows whether
   // the token is still good, even with nothing to send.
@@ -81,7 +82,7 @@ async function send() {
   if (status === undefined) return;
   await storage.change((saved) => {
     if (saved.server?.token !== server.token || saved.server.url !== server.url) return;
-    return { problem: status === "done" ? undefined : status, ...(clockAhead !== undefined && { clockAhead }) };
+    return { problem: status === "done" ? undefined : status, ...(clockAhead !== undefined && { clockAhead }), ...(serverRelease !== undefined && { serverRelease }) };
   });
 }
 
@@ -90,7 +91,7 @@ async function connect(url: string, token: string): Promise<string | undefined> 
   const rights = await tokenRights(connection);
   if ("status" in rights) return rights.status === "unauthorized" ? "The server does not accept this token." : `${rights.message}.`;
   if (rights.agent) return "This token is for an AI agent, which cannot record your time. Add a device instead.";
-  await storage.change(() => ({ server: connection, problem: undefined, askedAt: 0 }));
+  await storage.change(() => ({ server: connection, problem: undefined, askedAt: 0, serverRelease: undefined }));
   await upload();
   return undefined;
 }
@@ -102,7 +103,7 @@ async function answer(message: Ask): Promise<string | undefined> {
     case "connect":
       return connect(message.url, message.token);
     case "disconnect":
-      await storage.change(() => ({ server: undefined, problem: undefined, askedAt: 0 }));
+      await storage.change(() => ({ server: undefined, problem: undefined, askedAt: 0, serverRelease: undefined }));
       return undefined;
     case "add":
       await storage.change(({ sites }) => ({ sites: [...sites.filter((site) => !same(site, message.site)), message.site] }));
@@ -129,7 +130,9 @@ async function answer(message: Ask): Promise<string | undefined> {
 }
 
 async function view(): Promise<View> {
-  const { server, sites, watched, events, marks, refused, problem, clockAhead } = await storage.read();
+  const { server, sites, watched, events, marks, refused, problem, clockAhead, serverRelease } = await storage.read();
+  const { version, version_name = version } = chrome.runtime.getManifest();
+  const update = updateFor("the extension", version_name, serverRelease);
   return {
     ...(server && { server: server.url }),
     sites,
@@ -139,6 +142,7 @@ async function view(): Promise<View> {
     refused,
     ...(problem && { problem }),
     clockAhead,
+    ...(update && { update }),
   };
 }
 
