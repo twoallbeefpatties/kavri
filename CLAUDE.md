@@ -97,4 +97,4 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Breaks shorter than the away limit count as work. Calls and reading without touching anything look like being away.
 - Reading the last input is untried on real Windows and Linux desktops, and most Wayland desktops other than GNOME do not tell. There, and in remote windows, breaks shorter than the idle time count, and VS Code keeps a window "active" for as long as a task shows progress, so time can run on for hours with nobody there.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.
-- `@vscode/vsce` (packaging only) has a moderate `minimatch` advisory. The older 3.9.1 has high ones, so do not downgrade.
+- `@vscode/vsce` (packaging only) asks for a `minimatch` with a moderate advisory, so `overrides` in `package.json` gives it a newer one. Drop that once `vsce` asks for it itself. Never run `npm audit fix --force`: it goes back to `vsce` 3.9.1, which has high advisories.

@@ -1,4 +1,6 @@
-FROM node:24-alpine AS base
+FROM node:26-alpine AS node
+
+FROM node AS base
 WORKDIR /app
 # npm needs every workspace's package.json to read the lockfile.
 COPY package.json package-lock.json ./
@@ -17,9 +19,15 @@ COPY apps/server apps/server
 COPY apps/web apps/web
 RUN npm run build -w @kavri/core -w @kavri/server -w @kavri/web
 
-FROM base
+FROM base AS deps
+RUN npm ci --omit=dev -w @kavri/server
+
+FROM node
+WORKDIR /app
 ENV NODE_ENV=production NODE_NO_WARNINGS=1 KAVRI_HOST=0.0.0.0 KAVRI_PORT=4170 KAVRI_DB=/data/kavri.sqlite KAVRI_BACKUPS=/backups
-RUN npm ci --omit=dev -w @kavri/server && npm cache clean --force
+# The server never runs npm, which brings packages of its own with known vulnerabilities.
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
+COPY --from=deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
