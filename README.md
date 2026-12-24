@@ -2,7 +2,7 @@
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
-So far this repo holds the shared core, which turns raw activity into sessions, and a small server that stores activity and returns those sessions.
+So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, and a VS Code extension that records it.
 
 ## Get started
 
@@ -36,6 +36,10 @@ Times are UTC milliseconds. The `/v1` endpoints need `Authorization: Bearer <tok
 - To back up, stop the server and copy the `data` folder.
 - Node prints a warning that its built-in SQLite is experimental. That is expected.
 
+## Record from VS Code
+
+See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and connect it.
+
 ## How sessions work
 
 | Rule | Default |
@@ -55,6 +59,6 @@ The defaults are in `packages/core/src/sessions.ts`.
 
 ## Next
 
-VS Code extension, review screen, and CLI, each under `apps/`.
+Review screen and CLI, each under `apps/`.
 
 The full plan is in `docs/spec.md`. Notes for Claude Code are in `CLAUDE.md`.

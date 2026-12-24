@@ -1,0 +1,48 @@
+{
+  "name": "tymora-vscode",
+  "displayName": "Tymora",
+  "description": "Records when you work, with the repo and branch, for your own Tymora server. Never collects code.",
+  "version": "0.0.1",
+  "publisher": "tymora",
+  "private": true,
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "engines": { "vscode": "^1.110.0" },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      { "command": "tymora.connect", "title": "Connect to Server", "category": "Tymora" },
+      { "command": "tymora.disconnect", "title": "Forget Device Token", "category": "Tymora" },
+      { "command": "tymora.retryRefused", "title": "Retry Refused Activity", "category": "Tymora" },
+      { "command": "tymora.showLog", "title": "Show Log", "category": "Tymora" }
+    ],
+    "configuration": {
+      "title": "Tymora",
+      "properties": {
+        "tymora.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:4170",
+          "scope": "application",
+          "description": "Address of your Tymora server. The device token is sent here, so use HTTPS or a VPN unless the server is on this computer."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.cjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository --out dist/tymora.vsix"
+  },
+  "devDependencies": {
+    "@tymora/core": "0.0.1",
+    "@types/vscode": "~1.110.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2"
+  }
+}

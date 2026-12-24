@@ -22,6 +22,9 @@ export interface ActivityEvent {
   context: WorkContext;
 }
 
+/** An event as a client sends it. The server fills in the device and arrival time. */
+export type NewEvent = Omit<ActivityEvent, "deviceId" | "receivedAt">;
+
 export type Actor = { type: "person" } | { type: "agent"; id: string };
 
 export interface Session {

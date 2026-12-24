@@ -1,7 +1,7 @@
 import swagger from "@fastify/swagger";
-import { buildSessions, splitByDay } from "@tymora/core";
+import { buildSessions, splitByDay, type NewEvent } from "@tymora/core";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
-import type { NewEvent, Store } from "./store.js";
+import type { Store } from "./store.js";
 
 declare module "fastify" {
   interface FastifyRequest {

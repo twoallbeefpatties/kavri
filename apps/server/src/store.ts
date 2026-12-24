@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { ActivityEvent } from "@tymora/core";
+import type { ActivityEvent, NewEvent } from "@tymora/core";
 
 export interface Device {
   id: string;
@@ -8,9 +8,6 @@ export interface Device {
   createdAt: number;
   revokedAt: number | null;
 }
-
-/** An event as a client sends it. The server fills in the device and arrival time. */
-export type NewEvent = Omit<ActivityEvent, "deviceId" | "receivedAt">;
 
 /** Each entry runs once, in order. Add new ones at the end; never edit an old one. */
 const migrations = [
