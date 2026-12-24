@@ -1,5 +1,5 @@
 import type { NewEvent, WorkContext } from "@kavri/core";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { HEARTBEAT_MS, Recorder } from "../src/recorder.js";
 
 let now: number;
@@ -109,4 +109,41 @@ it("says the person is working even when nothing is recorded", () => {
   context = { key: "app" };
   recorder.recordNow();
   expect(saved).toHaveLength(1);
+});
+
+describe("when the computer tells its last input", () => {
+  let input: number;
+  beforeEach(() => {
+    input = now;
+    let id = 0;
+    recorder = new Recorder({ context: () => context, save: (event) => saved.push(event), lastInput: () => input, newId: () => `e${id++}`, now: () => now });
+    recorder.windowChanged(working);
+  });
+  const times = () => saved.map(({ at }) => at - 1_000_000);
+
+  it("needs input, whatever VS Code says", () => {
+    tick();
+    tick();
+    expect(times()).toEqual([0]);
+  });
+  it("counts scrolling, at the moment of the input", () => {
+    recorder.windowChanged({ focused: true, active: false });
+    input = now + 50_000;
+    tick();
+    expect(times()).toEqual([0, 50_000]);
+  });
+  it("counts up to the moment the person leaves for another app", () => {
+    now += 30_000;
+    input = now;
+    recorder.windowChanged({ focused: false, active: true });
+    input = now + 40_000;
+    tick();
+    expect(times()).toEqual([0, 30_000]);
+  });
+  it("records nothing if a window comes to the front with nobody there", () => {
+    recorder.windowChanged({ focused: false, active: false });
+    now += 10 * 60_000;
+    recorder.windowChanged({ focused: true, active: true });
+    expect(times()).toEqual([0]);
+  });
 });

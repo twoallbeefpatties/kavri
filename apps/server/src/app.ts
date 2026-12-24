@@ -9,12 +9,13 @@ import {
   type NewEvent,
   type NewMark,
   type TimeEntry,
+  SHORT_SILENCE_MS,
 } from "@kavri/core";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { addAccountRoutes } from "./accounts.js";
 import type { BackupStatus } from "./daily.js";
 import { addDataRoutes } from "./data-routes.js";
-import { draftsBetween, sessionsBetween, timersOf } from "./drafts.js";
+import { draftsBetween, sessionsBetween, timersOf, setAside } from "./drafts.js";
 import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
 import type { RepoId } from "./repos.js";
 import { addWorkRoutes, checkRepos } from "./work-routes.js";
@@ -98,9 +99,9 @@ const marksBody = {
           id: { ...text(100), description: "Unique on this device. Sending it again is safe." },
           kind: {
             type: "string",
-            enum: ["start", "stop", "note", "pause", "commit"],
+            enum: ["start", "stop", "note", "pause", "commit", "away", "back"],
             description:
-              "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone. A commit is shown beside time and never counts as time. Its ID is the commit's hash",
+              "Starting a timer stops the last one. A pause ends the recorded session, and leaves timers alone. Away is when the device last had input before a break, and back is when input returned. A commit is shown beside time and never counts as time. Its ID is the commit's hash",
           },
           at: time,
           timeZone: { ...text(100), description: "IANA zone, such as America/Chicago" },
@@ -568,7 +569,28 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
                   },
                   entries: { type: "array", items: entry },
                   rejected: { ...count, description: "Records set aside because their device clock ran ahead" },
+                  setAside: {
+                    type: "array",
+                    description: "The same records, by device",
+                    items: {
+                      type: "object",
+                      properties: {
+                        device: { type: "string" },
+                        count,
+                        start: time,
+                        end: time,
+                        aheadMs: { ...count, description: "The furthest ahead that any of them was" },
+                      },
+                    },
+                  },
                   idleMinutes: { ...count, description: "A recorded session ends after this long without activity" },
+                  awayMinutes: { ...count, description: "This long away from the computer ends it too" },
+                  away: {
+                    type: "array",
+                    description: "When nobody was at your computers, as far as they could tell",
+                    items: { type: "object", properties: { start: time, end: time } },
+                  },
+                  returns: { type: "array", items: time, description: "When a device that was watching saw you come back" },
                 },
               },
               "4xx": errorBody,
@@ -579,20 +601,30 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           const { from, to } = request.query;
           checkRange(from, to);
           const person = request.caller.userId;
-          const { drafts, entries, timers, rejected } = draftsBetween(store, person, from, to);
+          const { drafts, entries, timers, rejected, away, returns } = draftsBetween(store, person, from, to);
           const notes = store.notesBetween(person, from, to);
           const suggest = store.work.suggester();
           const inRange = (at: number) => at >= from && at < to;
+          const aside = [
+            ...rejected.map(({ event }) => event),
+            ...[...store.timerMarks(person), ...notes]
+              .filter((mark) => isClockAhead(mark))
+              .map((mark) => ({ ...mark, deviceId: mark.id.slice(0, mark.id.indexOf(":")) })),
+          ].filter(({ at }) => inRange(at));
           return {
             drafts: drafts.map((draft) => ({ ...draft, ...suggest(draft.context, draft.taskId) })),
             entries,
             running: timers.filter((item) => item.end === undefined && item.start < to && now() > from),
             notes: notes.filter((note) => !isClockAhead(note)),
             commits: store.commitsBetween(request.caller.userId, from, to).filter((commit) => !isClockAhead(commit)),
-            idleMinutes: store.idleMinutes(request.caller.userId),
-            rejected:
-              rejected.filter(({ event }) => inRange(event.at)).length +
-              [...store.timerMarks(request.caller.userId), ...notes].filter((mark) => isClockAhead(mark) && inRange(mark.at)).length,
+            idleMinutes: store.limit("idle_times", person),
+            awayMinutes: store.limit("away_limits", person),
+            away: away
+              .filter(({ start, end }) => start < to && end > from)
+              .map(({ start, end }) => ({ start, end: Math.min(end, Math.max(start, now())) })),
+            returns: returns.filter((at) => at >= from && at <= to + SHORT_SILENCE_MS),
+            rejected: aside.length,
+            setAside: setAside(aside, store.deviceNames(person)),
           };
         },
       );

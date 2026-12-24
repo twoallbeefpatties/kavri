@@ -2,6 +2,7 @@ import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMark
 import {
   contextForTask,
   dayRange,
+  defaultSessionOptions,
   folderContext,
   formatDuration,
   isOnBranch,
@@ -22,6 +23,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import type { OwnCommit } from "./commits.js";
 import { Git } from "./git.js";
+import { idleClock, LastInput, LOOK_AGAIN_MS, noClock, SLEPT_MS } from "./idle-clock.js";
 import { moveOldRecords, OLD_ID } from "./old-name.js";
 import { PAGE_COMMANDS, type FromPage } from "./messages.js";
 import { HEARTBEAT_MS, Recorder } from "./recorder.js";
@@ -35,6 +37,7 @@ import { clock, contextFrom, dayView, nameOf, statusLabel, taskName, type Mode, 
 const TOKEN_KEY = "deviceToken";
 const TASKS_KEY = "tasks";
 const IDLE_KEY = "idleMinutes";
+const AWAY_KEY = "awayMinutes";
 const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 export async function activate(extension: vscode.ExtensionContext) {
@@ -52,7 +55,16 @@ export async function activate(extension: vscode.ExtensionContext) {
   const folder = extension.globalStorageUri.fsPath;
   const events = new DiskQueue<NewEvent>(folder);
   const marks = new DiskQueue<NewMark>(join(folder, "marks"));
-  const tracker = new Tracker({ state: new SharedState(join(folder, "state.json")), save: saveMark, newId: randomUUID });
+  const tracker = new Tracker({
+    state: new SharedState(join(folder, "state.json")),
+    save: saveMark,
+    newId: randomUUID,
+    idleMinutes: () => idleMinutes,
+    reportsAway: () => awayMinutes !== undefined,
+  });
+  // Elsewhere, it would tell about the computer that the extension runs on, not the one in front of the person.
+  const here = vscode.env.remoteName === undefined && vscode.env.uiKind === vscode.UIKind.Desktop;
+  const clockHere = here ? idleClock() : noClock;
   const git = new Git();
   const sidebar = new Sidebar(extension.extensionUri, fromPage);
   const settingsPage = new SettingsPage(
@@ -67,7 +79,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     }),
     fromPage,
   );
-  extension.subscriptions.push(log, status, stopItem, git, settingsPage);
+  extension.subscriptions.push(log, status, stopItem, git, settingsPage, clockHere);
   const moved = await moveOldRecords(folder);
   if (moved > 0) log.info(`Brought over ${moved} records that Tymora had not uploaded`);
   await events.open();
@@ -129,6 +141,12 @@ export async function activate(extension: vscode.ExtensionContext) {
   let tasks = extension.globalState.get<TimerTask[]>(TASKS_KEY, []);
   /** Set for the person in the web app. */
   let idleMinutes = extension.globalState.get<number>(IDLE_KEY);
+  /** Unknown until a server that understands breaks has answered. */
+  let awayMinutes = extension.globalState.get<number>(AWAY_KEY);
+  /** How far this computer's clock is ahead of the server's. */
+  let clockAhead = 0;
+  /** When this computer last had input, if it tells. */
+  let lastInput: number | undefined;
   /** Repos with time recorded in this window, and the server that knows about each. */
   const repoIds = new Map<string, RepoId & { sentTo?: string }>();
   /** Start of a timer the server has not confirmed yet. */
@@ -198,7 +216,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const token = await extension.secrets.get(TOKEN_KEY);
     const before = problem?.text;
     problem = token
-      ? await exchange({ url: serverUrl(), token })
+      ? await exchange({ url: serverUrl(), token, onClock: (ahead) => (clockAhead = ahead) })
       : {
           icon: "plug",
           text: "Not connected to a server yet. Time is kept on this computer.",
@@ -240,6 +258,10 @@ export async function activate(extension: vscode.ExtensionContext) {
       idleMinutes = review.idleMinutes;
       void extension.globalState.update(IDLE_KEY, idleMinutes);
     }
+    if (review.awayMinutes !== awayMinutes) {
+      awayMinutes = review.awayMinutes;
+      void extension.globalState.update(AWAY_KEY, awayMinutes);
+    }
     // A mark made since then is not in the answer, so what this device knows is newer.
     if (savingMarks === 0 && markCount === asked && (await marks.counts()).waiting === 0) {
       const running = review.running.find((timer) => timer.actor.type === "person");
@@ -258,7 +280,18 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (unsent.length > 0 && (await sendRepos(connection, unsent.map(({ key, firstCommit }) => ({ key, firstCommit }))))) {
       for (const repo of unsent) repo.sentTo = connection.url;
     }
-    return undefined;
+    return clockProblem();
+  }
+
+  /** Said, never corrected: only the person knows which clock is right. */
+  function clockProblem(): Problem | undefined {
+    if (Math.abs(clockAhead) <= defaultSessionOptions.clockToleranceMs) return undefined;
+    const off = `This computer's clock is ${formatDuration(Math.abs(clockAhead))} ${clockAhead > 0 ? "ahead of" : "behind"} the server's`;
+    return {
+      icon: "warning",
+      text: `${off}, so time is ${clockAhead > 0 ? "left out" : "saved at the wrong hour"}. Set the clock right.`,
+      fix: { title: "Show log", command: "kavri.showLog" },
+    };
   }
 
   function keepTasks(found: TimerTask[]) {
@@ -302,6 +335,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       running: running && { context: running.context, start: running.start, task: taskName(tasks, running.taskId) },
       here: fillLabel ? context : undefined,
       tasks: openTasks(tasks, context),
+      seesBreaks: clockHere.works,
       ...today,
     };
   }
@@ -413,21 +447,40 @@ export async function activate(extension: vscode.ExtensionContext) {
     vscode.window.setStatusBarMessage("Kavri: note added", 3000);
   }
 
-  /** Runs before this moment counts as work, so it still knows when the person left. */
-  function checkAway(personIsBack: boolean) {
+  function checkAway() {
     const { trackingMode, whenAway } = readSettings();
-    const left = tracker.awaySince(idleMinutes);
     const timer = tracker.running;
-    if (trackingMode !== "manual" || whenAway === "keep" || left === undefined || !timer) return;
-    if (whenAway === "stop") void stopAway(timer, left);
-    else if (personIsBack) void askAboutAway(timer, left, Date.now());
+    if (trackingMode !== "manual" || whenAway === "keep" || !timer) return;
+    const left = tracker.awaySince();
+    if (left !== undefined && whenAway === "stop") return void stopAway(timer, left);
+    // Nobody would see the question in a window behind others.
+    const away = vscode.window.state.focused ? tracker.takeBreak() : undefined;
+    if (away && whenAway === "stop") void stopAway(timer, away.from);
+    else if (away) void askAboutAway(timer, away.from, away.to);
+  }
+
+  let looking: Promise<void> | undefined;
+  let looked = false;
+  const inputs = new LastInput();
+  /** Finds out when this computer last had input. */
+  function look(): Promise<void> {
+    looking ??= clockHere
+      .read()
+      .then((idle) => {
+        lastInput = idle === undefined ? undefined : inputs.at(idle, Date.now());
+        if (lastInput === undefined) return;
+        tracker.observe(lastInput, !looked);
+        looked = true;
+      })
+      .finally(() => (looking = undefined));
+    return looking;
   }
 
   async function stopAway(timer: Timer, left: number) {
     stopTimer(left);
     const keep = "Keep the time";
     const answer = await vscode.window.showInformationMessage(
-      `Stopped the timer for ${nameOf(timer.context)} at ${timeOfDay.format(left)}, when you were last in VS Code.`,
+      `Stopped the timer for ${nameOf(timer.context)} at ${timeOfDay.format(left)}, when you were last here.`,
       keep,
     );
     if (answer === keep && !tracker.running) startTimer(timer.context, left, timer.taskId);
@@ -437,7 +490,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const stop = `Stop at ${timeOfDay.format(left)}`;
     const leaveOut = "Leave out the break";
     const answer = await vscode.window.showInformationMessage(
-      `You were away from VS Code for ${formatDuration(back - left)} while the timer for ${nameOf(timer.context)} ran.`,
+      `You were away for ${formatDuration(back - left)} while the timer for ${nameOf(timer.context)} ran.`,
       "Keep the time",
       stop,
       leaveOut,
@@ -633,11 +686,19 @@ export async function activate(extension: vscode.ExtensionContext) {
     }
   }
 
-  const heartbeat = setInterval(() => {
-    checkAway(false);
+  let lastBeat = Date.now();
+  let lookAgain: NodeJS.Timeout | undefined;
+  async function beat() {
+    const slept = Date.now() - lastBeat > SLEPT_MS;
+    lastBeat = Date.now();
+    await look();
+    checkAway();
     recorder.tick();
     void upload();
-  }, HEARTBEAT_MS);
+    // Without the last input, VS Code's signal is left over from before and must not be asked again this soon.
+    if (slept && lastInput !== undefined) lookAgain = setTimeout(() => void beat(), LOOK_AGAIN_MS);
+  }
+  const heartbeat = setInterval(() => void beat(), HEARTBEAT_MS);
 
   const second = setInterval(() => {
     if (view.running) drawStatus();
@@ -647,9 +708,10 @@ export async function activate(extension: vscode.ExtensionContext) {
     context: recordable,
     save: saveEvent,
     newId: randomUUID,
-    working: () => {
-      checkAway(true);
-      tracker.working();
+    lastInput: () => lastInput,
+    working: (at) => {
+      tracker.working(at);
+      checkAway();
     },
   });
 
@@ -660,6 +722,7 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   extension.subscriptions.push(
     { dispose: () => clearInterval(heartbeat) },
+    { dispose: () => clearTimeout(lookAgain) },
     { dispose: () => clearInterval(second) },
     vscode.window.registerWebviewViewProvider("kavri.sidebar", sidebar),
     vscode.window.onDidChangeWindowState(windowChanged),
@@ -708,7 +771,8 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   function windowChanged(state: vscode.WindowState) {
     log.debug(`Window ${state.focused ? "focused" : "not focused"}, ${state.active ? "active" : "idle"}`);
-    recorder.windowChanged(state);
+    // By the time the answer is there, the window may have changed again.
+    void look().then(() => recorder.windowChanged(vscode.window.state));
     // Another window may have started a timer or paused.
     if (state.focused) {
       render();

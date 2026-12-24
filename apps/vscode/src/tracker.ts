@@ -1,9 +1,11 @@
-import { defaultSessionOptions, type NewMark, type Timer, type WorkContext } from "@kavri/core";
+import { defaultSessionOptions, SHORT_SILENCE_MS, WATCH_MS, type NewMark, type Timer, type WorkContext } from "@kavri/core";
 import type { State } from "./shared-state.js";
 
 const MINUTE = 60_000;
 /** A longer break than this starts a new stretch of work, for the reminder to start a timer. */
 const BREAK_MS = 5 * MINUTE;
+/** Looking up the last input this late means that the computer slept, or that no window was open. */
+const HOLE_MS = 2.5 * MINUTE;
 /** Away for this long while a timer runs is worth asking about, unless the person chose another idle time. */
 const AWAY_MINUTES = defaultSessionOptions.idleTimeoutMs / MINUTE;
 
@@ -11,11 +13,15 @@ export interface TrackerOptions {
   state: { read(): State; update(change: Partial<State>): void };
   save: (mark: NewMark) => void;
   newId: () => string;
+  /** The person's idle time, once known. */
+  idleMinutes?: () => number | undefined;
+  /** Whether the server knows about being away. An older one would refuse it. */
+  reportsAway?: () => boolean;
   now?: () => number;
   timeZone?: () => string;
 }
 
-type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "pause" } | { kind: "note"; text: string };
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "pause" | "away" | "back" } | { kind: "note"; text: string };
 
 /** Timers, pauses, and how long the person has been working or away. */
 export class Tracker {
@@ -23,6 +29,8 @@ export class Tracker {
 
   constructor(options: TrackerOptions) {
     this.#options = {
+      idleMinutes: () => undefined,
+      reportsAway: () => false,
       now: Date.now,
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...options,
@@ -88,20 +96,63 @@ export class Tracker {
   }
 
   /** The person is at work in this window right now. */
-  working() {
+  working(at = this.#options.now()) {
+    const { lastActive, activeSince, watchedSince } = this.#state;
+    const silence = at - lastActive;
+    // Says the computer was in use elsewhere, unless it also said away.
+    if (silence > SHORT_SILENCE_MS && watchedSince > 0 && watchedSince <= lastActive) this.#report("back", at);
+    this.#update({ ...this.#breakBefore(at), lastActive: Math.max(at, lastActive), activeSince: silence > BREAK_MS ? at : activeSince });
+  }
+
+  /**
+   * Takes the time of the last input on this computer, in any app. Call it once a minute, from every window.
+   * @param first whether this window looks for the first time, so it cannot tell sleep from VS Code being closed
+   */
+  observe(input: number, first: boolean) {
     const now = this.#options.now();
-    const { lastActive, activeSince } = this.#state;
-    this.#update({ lastActive: now, activeSince: now - lastActive > BREAK_MS ? now : activeSince });
+    const { lastInput, lookedAt, away } = this.#state;
+    if (first && now - lookedAt > HOLE_MS) {
+      this.#update({ ...this.#breakBefore(input), lastInput: input, lookedAt: now, watchedSince: now, away: false });
+      return;
+    }
+    // Two looks at the same input can differ a little.
+    const returned = input > lastInput + 1000;
+    const gone = (returned ? input : now) - lastInput >= SHORT_SILENCE_MS;
+    if (gone && !away) this.#report("away", lastInput);
+    if (gone && returned) this.#report("back", input);
+    this.#update({ ...(returned && { ...this.#breakBefore(input), lastInput: input }), lookedAt: now, away: gone && !returned });
+  }
+
+  /** The person went away long enough to ask about while the timer ran, and is back. Given once. */
+  takeBreak(): { from: number; to: number } | undefined {
+    const { lastBreak, running } = this.#state;
+    if (!lastBreak) return undefined;
+    this.#update({ lastBreak: undefined });
+    return running && running.start < lastBreak.from ? lastBreak : undefined;
+  }
+
+  #breakBefore(at: number): Partial<State> {
+    const { lastActive, lastInput, running } = this.#state;
+    const from = Math.max(lastActive, lastInput);
+    const long = at - from >= (this.#options.idleMinutes() ?? AWAY_MINUTES) * MINUTE;
+    return running && running.start < from && long ? { lastBreak: { from, to: at } } : {};
+  }
+
+  /** Only soon after recorded activity. The rest of the day is not the server's business. */
+  #report(kind: "away" | "back", at: number) {
+    const { recording, lastActive } = this.#state;
+    if (recording && at - lastActive <= WATCH_MS && this.#options.reportsAway()) this.#mark(at, { kind });
   }
 
   /**
    * When the person was last seen, if they have been away long enough to matter to the timer.
    * A timer started while they were away, such as from a phone, is left alone.
    */
-  awaySince(idleMinutes = AWAY_MINUTES): number | undefined {
-    const { running, lastActive } = this.#state;
-    const away = this.#options.now() - lastActive;
-    return running && running.start < lastActive && away >= idleMinutes * MINUTE ? lastActive : undefined;
+  awaySince(): number | undefined {
+    const { running, lastActive, lastInput } = this.#state;
+    const seen = Math.max(lastActive, lastInput);
+    const away = this.#options.now() - seen;
+    return running && running.start < seen && away >= (this.#options.idleMinutes() ?? AWAY_MINUTES) * MINUTE ? seen : undefined;
   }
 
   /**

@@ -306,6 +306,31 @@ describe("linking time", () => {
     expect((await call("GET", "/export", zach)).json().person.idleTimes).toEqual([{ since: at, minutes: 30 }]);
   });
 
+  it("lets each person choose their away limit, for what is recorded from then on", async () => {
+    const chosen = Math.round((now - T0) / MIN);
+    const send = (who: string) => {
+      const { id } = store.createDevice("watching", who).device;
+      const person = { type: "person" as const };
+      const break_ = (from: number) => [from - 5, from, from + 8, from + 10].map((minute) => ({
+        id: `e${minute}`, at: T0 + minute * MIN, timeZone: "UTC", actor: person, context: { key: "app" },
+      }));
+      store.addEvents(id, [...break_(10), ...break_(chosen + 10)], now + DAY);
+      store.addMarks(id, [10, chosen + 10].flatMap((from) => [
+        { id: `a${from}`, kind: "away" as const, at: T0 + from * MIN, timeZone: "UTC", actor: person },
+        { id: `b${from}`, kind: "back" as const, at: T0 + (from + 8) * MIN, timeZone: "UTC", actor: person },
+      ]), now + DAY);
+    };
+    const count = async (who: typeof zach) => (await call("GET", `/review?from=${T0}&to=${T0 + DAY}`, who)).json().drafts.length;
+    send(zachId);
+    expect([await count(zach), (await call("GET", `/review?from=${T0}&to=${T0 + DAY}`, sam)).json().away]).toEqual([4, []]);
+    expect((await call("PUT", "/me", zach, { awayMinutes: 10 })).json()).toMatchObject({ awayMinutes: 10, idleMinutes: 15 });
+    expect(await count(zach)).toBe(3);
+    send(samId);
+    expect([await count(sam), (await call("GET", "/review?from=0&to=1", sam)).json().awayMinutes]).toEqual([4, 5]);
+    for (const awayMinutes of [2, 121, 4.5]) expect((await call("PUT", "/me", zach, { awayMinutes })).statusCode).toBe(400);
+    expect((await call("GET", "/export", zach)).json().person.awayLimits).toEqual([{ since: now, minutes: 10 }]);
+  });
+
   it("exports everything about one person, and nothing about another", async () => {
     const projectId = await add("/projects", { name: "Booking", needsReview: true });
     await save("zachs", entry(0, 30, { projectId }));

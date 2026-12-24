@@ -192,7 +192,7 @@ describe("two people", () => {
     expect((await call("POST", "/marks", sam.session, { marks })).json().added).toBe(2);
     expect((await call("PUT", "/entries/sams", sam.session, entry(60, 90))).statusCode).toBe(200);
 
-    expect(await reviewed(zach)).toEqual({ drafts: [], entries: [], notes: [], commits: [], running: [], rejected: 0, idleMinutes: 15 });
+    expect(await reviewed(zach)).toEqual({ drafts: [], entries: [], notes: [], commits: [], running: [], rejected: 0, setAside: [], idleMinutes: 15, awayMinutes: 5, away: [], returns: [] });
     expect((await call("GET", "/timer", zach)).json()).toEqual({});
     expect((await call("GET", `/sessions?${RANGE}`, zach)).json().sessions).toEqual([]);
     expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);

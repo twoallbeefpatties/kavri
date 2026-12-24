@@ -1,5 +1,5 @@
 import {
-  formatDuration,
+  formatDuration, gapKind,
   shortKey,
   total,
   type Commit,
@@ -25,6 +25,9 @@ export interface DayListProps {
   tones: ReadonlyMap<string, number>;
   notes: readonly Note[];
   commits: readonly Commit[];
+  /** When nobody was at the computer, and when someone was seen coming back. */
+  away: readonly Range[];
+  returns: readonly number[];
   running: readonly Timer[];
   selected: ReadonlySet<string>;
   /** The review that time is part of, which keeps it from changing. */
@@ -153,15 +156,19 @@ export function DayList(props: DayListProps) {
   );
 }
 
-function Gap({ before, after, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item }) {
+function Gap({ before, after, away, returns, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item }) {
   const gap = { start: before.end, end: after.start };
   const length = formatDuration(gap.end - gap.start);
+  const kind = gapKind(gap, away, returns);
+  const why = kind === "present" ? "at the computer, in other apps" : kind && (formatDuration(kind.away) === length ? "away" : `away for ${formatDuration(kind.away)}`);
   // Time in a submitted week cannot be added to.
   const choices = gapChoices(before, after).filter((item) => !reviewOf(item));
   const same = choices.length === 2 && choices[0]!.context.key === choices[1]!.context.key;
   return (
     <>
-      <span>{length} gap</span>
+      <span>
+        {length} gap{why && <span className="muted">, {why}</span>}
+      </span>
       {choices.map((item) => {
         const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
         return (

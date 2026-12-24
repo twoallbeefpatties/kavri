@@ -281,6 +281,21 @@ describe("timers and notes", () => {
     expect((await timer()).running.start).toBe(T0 + 20 * MIN);
   });
 
+  it("ends the recorded session at a break away from the computer, and says how long it was", async () => {
+    await send([event("a", 0), event("b", 5), event("c", 13), event("d", 16)]);
+    expect((await review()).drafts).toEqual([[0, 16]]);
+    await post([mark("away", 5), mark("back", 13)]);
+    const { drafts, body } = await review();
+    expect(drafts).toEqual([[0, 5], [13, 16]]);
+    expect([body.away, body.returns]).toEqual([[{ start: T0 + 5 * MIN, end: T0 + 13 * MIN }], [T0 + 13 * MIN]]);
+  });
+
+  it("keeps a break shorter than the away limit", async () => {
+    await send([event("a", 0), event("b", 5), event("c", 9), event("d", 12)]);
+    await post([mark("away", 5), mark("back", 9)]);
+    expect((await review()).drafts).toEqual([[0, 12]]);
+  });
+
   it("does not offer a long timer's reviewed part again on a later day", async () => {
     const DAY = 24 * 60;
     await post([mark("start", -5 * DAY), mark("stop", 0)]);
@@ -292,6 +307,10 @@ describe("timers and notes", () => {
     await post([mark("start", 400), mark("note", 401)]);
     expect(await timer()).toEqual({});
     expect((await review()).body).toMatchObject({ running: [], notes: [], rejected: 2 });
+    const [aside, ...others] = (await review()).body.setAside;
+    expect(others).toEqual([]);
+    expect(aside).toMatchObject({ count: 2, start: T0 + 400 * MIN, end: T0 + 401 * MIN });
+    expect([typeof aside.device, aside.aheadMs > 0]).toEqual(["string", true]);
   });
 
   it.each([
@@ -299,6 +318,8 @@ describe("timers and notes", () => {
     ["a note without text", mark("note", 0, { text: undefined })],
     ["a stop with a label", mark("stop", 0, { context: { key: "x" } })],
     ["a pause with a label", mark("pause", 0, { context: { key: "x" } })],
+    ["being away with a label", mark("away", 0, { context: { key: "x" } })],
+    ["coming back with text", mark("back", 0, { text: "x" })],
     ["an unknown kind", mark("nap", 0)],
     ["an unknown field", mark("stop", 0, { reason: "x" })],
     ["an agent with no ID", mark("stop", 0, { actor: { type: "agent" } })],

@@ -39,6 +39,17 @@ export interface Commit {
   subject: string;
 }
 
+/** Records that one device sent with a clock that ran ahead. */
+export interface SetAside {
+  device: string;
+  count: number;
+  /** First and last time they claim. */
+  start: Timestamp;
+  end: Timestamp;
+  /** The furthest ahead that any of them was. */
+  aheadMs: number;
+}
+
 /** What the server knows about a range of time. */
 export interface Review {
   drafts: Draft[];
@@ -49,8 +60,15 @@ export interface Review {
   commits: Commit[];
   /** Records set aside because the device clock ran ahead. */
   rejected: number;
+  /** The same records, by device. Missing from an older server. */
+  setAside?: SetAside[];
   /** The person's idle time now. Missing from an older server. */
   idleMinutes?: number;
+  /** The person's away limit now. Missing from an older server. */
+  awayMinutes?: number;
+  /** When nobody was at the person's computers, and when one saw them come back. Missing from an older server. */
+  away?: Range[];
+  returns?: Timestamp[];
 }
 
 /** One line of a day: time still to review, or a decision already made. */

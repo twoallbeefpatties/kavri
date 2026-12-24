@@ -47,7 +47,7 @@ Run **Kavri: Device Settings**, or use the gear in the sidebar. They are also in
 
 ## What it records
 
-In automatic mode, one small record a minute while the window has focus and you are using the keyboard or mouse, plus one when you return to the window or switch repo or branch. Each holds a random ID, the time and time zone, and:
+In automatic mode, one small record a minute while the window has focus and you are using the keyboard, mouse, or trackpad, plus one when you come to the window, leave it, or switch repo or branch. Each holds a random ID, the time and time zone, and:
 
 - the git remote, such as `github.com/owner/repo`, without any login details
 - the branch
@@ -56,6 +56,8 @@ In automatic mode, one small record a minute while the window has focus and you 
 Commits send the first line of the message, the commit ID, and the time, repo, and branch. Only your own are sent, only ones made while time is being recorded in this window, and never from a repo you skip. A commit is shown beside your time and never counts as time.
 
 Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped, so the session ends there.
+
+To notice breaks, it asks your computer once a minute how long ago it was last used, in any app. That is one number: it never learns which app, key, or window. When you leave for 2 minutes or more, and when you come back, it sends the time. It only does this within 2 hours of recorded work.
 
 For a repo whose time is recorded, it also sends the ID of the first commit. That lets Kavri notice one repo under two names.
 
@@ -68,7 +70,9 @@ Records are saved on this computer first and removed only once the server confir
 ## Limits
 
 - Pausing lasts until you resume, also after a restart. The status bar shows "Paused".
-- The idle time that ends a session is the same on every device. Change it in the web app, under Settings.
+- A break of 5 minutes, or 15 minutes in other apps, ends a session. Both are the same on every device. Change them in the web app, under Settings.
 - Commits made while VS Code is closed are not shown.
-- VS Code reports you as active for up to about 100 seconds after your last key press or click, and longer while it shows progress on a task. Sessions can end that much late.
+- Calls, and reading without touching anything, look like a break. Use a timer, or fill the gap in the timesheet.
+- Linux tells when it was last used on GNOME, or on X11 with `xprintidle` installed. Elsewhere, and in remote windows, only the 15 minutes count, and a task that shows progress can keep a session going while you are away. The sidebar says so.
+- If this computer's clock is over 2 minutes off from the server's, the sidebar warns you. It never changes your times.
 - In remote windows (SSH, containers), the extension runs on the remote machine, so the server must be reachable from there.

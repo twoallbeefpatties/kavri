@@ -165,3 +165,66 @@ it("starts over from a damaged file, and keeps the file private", () => {
   expect(open().paused).toBe(true);
   if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
 });
+
+describe("telling the server about breaks", () => {
+  let knows: boolean;
+  beforeEach(() => {
+    knows = true;
+    tracker = new Tracker({ state: new SharedState(path), save: (mark) => marks.push(mark), newId: () => `m${marks.length}`, now: () => now, reportsAway: () => knows });
+    tracker.observe(now, true);
+    tracker.recorded();
+    tracker.working();
+  });
+  const told = () => marks.map(({ kind, at }) => [kind, at / MIN - 1_000]);
+  /** Looks once a minute while nobody touches anything. */
+  const leave = (minutes: number) => {
+    const input = now;
+    for (let i = 0; i < minutes; i++) {
+      now += MIN;
+      tracker.observe(input, false);
+    }
+  };
+
+  it("says once when the person left, and when they came back", () => {
+    leave(10);
+    expect(told()).toEqual([["away", 0]]);
+    tracker.observe(now, false);
+    expect(told()).toEqual([["away", 0], ["back", 10]]);
+  });
+
+  it("says nothing about short pauses, or to a server that would refuse it", () => {
+    leave(1);
+    tracker.observe(now, false);
+    expect(told()).toEqual([]);
+    knows = false;
+    leave(10);
+    expect(told()).toEqual([]);
+  });
+
+  it("says nothing about the rest of the day", () => {
+    for (let i = 0; i < 130; i++) {
+      now += MIN;
+      tracker.observe(now, false);
+    }
+    leave(10);
+    expect(told()).toEqual([]);
+  });
+
+  it("asks once about a long break while a timer ran, and not about time in other apps", () => {
+    now += MIN;
+    tracker.start(app);
+    for (let i = 0; i < 30; i++) {
+      now += MIN;
+      tracker.observe(now, false);
+    }
+    tracker.working();
+    expect(tracker.takeBreak()).toBeUndefined();
+    const from = now;
+    leave(20);
+    expect(tracker.awaySince()).toBe(from);
+    tracker.observe(now, false);
+    tracker.working();
+    expect(tracker.takeBreak()).toEqual({ from, to: now });
+    expect(tracker.takeBreak()).toBeUndefined();
+  });
+});

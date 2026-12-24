@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Mark, type NewEvent, type NewMark, type TimeEntry, type WorkContext } from "@kavri/core";
+import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Mark, type NewEvent, type NewMark, type PresenceMark, type TimeEntry, type WorkContext } from "@kavri/core";
 import { cleanEmail, type Role } from "./access.js";
 import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
@@ -261,6 +261,33 @@ export const migrations = [
      PRIMARY KEY (user_id, context_key, first_commit)
    ) STRICT;
    CREATE INDEX repo_ids_commit ON repo_ids(first_commit);`,
+  // Allowing "away" and "back" means copying the table again.
+  `CREATE TABLE marks_new (
+     device_id TEXT NOT NULL REFERENCES devices(id),
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note', 'pause', 'commit', 'away', 'back')),
+     at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL,
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT,
+     branch TEXT,
+     text TEXT,
+     task_id TEXT REFERENCES tasks(id),
+     PRIMARY KEY (device_id, id)
+   ) STRICT;
+   INSERT INTO marks_new (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id)
+     SELECT device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id
+     FROM marks ORDER BY rowid;
+   DROP TABLE marks;
+   ALTER TABLE marks_new RENAME TO marks;
+   CREATE INDEX marks_at ON marks(at);
+   CREATE TABLE away_limits (
+     user_id TEXT NOT NULL REFERENCES users(id),
+     since INTEGER NOT NULL,
+     minutes INTEGER NOT NULL CHECK (minutes > 0),
+     PRIMARY KEY (user_id, since)
+   ) STRICT;`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -268,7 +295,12 @@ const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
 
 /** Longer silences always end a session, whatever the person chose. */
 export const MAX_IDLE_MINUTES = 120;
-const DEFAULT_IDLE_MINUTES = defaultSessionOptions.idleTimeoutMs / MINUTE;
+/** Limits that a person chooses, each kept with when it was chosen. */
+const LIMITS = {
+  idle_times: defaultSessionOptions.idleTimeoutMs / MINUTE,
+  away_limits: defaultSessionOptions.awayTimeoutMs / MINUTE,
+};
+type Limit = keyof typeof LIMITS;
 
 export class Store {
   readonly #db: DatabaseSync;
@@ -341,30 +373,30 @@ export class Store {
     this.#db.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, id);
   }
 
-  /** How long a silence may last before it ends a recorded session. Earlier time keeps the limit it was recorded under. */
-  setIdleMinutes(id: string, minutes: number, now: number) {
-    if (minutes === this.idleMinutes(id)) return;
+  /** How long a silence, or being away, may last before it ends a recorded session. Earlier time keeps the limit it was recorded under. */
+  setLimit(limit: Limit, id: string, minutes: number, now: number) {
+    if (minutes === this.limit(limit, id)) return;
     this.#db
-      .prepare("INSERT INTO idle_times (user_id, since, minutes) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET minutes = excluded.minutes")
+      .prepare(`INSERT INTO ${limit} (user_id, since, minutes) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET minutes = excluded.minutes`)
       .run(id, now, minutes);
   }
 
-  idleMinutes(person: Person): number {
-    return this.idleTimes(person).at(-1)?.minutes ?? DEFAULT_IDLE_MINUTES;
+  limit(limit: Limit, person: Person): number {
+    return this.limits(limit, person).at(-1)?.minutes ?? LIMITS[limit];
   }
 
   /** Every choice, oldest first. */
-  idleTimes(person: Person): { since: number; minutes: number }[] {
+  limits(limit: Limit, person: Person): { since: number; minutes: number }[] {
     return this.#db
-      .prepare("SELECT since, minutes FROM idle_times WHERE user_id IS ? ORDER BY since")
+      .prepare(`SELECT since, minutes FROM ${limit} WHERE user_id IS ? ORDER BY since`)
       .all(person)
       .map((row) => ({ since: Number(row.since), minutes: Number(row.minutes) }));
   }
 
   /** The limit at any moment, for building sessions. */
-  idleAt(person: Person): (at: number) => number {
-    const times = this.idleTimes(person).reverse();
-    return (at) => (times.find(({ since }) => since <= at)?.minutes ?? DEFAULT_IDLE_MINUTES) * MINUTE;
+  limitAt(limit: Limit, person: Person): (at: number) => number {
+    const times = this.limits(limit, person).reverse();
+    return (at) => (times.find(({ since }) => since <= at)?.minutes ?? LIMITS[limit]) * MINUTE;
   }
 
   /** Null keeps recorded activity for good. */
@@ -699,6 +731,18 @@ export class Store {
     return this.#marks(person, "marks.kind = 'pause' AND at >= ? AND at <= ?", from, to);
   }
 
+  /** When devices saw their last input before a break, and when it came back. */
+  presenceBetween(person: Person, from: number, to: number): PresenceMark[] {
+    return this.#marks(person, "marks.kind IN ('away', 'back') AND at >= ? AND at <= ?", from, to).filter(
+      (mark): mark is Mark & { kind: "away" | "back" } => mark.kind === "away" || mark.kind === "back",
+    );
+  }
+
+  deviceNames(person: Person): Map<string, string> {
+    const rows = this.#db.prepare("SELECT id, name FROM devices WHERE user_id IS ?").all(person);
+    return new Map(rows.map(({ id, name }) => [String(id), String(name)]));
+  }
+
   notesBetween(person: Person, from: number, to: number): (Mark & { kind: "note" })[] {
     return this.#marks(person, "marks.kind = 'note' AND at >= ? AND at < ?", from, to).filter((mark) => mark.kind === "note");
   }
@@ -735,7 +779,7 @@ export class Store {
         }
         if (row.kind === "commit") return { ...shared, kind: "commit", context, text: String(row.text) };
         if (row.kind === "note") return { ...shared, kind: "note", text: String(row.text) };
-        return { ...shared, kind: row.kind === "pause" ? "pause" : "stop" };
+        return { ...shared, kind: row.kind as "stop" | "pause" | "away" | "back" };
       });
   }
 
@@ -765,7 +809,7 @@ export class Store {
   }
 
   deletePauses(person: Person, from: number, to: number) {
-    this.#db.prepare(`DELETE FROM marks WHERE kind = 'pause' AND at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person);
+    this.#db.prepare(`DELETE FROM marks WHERE kind IN ('pause', 'away', 'back') AND at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person);
   }
 
   countRecorded(person: Person, from: number, to: number, actor?: Actor): { activity: number; notes: number; commits: number } {
@@ -802,7 +846,7 @@ export class Store {
     const all = Number.MAX_SAFE_INTEGER;
     const { id, email, name, role, createdAt } = this.user(person)!;
     return {
-      person: { id, email, name, role, createdAt, ...this.work.hours(person)[0], idleTimes: this.idleTimes(person), keepActivityDays: this.keepActivityDays(person) },
+      person: { id, email, name, role, createdAt, ...this.work.hours(person)[0], idleTimes: this.limits("idle_times", person), awayLimits: this.limits("away_limits", person), keepActivityDays: this.keepActivityDays(person) },
       devices: this.#db.prepare("SELECT * FROM devices WHERE user_id = ? ORDER BY created_at, id").all(person).map(toDevice),
       entries: this.entriesBetween(person, 0, all),
       activity: this.eventsBetween(person, 0, all),

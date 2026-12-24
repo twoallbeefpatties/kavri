@@ -32,6 +32,7 @@ function draw(now: View) {
   get("recording").hidden = !automatic || !!running;
   setText("recording-state", { on: "Recording", paused: "Recording paused", skipped: "This repo is skipped", nothing: "Open a folder to start recording" }[now.recording]);
   get("recording-mark").classList.toggle("off", now.recording !== "on");
+  get("breaks").hidden = now.seesBreaks || now.recording !== "on";
   setText("pause", paused ? "Resume" : "Pause");
   const current = now.recording === "on" ? session : undefined;
   get("session").hidden = !current;

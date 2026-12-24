@@ -8,6 +8,8 @@ export interface Connection {
   url: string;
   token: string;
   timeoutMs?: number;
+  /** Told how far this computer's clock is ahead of the server's, below zero if it is behind. */
+  onClock?: (aheadMs: number) => void;
 }
 
 export function sendEvents(connection: Connection, events: readonly NewEvent[]): Promise<SendResult> {
@@ -96,10 +98,11 @@ export async function sendRepos(connection: Connection, repos: readonly RepoId[]
 export type Failure = Extract<SendResult, { status: "unauthorized" | "unavailable" }>;
 
 async function request(
-  { url, token, timeoutMs = TIMEOUT_MS }: Connection,
+  { url, token, timeoutMs = TIMEOUT_MS, onClock }: Connection,
   path: string,
   init: RequestInit,
 ): Promise<Failure | { code: number; body: any }> {
+  const asked = Date.now();
   try {
     const response = await fetch(new URL(path, url.endsWith("/") ? url : `${url}/`), {
       ...init,
@@ -108,6 +111,8 @@ async function request(
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
+    const serverTime = Date.parse(response.headers.get("date") ?? "");
+    if (serverTime) onClock?.((asked + Date.now()) / 2 - serverTime);
     if (response.status === 401) return { status: "unauthorized" };
     return { code: response.status, body: await response.json().catch(() => undefined) };
   } catch {

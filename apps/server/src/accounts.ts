@@ -33,6 +33,7 @@ const me = {
     role: { type: "string" },
     permissions: { type: "array", items: { type: "string" } },
     idleMinutes: { type: "integer", description: "A recorded session ends after this long without activity" },
+    awayMinutes: { type: "integer", description: "This long away from the computer ends it too" },
     keepActivityDays: { type: "integer", nullable: true, description: "Recorded activity older than this is deleted for good. Null keeps it" },
     twoFactor: { type: "boolean", description: "Signing in takes a code too" },
     recoveryCodesLeft: { type: "integer" },
@@ -78,7 +79,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
   const describe = (user: User) => ({
     ...user,
     permissions: permissionsOf(user.role),
-    idleMinutes: store.idleMinutes(user.id),
+    idleMinutes: store.limit("idle_times", user.id),
+    awayMinutes: store.limit("away_limits", user.id),
     keepActivityDays: store.keepActivityDays(user.id),
     recoveryCodesLeft: store.recoveryCodesLeft(user.id),
   });
@@ -252,7 +254,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
     );
 
-    own.put<{ Body: { name?: string; idleMinutes?: number; keepActivityDays?: number | null } }>(
+    own.put<{ Body: { name?: string; idleMinutes?: number; awayMinutes?: number; keepActivityDays?: number | null } }>(
       "/me",
       {
         schema: {
@@ -263,6 +265,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
               {
                 name,
                 idleMinutes: { type: "integer", minimum: 5, maximum: MAX_IDLE_MINUTES, description: "Counts for time recorded from now on" },
+                awayMinutes: { type: "integer", minimum: 3, maximum: MAX_IDLE_MINUTES, description: "Counts for time recorded from now on" },
                 keepActivityDays: {
                   type: "integer",
                   nullable: true,
@@ -271,7 +274,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
                   description: "Older recorded activity is deleted for good, once its time was accepted or deleted. Null keeps it",
                 },
               },
-              ["name", "idleMinutes", "keepActivityDays"],
+              ["name", "idleMinutes", "awayMinutes", "keepActivityDays"],
             ),
             minProperties: 1,
           },
@@ -279,9 +282,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        const { name, idleMinutes, keepActivityDays } = request.body;
+        const { name, idleMinutes, awayMinutes, keepActivityDays } = request.body;
         if (name !== undefined) store.renameUser(userId(request), name.trim());
-        if (idleMinutes !== undefined) store.setIdleMinutes(userId(request), idleMinutes, now());
+        if (idleMinutes !== undefined) store.setLimit("idle_times", userId(request), idleMinutes, now());
+        if (awayMinutes !== undefined) store.setLimit("away_limits", userId(request), awayMinutes, now());
         if (keepActivityDays !== undefined) store.setKeepActivityDays(userId(request), keepActivityDays);
         return describe(store.user(userId(request))!);
       },

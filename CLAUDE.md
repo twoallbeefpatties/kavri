@@ -17,10 +17,10 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 ## Layout
 
-- `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, drafts left to review
+- `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review
 - `packages/client`: disk queue and server calls for clients that run on Node
 - `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is still to accept; `retention.ts` and `data-routes.ts` delete for good; `repos.ts` notices one repo under several names; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
-- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
+- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `tracker.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`
 
@@ -42,12 +42,15 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Times are UTC milliseconds plus an IANA time zone.
 - Uploads must be safe to retry: event IDs are unique per device.
 - Database migrations are append-only. Never edit one that has shipped.
-- In VS Code, only `window.state` (focus and input) counts as the person working. Do not use document or editor changes, since agents cause those too.
+- In VS Code, the person is working when the window has focus and the computer had input since (`idle-clock.ts`). Where the computer does not tell, `window.state` has to do. Do not use document or editor changes, since agents cause those too.
+- `idle-clock.ts` reads one number, the time since the last input. Never learn which key, app, or window it was.
+- `away` and `back` marks say when a device saw its person leave and return. They are only sent near recorded work, and only to a server that gives `awayMinutes`. Any sign of the person on another device ends an away, and silence under 2 minutes is never a break.
+- A change to when time counts needs its case in `apps/vscode/test/cases.test.ts` and in the spec's table.
 - Review decisions are entries that cover a time range. Drafts are whatever recorded time no entry covers. Never link a decision to a session ID, since a late upload can change it.
 - Timer starts, stops, and notes are stored as marks that are only ever added. Timers are worked out from them, so late or retried uploads stay correct.
 - A timer takes the place of recorded activity at the same time.
 - A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under the person's idle time.
-- Idle time belongs to a person and is kept as a history in `idle_times`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
+- Idle time and the away limit belong to a person and are kept as a history in `idle_times` and `away_limits`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
 - A `commit` mark is only shown beside time. Never turn commits into time or activity, since agents make them too, and never send more than the first line of the message.
 - Importing never changes an entry that is there. Entry IDs come from the line in the file, so a file can be imported again.
 - Device settings are `machine` scoped, so a repo cannot change them. Windows share what they must agree on through `state.json`.
@@ -90,6 +93,7 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
 - No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.
-- Breaks shorter than the idle time count as work. VS Code also keeps a window "active" for about a minute after the last click or key, and for as long as a task shows progress if it started before that, so time can run on for hours with nobody there. Scrolling does not count as input. "When time counts" in the spec has the plan.
+- Breaks shorter than the away limit count as work. Calls and reading without touching anything look like being away.
+- Reading the last input is untried on real Windows and Linux desktops, and most Wayland desktops other than GNOME do not tell. There, and in remote windows, breaks shorter than the idle time count, and VS Code keeps a window "active" for as long as a task shows progress, so time can run on for hours with nobody there.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.
 - `@vscode/vsce` (packaging only) has a moderate `minimatch` advisory. The older 3.9.1 has high ones, so do not downgrade.

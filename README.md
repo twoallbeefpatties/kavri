@@ -158,7 +158,7 @@ npm run server
 | `GET /openapi.json` | The same description, for tools |
 | `POST /v1/events` | Saves activity. Sending the same event twice is safe |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
-| `POST /v1/marks` | Starts or stops a timer, adds a note or commit, or marks a pause in recording. Safe to repeat |
+| `POST /v1/marks` | Starts or stops a timer, adds a note or commit, marks a pause in recording, or says when you left and came back. Safe to repeat |
 | `GET /v1/timer` | Returns the running timer and the last one that ended |
 | `GET /v1/timer-tasks` | Returns the tasks a timer can be started for |
 | `PUT /v1/repos` | Says which first commit a repo has, so the same repo under two names can be noticed |

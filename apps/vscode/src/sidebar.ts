@@ -18,6 +18,7 @@ const body = `
     <div id="session-name" class="name"></div>
     <div id="session-detail" class="muted"></div>
   </div>
+  <div id="breaks" class="muted">This computer does not say when you last used it, so short breaks count as work.</div>
   <div class="row"><button id="start-other" class="quiet">Start a timer</button><button id="pause" class="quiet"></button></div>
 </section>
 

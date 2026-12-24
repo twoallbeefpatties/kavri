@@ -36,6 +36,8 @@ export interface View {
   paused: boolean;
   /** Whether work in this window is recorded without a timer. Only means something in automatic mode. */
   recording: "on" | "paused" | "skipped" | "nothing";
+  /** Whether this computer tells when it last had input. Without that, breaks are less exact. */
+  seesBreaks: boolean;
   problem?: Problem | undefined;
   running?: (Pick<Timer, "context" | "start"> & { task?: TaskName | undefined }) | undefined;
   /** The recorded session that is still going. */

@@ -75,39 +75,47 @@ export function SettingsPage({ look, onChange, onMe }: { look: Look; onChange: (
   );
 }
 
-const IDLE_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
+/** When a recorded session ends. The API takes any number of minutes in the range. */
+const LIMITS = [
+  { name: "awayMinutes", label: "Away from the computer", end: "without touching it", choices: [3, 5, 10, 15, 20, 30] },
+  { name: "idleMinutes", label: "Using other apps", end: "without VS Code", choices: [5, 10, 15, 20, 30, 45, 60, 90, 120] },
+] as const;
 
 function IdleTime({ onMe }: { onMe: (me: Me) => void }) {
   const { api, me, onFail } = useShared();
   const { busy, problem, run } = useAction(onFail);
   const [saved, setSaved] = useState(false);
-  // The API takes any number of minutes in this range.
-  const choices = [...new Set([...IDLE_CHOICES, me.idleMinutes])].sort((a, b) => a - b);
   return (
     <div className="fields">
-      <label>
-        End a recorded session after
-        <select
-          value={me.idleMinutes}
-          disabled={busy}
-          onChange={(event) => {
-            const idleMinutes = Number(event.target.value);
-            setSaved(false);
-            void run(async () => {
-              onMe(await api.changeMe({ idleMinutes }));
-              setSaved(true);
-            });
-          }}
-        >
-          {choices.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} minutes without activity
-            </option>
-          ))}
-        </select>
-      </label>
+      <p>End a recorded session after:</p>
+      {LIMITS.map(({ name, label, end, choices }) => (
+        <label key={name}>
+          {label}
+          <select
+            value={me[name]}
+            disabled={busy}
+            onChange={(event) => {
+              const minutes = Number(event.target.value);
+              setSaved(false);
+              void run(async () => {
+                onMe(await api.changeMe({ [name]: minutes }));
+                setSaved(true);
+              });
+            }}
+          >
+            {[...new Set<number>([...choices, me[name]])]
+              .sort((a, b) => a - b)
+              .map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes} minutes {end}
+                </option>
+              ))}
+          </select>
+        </label>
+      ))}
       <p className="muted">
-        A shorter break stays part of the session. This applies to all your devices, and to time recorded from now on.
+        A shorter break stays part of the session. On a computer that does not say when it was last used, only the second
+        one counts. This applies to all your devices, and to time recorded from now on.
       </p>
       <Problem text={problem} />
       <span role="status">{saved && "Saved"}</span>

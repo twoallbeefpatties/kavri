@@ -19,6 +19,8 @@ export type NewMark = {
   | { kind: "stop" }
   /** Recording was turned off here on purpose, so a session must not carry on across it. Timers are not affected. */
   | { kind: "pause" }
+  /** When this device last had input before a break, and when input came back. Neither says that recording stopped. */
+  | { kind: "away" | "back" }
   | { kind: "note"; text: string }
   /** A git commit, to show beside the time. Its ID is the commit's, and its text the first line of the message. It is never time. */
   | { kind: "commit"; context: WorkContext; text: string }

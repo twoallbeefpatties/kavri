@@ -121,7 +121,7 @@ Database · Encrypted disk and backups
 
 ## When time counts
 
-**Status: planned, not built.** The "Now" column is what the recorder does today, measured by running it through each case.
+**Status: built.** "Before" is what the first recorder did in each case, and "Now" is what it does since. `apps/vscode/test/cases.test.ts` runs each case and allows 2 minutes for each break.
 
 Time counts while the person is using the computer for work that VS Code can see. When it cannot tell, it leaves the time out and shows a gap that one click can add, because time that was never worked is harder to notice than a gap.
 
@@ -130,13 +130,13 @@ Time counts while the person is using the computer for work that VS Code can see
 | Limit | Applies when | Default |
 | --- | --- | --- |
 | Away | Nobody has touched the keyboard, mouse, or trackpad, in any app | 5 minutes |
-| Idle time (exists today) | The person is at the computer, but in another app | 15 minutes |
+| Idle time | The person is at the computer, but in another app | 15 minutes |
 
 A break longer than the away limit ends the session at the last input, not when the limit runs out. A shorter one stays in.
 
 **How it knows:** once a minute, the extension asks the operating system how long ago the last input was. That is one number. It never learns which app, key, or window.
 
-| Case | Really worked | Now | Planned |
+| Case | Really worked | Before | Now |
 | --- | --- | --- | --- |
 | 10 minute coffee, window left open | 60 min | 70 | 60 |
 | Four 10 minute breaks in 5 hours | 260 | 300 | 260 |
@@ -158,25 +158,19 @@ A break longer than the away limit ends the session at the last input, not when 
 - **Reading:** scrolling and moving the mouse count while VS Code is in front. VS Code itself only notices clicks and keys
 - **Reading or thinking without touching anything:** counts up to the away limit, then becomes a gap
 - **Calls and whiteboards:** look the same as being away. Use a timer, or fill the gap
-- **Another app:** joined on return if shorter than the idle time, as today. A longer gap says whether the person was at the computer or away
-- **Sleep, a closed lid, or a locked screen:** ends the session at the last input, however short
+- **Another app:** joined on return if shorter than the idle time. A longer gap says whether the person was at the computer or away, for up to 2 hours after the last recorded work
+- **Sleep, a closed lid, or a locked screen:** the same away limit, counted from the last input. A computer that wakes by itself does not count as someone there
 - **Several windows or computers:** a computer left alone must not end a session that goes on elsewhere. Silence under 2 minutes is never a break, whatever one device says
-- **VS Code closes or crashes:** at most the last minute is lost. On the next start, a break is worked out from when the person was last seen
+- **VS Code closes or crashes:** at most the last minute is lost. Nothing watched in the meantime, so the idle time decides whether the session goes on, and the gap gives no reason
 - **Offline:** signals and breaks wait on disk with their own times, and give the same result whenever they arrive
-- **Wrong clock:** the device compares its clock with the server's and warns when they are over 2 minutes apart. Times are never shifted silently
+- **Wrong clock:** the device compares its clock with the server's and warns when they are over 2 minutes apart. The timesheet lists what was set aside, by device. Times are never shifted silently
 - **Travel and clock changes:** already safe, since times are UTC with a time zone
-- **A forgotten timer:** the same away check decides when to ask, or to stop it
-- **The operating system cannot say:** remote windows run the extension on another computer, and some Linux desktops do not tell. There it works as today, and the sidebar says that breaks are less exact
+- **A forgotten timer:** the last input decides when to ask, or to stop it, so time in other apps counts. It waits for the idle time
+- **The operating system cannot say:** remote windows run the extension on another computer, and some Linux desktops do not tell. There only the idle time counts, and the sidebar says that breaks are less exact
 
-**Steps**
+The server has to be updated before the extension, since an older one refuses a mark it does not know. The extension keeps breaks to itself until the server says that it understands them. Earlier days do not change.
 
-1. Ask the operating system for the last input, and need it for activity. Record breaks as an `away` mark, and add the away limit to the person's settings, with a history like idle time. Turn the table above into tests
-2. Say on each gap whether the person was away or in another app
-3. Warn about wrong clocks, and list what was set aside
-
-The server has to be updated before the extension, since an older one refuses a mark it does not know. Earlier days do not change.
-
-**Still to check:** macOS answers in about 20 milliseconds. Windows and Linux have not been tried. In the two-week trial, note each break and compare: the goal is within 2 minutes for each break, and 5 minutes for a day.
+**Still to check:** macOS answers in about 20 milliseconds. Windows and Linux have not been tried on a real desktop. In the two-week trial, note each break and compare: the goal is within 2 minutes for each break, and 5 minutes for a day.
 
 ## Technology stack
 

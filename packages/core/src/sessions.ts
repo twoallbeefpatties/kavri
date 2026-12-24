@@ -1,4 +1,5 @@
-import { sameActor } from "./review.js";
+import { SHORT_SILENCE_MS } from "./presence.js";
+import { sameActor, type Range } from "./review.js";
 import { isClockAhead } from "./timers.js";
 import type {
   ActivityEvent,
@@ -14,8 +15,9 @@ import type {
 
 const MINUTE = 60_000;
 
-export const defaultSessionOptions: Readonly<SessionOptions & { idleTimeoutMs: number }> = {
+export const defaultSessionOptions: Readonly<SessionOptions & { idleTimeoutMs: number; awayTimeoutMs: number }> = {
   idleTimeoutMs: 15 * MINUTE,
+  awayTimeoutMs: 5 * MINUTE,
   briefVisitMs: MINUTE,
   clockToleranceMs: 2 * MINUTE,
 };
@@ -27,15 +29,19 @@ export const defaultSessionOptions: Readonly<SessionOptions & { idleTimeoutMs: n
  * - All of a person's devices form one stream, so their time is never double counted.
  * - Each agent has its own stream and may overlap the person's.
  * - A pause ends the session, however soon work starts again.
+ * - A break away from the computer ends the person's session where the activity stopped.
  */
 export function buildSessions(
   events: readonly ActivityEvent[],
   options: Partial<SessionOptions> = {},
   pauses: readonly { at: Timestamp; actor: Actor }[] = [],
+  away: readonly Range[] = [],
 ): SessionResult {
   const settings = { ...defaultSessionOptions, ...options };
   const { idleTimeoutMs: idle } = settings;
   const idleAt = typeof idle === "function" ? idle : () => idle;
+  const { awayTimeoutMs: limit } = settings;
+  const limitAt = typeof limit === "function" ? limit : () => limit;
   for (const [name, value] of Object.entries(settings)) {
     if (typeof value === "function") continue;
     if (!Number.isFinite(value) || value < 0) {
@@ -50,7 +56,9 @@ export function buildSessions(
   for (const stream of splitByActor(accepted)) {
     const { actor } = stream[0]!;
     const breaks = pauses.filter((pause) => sameActor(pause.actor, actor)).map((pause) => pause.at).sort((a, b) => a - b);
-    const built = foldBriefVisits(buildStream(stream, idleAt, breaks), settings.briefVisitMs);
+    // An agent works on while its person is away.
+    const absences = actor.type === "person" ? away.filter(({ start, end }) => end - start >= limitAt(start)) : [];
+    const built = foldBriefVisits(buildStream(stream, idleAt, breaks, absences), settings.briefVisitMs);
     sessions.push(...built);
     if (actor.type === "person") gaps.push(...findGaps(built));
   }
@@ -91,7 +99,7 @@ function splitByActor(events: ActivityEvent[]): ActivityEvent[][] {
   return [...streams.values()];
 }
 
-function buildStream(events: ActivityEvent[], idleAt: (at: Timestamp) => number, breaks: Timestamp[]): Session[] {
+function buildStream(events: ActivityEvent[], idleAt: (at: Timestamp) => number, breaks: Timestamp[], absences: readonly Range[]): Session[] {
   const sessions: Session[] = [];
   let current: Session | undefined;
   let next = 0;
@@ -99,10 +107,15 @@ function buildStream(events: ActivityEvent[], idleAt: (at: Timestamp) => number,
   for (const event of events) {
     const wentIdle = current !== undefined && event.at - current.end > idleAt(event.at);
 
+    const { end: quietFrom = event.at } = current ?? {};
+    const wasAway =
+      event.at - quietFrom > SHORT_SILENCE_MS &&
+      absences.some(({ start }) => start >= quietFrom - SHORT_SILENCE_MS && start < event.at);
+
     while (current && next < breaks.length && breaks[next]! < current.end) next++;
     const paused = next < breaks.length && breaks[next]! < event.at;
 
-    if (current && !wentIdle && !paused) {
+    if (current && !wentIdle && !wasAway && !paused) {
       // The time up to this event belongs to the work that was already open.
       current.end = event.at;
       if (sameContext(current.context, event.context)) {

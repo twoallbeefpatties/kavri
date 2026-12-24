@@ -21,6 +21,8 @@ export interface Me {
   permissions: string[];
   /** A recorded session ends after this long without activity. */
   idleMinutes: number;
+  /** This long away from the computer ends it too. */
+  awayMinutes: number;
   /** Older recorded activity is deleted. Null keeps it. */
   keepActivityDays: number | null;
   twoFactor: boolean;
@@ -104,7 +106,7 @@ export class Api {
     return this.#send<Me>("POST", "/v1/auth/join", { token, password, ...(code && { code }) });
   }
 
-  changeMe(changes: { name?: string; idleMinutes?: number; keepActivityDays?: number | null }) {
+  changeMe(changes: { name?: string; idleMinutes?: number; awayMinutes?: number; keepActivityDays?: number | null }) {
     return this.#send<Me>("PUT", "/v1/me", changes);
   }
 

@@ -5,6 +5,7 @@ export { contextForTask, isOnBranch, keyInBranch, openTasks, type Links, type Ti
 export { normalizeGitRemote } from "./git.js";
 export { folderContext, repoContext, type RepoInfo } from "./context.js";
 export { buildTimers, isClockAhead, type Mark, type NewMark, type Timer } from "./timers.js";
+export { awayPeriods, gapKind, SHORT_SILENCE_MS, WATCH_MS, type PresenceMark } from "./presence.js";
 export { uploadQueue, type Queue, type SendResult, type UploadResult } from "./upload.js";
 export {
   dayRange,
@@ -20,5 +21,6 @@ export {
   type Note,
   type Range,
   type Review,
+  type SetAside,
   type TimeEntry,
 } from "./review.js";

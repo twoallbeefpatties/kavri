@@ -14,6 +14,14 @@ export interface State {
   /** When the person last came back from a break, and when they were last seen working. */
   activeSince: number;
   lastActive: number;
+  /** When this computer last had input, when that was last looked up, and since when it was looked up without a hole. */
+  lastInput: number;
+  lookedAt: number;
+  watchedSince: number;
+  /** The server was told that nobody has been here since `lastInput`. */
+  away: boolean;
+  /** A long break while a timer ran, until the person was asked about it. */
+  lastBreak?: { from: number; to: number } | undefined;
   /** When the reminder to start a timer was last shown. */
   remindedAt: number;
 }
@@ -24,12 +32,16 @@ const initial: State = {
   freeSince: 0,
   activeSince: 0,
   lastActive: 0,
+  lastInput: 0,
+  lookedAt: 0,
+  watchedSince: 0,
+  away: false,
   remindedAt: 0,
 };
 
 /**
  * A small file, read each time it is needed. VS Code's own storage does not tell other
- * windows about changes. Only the window in use writes, so windows do not compete.
+ * windows about changes. The window in use writes, and each window once a minute, so they hardly ever compete.
  */
 export class SharedState {
   readonly #path: string;

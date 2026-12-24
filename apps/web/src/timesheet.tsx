@@ -31,7 +31,7 @@ import {
   type TimeFields,
 } from "./day.js";
 import { Icon } from "./icons.js";
-import { longDate, timesOf, weekText } from "./format.js";
+import { dateAndClock, longDate, timesOf, weekText } from "./format.js";
 import { mayOpen, type Look } from "./look.js";
 import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
@@ -491,10 +491,20 @@ export function TimesheetPage(props: {
             {alert}
             {!review && !problem && <p className="muted">Loading…</p>}
             {review && review.rejected > 0 && (
-              <p className="notice">
+              <div className="notice">
                 {review.rejected} {review.rejected === 1 ? "record is" : "records are"} not counted, because the
-                device's clock was ahead of the server's. Check the clock on that device.
-              </p>
+                device's clock was ahead of the server's. Check the clock on that device, then add the time by hand.
+                {review.setAside && (
+                  <ul>
+                    {review.setAside.map(({ device, count, start, end, aheadMs }) => (
+                      <li key={`${device}-${start}`}>
+                        {device}: {count} from {dateAndClock.format(start)} to {dateAndClock.format(end)}, up to{" "}
+                        {formatDuration(aheadMs)} ahead
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
             {drafts.length > 0 && (
               <div className="to-review">
@@ -525,6 +535,8 @@ export function TimesheetPage(props: {
                   tones={tones}
                   notes={review.notes.filter((note) => note.at >= day.start && note.at < day.end)}
                   commits={review.commits.filter((commit) => commit.at >= day.start && commit.at < day.end)}
+                  away={review.away ?? []}
+                  returns={review.returns ?? []}
                   running={review.running.filter((timer) => timer.start < day.end && now > day.start)}
                   selected={selected}
                   reviewOf={reviewOf}
