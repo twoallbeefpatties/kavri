@@ -4,9 +4,9 @@ export type Role = "owner" | "user";
 export const ROLES: readonly Role[] = ["owner", "user"];
 
 /** Checks ask for a permission, never a role, so what a role may do can change in one place. */
-export type Permission = "people.manage" | "projects.manage" | "time.review";
+export type Permission = "people.manage" | "projects.manage" | "time.review" | "server.manage";
 const GRANTS: Record<Role, readonly Permission[]> = {
-  owner: ["people.manage", "projects.manage", "time.review"],
+  owner: ["people.manage", "projects.manage", "time.review", "server.manage"],
   user: [],
 };
 

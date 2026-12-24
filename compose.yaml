@@ -11,6 +11,11 @@ services:
     volumes:
       # A Docker volume, not a folder: SQLite is not safe on folders shared from macOS or Windows.
       - data:/data
+      # A volume too, unless .env sets TYMORA_BACKUP_FOLDER to a folder, such as ./backups. Finished files are safe there.
+      - ${TYMORA_BACKUP_FOLDER:-backups}:/backups
+    environment:
+      TYMORA_BACKUP_PASSWORD: ${TYMORA_BACKUP_PASSWORD:-}
+      TYMORA_BACKUP_KEEP: ${TYMORA_BACKUP_KEEP:-14}
     init: true
     read_only: true
     cap_drop: [ALL]
@@ -21,3 +26,4 @@ services:
 
 volumes:
   data:
+  backups:

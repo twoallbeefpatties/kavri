@@ -5,7 +5,7 @@ import { To } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 const STATUS = { invited: "Invited", active: "Active", disabled: "Turned off" };
-type Open = { kind: "add" } | { kind: "link"; person: Person; link: string } | { kind: "off"; person: Person };
+type Open = { kind: "add" } | { kind: "link"; person: Person; link: string } | { kind: "off" | "two-factor"; person: Person };
 
 const RoleOptions = () => (
   <>
@@ -61,7 +61,10 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
                     {person.id === me.id && " (you)"}
                     <span className="sub">{person.email}</span>
                   </th>
-                  <td>{STATUS[person.status]}</td>
+                  <td>
+                    {STATUS[person.status]}
+                    {person.twoFactor && <span className="sub">Two-factor on</span>}
+                  </td>
                   <td>
                     {person.id === me.id ? (
                       person.role === "owner" ? "Owner" : "User"
@@ -86,6 +89,9 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
                           >
                             {person.status === "invited" ? "New link" : "Reset password"}
                           </button>
+                        )}
+                        {person.twoFactor && (
+                          <button onClick={() => setOpen({ kind: "two-factor", person })}>Lost phone</button>
                         )}
                         {person.status === "disabled" ? (
                           <button disabled={form.busy} onClick={() => set(person, { disabled: false })}>
@@ -154,6 +160,22 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
                 This address only works on this computer. Others need the address they use to reach the server.
               </p>
             )}
+          </div>
+        </Dialog>
+      )}
+      {open?.kind === "two-factor" && (
+        <Dialog key="two-factor" title={`Turn off two-factor for ${open.person.name}?`} closeName="Cancel" onClose={() => setOpen(undefined)}>
+          <div className="options">
+            <p>
+              They will sign in with only their password, until they set up two-factor again. Make sure that it is really{" "}
+              {open.person.name} who asked.
+            </p>
+            <Problem text={form.problem} />
+            <div className="buttons">
+              <button className="danger" disabled={form.busy} onClick={() => change(() => api.stopTwoFactorOf(open.person.id).then(() => undefined))}>
+                Turn off two-factor
+              </button>
+            </div>
           </div>
         </Dialog>
       )}

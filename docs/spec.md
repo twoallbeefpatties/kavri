@@ -188,7 +188,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
-- **Sign-in:** passkeys or two-factor sign-in, and no default passwords. For now it is a password only, which is enough while the server is reachable from one computer. Add the stronger sign-in before opening it to others
+- **Sign-in:** passkeys or two-factor sign-in, and no default passwords. Built: a password, plus codes from an authenticator app that each person can turn on. Passkeys can come once the server has a settled web address
 - **Data collected:** never code; file paths, window titles, and full URLs are off by default
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
@@ -342,7 +342,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Idle timeout | 15 minutes by default, and tuned with prototype data. Each person sets their own for all their devices, and a change counts from then on, so earlier days do not change |
 | Commits | Only the first line of a person's own commits, only while time is recorded, and it can be turned off on each device. They are never time, and nothing about the changed files is sent |
 | Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand |
-| Raw activity | Kept 30 days by default, adjustable. The prototype keeps everything. Accepted entries stay until deleted |
+| Raw activity | Kept until the person chooses a number of days, so the trial loses nothing. Decide on a default of 30 days after it. Accepted entries stay until deleted, and activity stays until its time is accepted or deleted |
 | Private projects | Admins cannot see inside them, and v1 has no audit option. Any later option applies only to projects created after people are told |
 | Name | Tymora |
 

@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable, Writable } from "node:stream";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backUp, restore } from "../src/backup.js";
+import { Daily, type DailyOptions } from "../src/daily.js";
 import { migrations, Store } from "../src/store.js";
 
 const NOW = new Date("2026-01-05T15:00:00Z");
@@ -114,4 +115,83 @@ it("never writes over a file", async () => {
   await expect(backUp(join(folder, "missing.sqlite"), "x")).rejects.toThrow("There is no database");
   expect(readFileSync(saved, "utf8")).toBe("keep me");
   expect(existsSync(join(folder, "missing.sqlite"))).toBe(false);
+});
+
+const SECRET = "a long backup password";
+
+it("encrypts with a password, and refuses a wrong one or a changed file", async () => {
+  await backUp(live, saved, SECRET);
+  const bytes = readFileSync(saved);
+  expect(bytes.includes("SQLite format 3")).toBe(false);
+  expect(bytes.includes("before")).toBe(false);
+  store.close();
+  const was = readFileSync(live);
+  await expect(restore(live, from(saved), NOW)).rejects.toThrow("encrypted");
+  await expect(restore(live, from(saved), NOW, "not the password")).rejects.toThrow("Nothing was changed");
+  for (const at of [20, 60, bytes.length - 1]) {
+    const changed = Buffer.from(bytes);
+    changed[at]! ^= 1;
+    await expect(restore(live, Readable.from([changed]), NOW, SECRET)).rejects.toThrow("damaged");
+  }
+  await expect(restore(live, Readable.from([bytes.subarray(0, -40)]), NOW, SECRET)).rejects.toThrow("damaged");
+  expect(readFileSync(live).equals(was)).toBe(true);
+  expect((await restore(live, from(saved), NOW, SECRET)).counts.events).toBe(1);
+  expect(readdirSync(folder).filter((name) => /sealed|part$|restore-[0-9a-f]{8}-/.test(name))).toEqual([]);
+  store = new Store(live);
+});
+
+it("encrypts the same way to a stream", async () => {
+  const parts: Buffer[] = [];
+  await backUp(live, new Writable({ write: (part, _encoding, done) => (parts.push(part), done()) }), SECRET);
+  store.close();
+  expect((await restore(live, Readable.from([Buffer.concat(parts)]), NOW, SECRET)).counts.devices).toBe(1);
+  store = new Store(live);
+});
+
+describe("every day", () => {
+  const DAY = 86_400_000;
+  let now: number;
+  let backups: string;
+  const daily = (options: Partial<DailyOptions> = {}) => new Daily({ store, path: live, folder: backups, keep: 3, now: () => now, ...options });
+  beforeEach(() => {
+    now = NOW.getTime();
+    backups = join(folder, "backups");
+  });
+
+  it("makes one backup a day, keeps the newest, and leaves other files alone", async () => {
+    const job = daily();
+    await job.run();
+    await job.run();
+    writeFileSync(join(backups, "notes.txt"), "mine");
+    writeFileSync(join(backups, "tymora-2020-01-01.sqlite.old"), "mine");
+    writeFileSync(join(backups, "tymora-2026-01-01.sqlite.part"), "half");
+    expect(job.status()).toMatchObject({ on: true, encrypted: false, keep: 3, count: 1, failed: false });
+    for (let i = 0; i < 4; i++) {
+      now += DAY;
+      await job.run();
+    }
+    expect(readdirSync(backups).sort()).toEqual([
+      "notes.txt", "tymora-2020-01-01.sqlite.old", "tymora-2026-01-07.sqlite", "tymora-2026-01-08.sqlite", "tymora-2026-01-09.sqlite",
+    ]);
+    expect(devices(join(backups, "tymora-2026-01-09.sqlite"))).toEqual(["before"]);
+  });
+
+  it("says when it fails, deletes nothing that day, and then catches up", async () => {
+    const user = store.createUser({ name: "Z", email: "z@x", role: "owner", passwordHash: "x" }, 1)!;
+    store.setKeepActivityDays(user.id, 7);
+    writeFileSync(backups, "a file in the way");
+    const job = daily({ password: SECRET });
+    await job.run();
+    expect(job.status()).toMatchObject({ count: 0, last: null, failed: true });
+    expect(store.eventsBetween(user.id, 0, 10)).toHaveLength(1);
+    rmSync(backups);
+    await job.run();
+    expect(job.status()).toMatchObject({ count: 1, encrypted: true, failed: false });
+    expect(store.eventsBetween(user.id, 0, 10)).toHaveLength(0);
+  });
+
+  it("can be turned off", async () => {
+    await daily({ keep: 0 }).run();
+    expect(existsSync(backups)).toBe(false);
+  });
 });

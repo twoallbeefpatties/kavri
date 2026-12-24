@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import type { Api, Me } from "./api.js";
+import { RefusedError, type Api, type Me } from "./api.js";
 import { PasswordInput, Screen } from "./screen.js";
 import { fieldsOf, Problem, useAction } from "./ui.js";
 
@@ -23,8 +23,50 @@ export function NewPassword({ label = "Password" }: { label?: string }) {
   );
 }
 
+/** Phones offer the code from their messages or password manager for this field. */
+export function CodeField({ focus = false, hint }: { focus?: boolean; hint?: string }) {
+  return (
+    <label>
+      Code
+      <input name="code" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={40} required autoFocus={focus} />
+      <span className="sub">{hint ?? "From your authenticator app, or one of your recovery codes."}</span>
+    </label>
+  );
+}
+
 export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
   const { busy, problem, run } = useAction();
+  // Kept only until the code is sent with it.
+  const [waiting, setWaiting] = useState<{ email: string; password: string }>();
+  if (waiting) {
+    return (
+      <Screen title="Enter your code">
+        <p className="muted">Signing in as {waiting.email}.</p>
+        <form
+          key="code"
+          className="fields"
+          onSubmit={(event) => {
+            const field = fieldsOf(event);
+            void run(async () => onDone(await api.signIn(waiting.email, waiting.password, field("code"))));
+          }}
+        >
+          <CodeField focus />
+          <Problem text={problem} />
+          <button className="primary" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
+          </button>
+          <button type="button" className="link" onClick={() => setWaiting(undefined)}>
+            Use another account
+          </button>
+        </form>
+        <details>
+          <summary>Lost your phone?</summary>
+          <p>Use a recovery code. Without one, ask an owner to turn off two-factor for you under Team. If that is you, run this on the server:</p>
+          <pre>docker compose run --rm tymora user two-factor-off {waiting.email}</pre>
+        </details>
+      </Screen>
+    );
+  }
   return (
     <Screen title="Sign in">
       <p className="muted">{notice || "Welcome back."}</p>
@@ -32,7 +74,15 @@ export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
         className="fields"
         onSubmit={(event) => {
           const field = fieldsOf(event);
-          void run(async () => onDone(await api.signIn(field("email"), field("password"))));
+          const account = { email: field("email"), password: field("password") };
+          void run(async () => {
+            try {
+              onDone(await api.signIn(account.email, account.password));
+            } catch (error) {
+              if (!(error instanceof RefusedError && error.code === "code_needed")) throw error;
+              setWaiting(account);
+            }
+          });
         }}
       >
         <label>
@@ -102,7 +152,7 @@ export function SetUp({ api, allowed, onDone }: Props & { allowed: boolean }) {
 
 /** Opened from a link that an owner sends, to join or to replace a forgotten password. */
 export function Join({ api, token, onDone }: Props & { token: string }) {
-  const [person, setPerson] = useState<{ name: string; email: string }>();
+  const [person, setPerson] = useState<{ name: string; email: string; twoFactor: boolean }>();
   const lookup = useAction();
   const { busy, problem, run } = useAction();
   const find = lookup.run;
@@ -122,11 +172,12 @@ export function Join({ api, token, onDone }: Props & { token: string }) {
         className="fields"
         onSubmit={(event) => {
           const field = fieldsOf(event);
-          void run(async () => onDone(await api.join(token, field("password"))));
+          void run(async () => onDone(await api.join(token, field("password"), person.twoFactor ? field("code") : undefined)));
         }}
       >
         <input name="email" type="email" autoComplete="username" defaultValue={person.email} hidden readOnly />
         <NewPassword />
+        {person.twoFactor && <CodeField />}
         <Problem text={problem} />
         <button className="primary" disabled={busy}>
           Save and sign in

@@ -5,6 +5,8 @@ import { ImportCard } from "./import-card.js";
 import type { Look } from "./look.js";
 import { useShared } from "./shared.js";
 import { NewPassword } from "./sign-in.js";
+import { TwoFactorCard } from "./two-factor.js";
+import { BackupsCard, EraseDays, KeepActivity } from "./your-data.js";
 import { fieldsOf, Problem, useAction } from "./ui.js";
 
 export function ProfilePage(props: {
@@ -29,6 +31,7 @@ export function ProfilePage(props: {
         <h2>Password</h2>
         <PasswordForm api={api} onFail={onFail} />
       </section>
+      <TwoFactorCard api={api} me={me} onMe={onMe} onFail={onFail} />
     </>
   );
 }
@@ -63,8 +66,11 @@ export function SettingsPage({ look, onChange, onMe }: { look: Look; onChange: (
             tasks they link to. It cannot be loaded back in. For that, back up the server.
           </span>
         </p>
+        <KeepActivity onMe={onMe} />
+        <EraseDays />
       </section>
       <ImportCard />
+      <BackupsCard />
     </>
   );
 }

@@ -282,6 +282,12 @@ export function TimesheetPage(props: {
       return { text: "Decision removed", changes: [{ before: [entry] }] };
     });
 
+  const eraseEntry = (entry: TimeEntry) =>
+    change(async () => {
+      await api.eraseEntry(entry.id);
+      return { text: "Deleted for good" };
+    });
+
   const takeBack = (changes: Change[]) =>
     change(async () => {
       for (const { remove, restore } of [...changes].reverse().map(undoOf)) {
@@ -539,6 +545,7 @@ export function TimesheetPage(props: {
                   onDecide={decideOn}
                   onAcceptAll={acceptAll}
                   onUndo={undoEntry}
+                  onErase={eraseEntry}
                   onStart={startTimer}
                   onStop={stopTimer}
                 />

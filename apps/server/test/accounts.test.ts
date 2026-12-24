@@ -73,7 +73,7 @@ describe("the first account", () => {
     const zach = await setUp();
     expect((await call("GET", "/auth", zach)).json()).toMatchObject({
       needsSetup: false,
-      me: { name: "Zach", email: "zach@example.com", role: "owner", permissions: ["people.manage", "projects.manage", "time.review"] },
+      me: { name: "Zach", email: "zach@example.com", role: "owner", permissions: ["people.manage", "projects.manage", "time.review", "server.manage"] },
     });
     for (const headers of [zach, bearer(token)]) {
       const { drafts, entries } = await reviewed(headers);
@@ -254,7 +254,7 @@ describe("password links", () => {
     const old = await link();
     const current = await link();
     expect((await join(old)).statusCode).toBe(404);
-    expect((await call("POST", "/auth/link", {}, { token: current })).json()).toEqual({ name: "Sam", email: "sam@example.com" });
+    expect((await call("POST", "/auth/link", {}, { token: current })).json()).toEqual({ name: "Sam", email: "sam@example.com", twoFactor: false });
     now += DAY + 1;
     expect((await join(current)).statusCode).toBe(404);
     const fresh = await link();

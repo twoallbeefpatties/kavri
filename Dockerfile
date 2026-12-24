@@ -18,14 +18,14 @@ COPY apps/web apps/web
 RUN npm run build -w @tymora/core -w @tymora/server -w @tymora/web
 
 FROM base
-ENV NODE_ENV=production NODE_NO_WARNINGS=1 TYMORA_HOST=0.0.0.0 TYMORA_PORT=4170 TYMORA_DB=/data/tymora.sqlite
+ENV NODE_ENV=production NODE_NO_WARNINGS=1 TYMORA_HOST=0.0.0.0 TYMORA_PORT=4170 TYMORA_DB=/data/tymora.sqlite TYMORA_BACKUPS=/backups
 RUN npm ci --omit=dev -w @tymora/server && npm cache clean --force
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
-RUN mkdir -m 700 /data && chown node:node /data
+RUN mkdir -m 700 /data /backups && chown node:node /data /backups
 USER node
-VOLUME /data
+VOLUME /data /backups
 EXPOSE 4170
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=1s \
   CMD wget -q -O /dev/null http://127.0.0.1:4170/health

@@ -420,9 +420,10 @@ dialog form { gap: 0.9rem; }
 dialog .title { display: flex; align-items: center; justify-content: space-between; }
 dialog h2, dialog p { margin: 0; }
 dialog h2 { font-size: 1.1rem; }
-dialog .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-dialog .pair label { align-content: end; }
-dialog .buttons { display: flex; gap: 0.5rem; }
+dialog .pair, .fields .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+dialog .pair label, .fields .pair label { align-content: end; }
+dialog .buttons, .card .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.card .buttons { margin-top: 0.75rem; }
 dialog .buttons .primary { flex: 1; }
 dialog button { min-height: 2.3rem; }
 
@@ -610,3 +611,8 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .parts { grid-template-columns: minmax(0, 1fr); }
   .part-names { flex-direction: row; border: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* --- Two-factor */
+/* Scanners need dark on light, whatever the theme. */
+.qr { display: block; width: 13rem; margin: 0.5rem auto; border-radius: 8px; background: #fff; fill: #000; }
+.codes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 1.5rem; margin: 0.75rem 0; padding: 0; list-style: none; font-family: ui-monospace, monospace; }

@@ -267,7 +267,7 @@ export class Store {
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path);
-    this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.#migrate(path);
     this.work = new Work(this.#db, (work) => this.#transaction(work));
   }
@@ -648,13 +648,13 @@ export class Store {
       }));
   }
 
-  /** Saves all or none, like addEvents. */
-  addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number): number {
+  /** Saves all or none, like addEvents. `alone` is false inside `together`. */
+  addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number, alone = true): number {
     const insert = this.#db.prepare(
       `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
     );
-    return this.#transaction(() => {
+    const save = () => {
       let added = 0;
       for (const mark of marks) {
         const result = insert.run(
@@ -673,7 +673,8 @@ export class Store {
         added += Number(result.changes);
       }
       return added;
-    });
+    };
+    return alone ? this.#transaction(save) : save();
   }
 
   /** Every start and stop, since a timer may have started long before the day being read. */
@@ -730,16 +731,57 @@ export class Store {
     return this.#db
       .prepare("SELECT * FROM entries WHERE user_id IS ? AND start_at < ? AND end_at > ? ORDER BY start_at, id")
       .all(person, to, from)
-      .map((row) => ({
-        id: String(row.id),
-        status: row.status === "deleted" ? "deleted" : "accepted",
-        start: Number(row.start_at),
-        end: Number(row.end_at),
-        timeZone: String(row.time_zone),
-        corrected: row.corrected === 1,
-        ...linksOf(row),
-        ...actorAndContext(row),
-      }));
+      .map(toEntry);
+  }
+
+  entry(person: Person, id: string): TimeEntry | undefined {
+    const row = this.#db.prepare("SELECT * FROM entries WHERE user_id IS ? AND id = ?").get(person, id);
+    return row && toEntry(row);
+  }
+
+  // --- Deleting for good. These go together with other changes, so call them inside `together`.
+
+  /** Runs several changes as one: all of them happen, or none. */
+  together<T>(work: () => T): T {
+    return this.#transaction(work);
+  }
+
+  /** Both ends are included. Returns how many records went. */
+  deleteActivity(person: Person, from: number, to: number): number {
+    return Number(this.#db.prepare(`DELETE FROM events WHERE at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person).changes);
+  }
+
+  deletePauses(person: Person, from: number, to: number) {
+    this.#db.prepare(`DELETE FROM marks WHERE kind = 'pause' AND at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person);
+  }
+
+  countRecorded(person: Person, from: number, to: number, actor?: Actor): { activity: number; notes: number; commits: number } {
+    const [who, ...ids] = byActor(actor);
+    const count = (table: string, where: string) =>
+      Number(
+        this.#db
+          .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE at >= ? AND at < ? AND ${OWN_DEVICE} AND ${who} AND ${where}`)
+          .get(from, to, person, ...ids)!.n,
+      );
+    return { activity: count("events", "1"), notes: count("marks", "kind = 'note'"), commits: count("marks", "kind = 'commit'") };
+  }
+
+  /** The end is left to what comes next, unless `whole`. A stop belongs to the timer before it, and a start to the one after. */
+  eraseRecorded(person: Person, from: number, to: number, actor: Actor | undefined, whole: boolean) {
+    const [who, ...ids] = byActor(actor);
+    const until = whole ? "<=" : "<";
+    this.#db.prepare(`DELETE FROM events WHERE at >= ? AND at ${until} ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
+    this.#db.prepare(`DELETE FROM marks WHERE kind <> 'stop' AND at >= ? AND at < ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
+    this.#db.prepare(`DELETE FROM marks WHERE kind = 'stop' AND at > ? AND at <= ? AND ${OWN_DEVICE} AND ${who}`).run(from, to, person, ...ids);
+  }
+
+  eraseEntry(person: Person, id: string) {
+    this.#db.prepare("DELETE FROM entries WHERE id = ? AND user_id IS ?").run(id, person);
+  }
+
+  /** Deleted records are overwritten with zeros. This does the same for copies in SQLite's log. */
+  flush() {
+    this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   }
 
   /** Everything about one person, for them to keep. Agents' time is theirs too, and says so. */
@@ -884,6 +926,25 @@ function actorAndContext(row: Record<string, unknown>): { actor: Actor; context:
       key: String(row.context_key),
       ...(row.branch === null ? {} : { branch: String(row.branch) }),
     },
+  };
+}
+
+const OWN_DEVICE = "device_id IN (SELECT id FROM devices WHERE user_id IS ?)";
+
+/** A condition and its values. Without an actor, anyone's. */
+const byActor = (actor?: Actor): [string, ...(string | null)[]] =>
+  actor ? ["agent_id IS ?", actor.type === "agent" ? actor.id : null] : ["1"];
+
+function toEntry(row: Record<string, unknown>): TimeEntry {
+  return {
+    id: String(row.id),
+    status: row.status === "deleted" ? "deleted" : "accepted",
+    start: Number(row.start_at),
+    end: Number(row.end_at),
+    timeZone: String(row.time_zone),
+    corrected: row.corrected === 1,
+    ...linksOf(row),
+    ...actorAndContext(row),
   };
 }
 

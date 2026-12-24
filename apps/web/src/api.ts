@@ -3,6 +3,16 @@ import type { Catalog, Column, PersonHours, Plan, ProjectReview, SharedEntry, Ti
 
 export class SignedOutError extends Error {}
 
+/** What the server refused, with its short name for why. */
+export class RefusedError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface Me {
   id: string;
   name: string;
@@ -11,6 +21,27 @@ export interface Me {
   permissions: string[];
   /** A recorded session ends after this long without activity. */
   idleMinutes: number;
+  /** Older recorded activity is deleted. Null keeps it. */
+  keepActivityDays: number | null;
+  twoFactor: boolean;
+  recoveryCodesLeft: number;
+}
+/** How much was deleted for good, or would be. */
+export interface Erased {
+  entries: number;
+  drafts: number;
+  activity: number;
+  timers: number;
+  notes: number;
+  commits: number;
+}
+export interface Backups {
+  on: boolean;
+  encrypted: boolean;
+  keep: number;
+  count: number;
+  last: number | null;
+  failed: boolean;
 }
 export interface Person {
   id: string;
@@ -18,6 +49,7 @@ export interface Person {
   email: string;
   role: string;
   status: "invited" | "active" | "disabled";
+  twoFactor: boolean;
 }
 export interface Device {
   id: string;
@@ -51,8 +83,8 @@ export class Api {
     return this.#send<Me>("POST", "/v1/auth/setup", account);
   }
 
-  signIn(email: string, password: string) {
-    return this.#send<Me>("POST", "/v1/auth/sign-in", { email, password });
+  signIn(email: string, password: string, code?: string) {
+    return this.#send<Me>("POST", "/v1/auth/sign-in", { email, password, ...(code && { code }) });
   }
 
   signOut() {
@@ -60,19 +92,54 @@ export class Api {
   }
 
   linkOwner(token: string) {
-    return this.#send<{ name: string; email: string }>("POST", "/v1/auth/link", { token });
+    return this.#send<{ name: string; email: string; twoFactor: boolean }>("POST", "/v1/auth/link", { token });
   }
 
-  join(token: string, password: string) {
-    return this.#send<Me>("POST", "/v1/auth/join", { token, password });
+  join(token: string, password: string, code?: string) {
+    return this.#send<Me>("POST", "/v1/auth/join", { token, password, ...(code && { code }) });
   }
 
-  changeMe(changes: { name?: string; idleMinutes?: number }) {
+  changeMe(changes: { name?: string; idleMinutes?: number; keepActivityDays?: number | null }) {
     return this.#send<Me>("PUT", "/v1/me", changes);
   }
 
   changePassword(current: string, password: string) {
     return this.#send("POST", "/v1/me/password", { current, password });
+  }
+
+  startTwoFactor(password: string) {
+    return this.#send<{ secret: string; link: string }>("POST", "/v1/me/two-factor", { password });
+  }
+
+  confirmTwoFactor(code: string) {
+    return this.#send<{ recoveryCodes: string[] }>("POST", "/v1/me/two-factor/confirm", { code });
+  }
+
+  newRecoveryCodes(password: string, code: string) {
+    return this.#send<{ recoveryCodes: string[] }>("POST", "/v1/me/two-factor/recovery-codes", { password, code });
+  }
+
+  stopTwoFactor(password: string, code: string) {
+    return this.#send("POST", "/v1/me/two-factor/off", { password, code });
+  }
+
+  /** For someone who lost their phone. */
+  stopTwoFactorOf(id: string) {
+    return this.#send<Person>("DELETE", `/v1/people/${encodeURIComponent(id)}/two-factor`);
+  }
+
+  /** Deletes one entry for good, with whatever was recorded in it. */
+  eraseEntry(id: string) {
+    return this.#send<Erased>("POST", `/v1/entries/${encodeURIComponent(id)}/erase`);
+  }
+
+  /** A preview only counts. */
+  erase({ start, end }: Range, preview: boolean) {
+    return this.#send<Erased>("POST", "/v1/erase", { from: start, to: end, preview });
+  }
+
+  backups() {
+    return this.#send<Backups>("GET", "/v1/backups");
   }
 
   devices() {
@@ -218,7 +285,9 @@ export class Api {
     });
     const reply = await response.json().catch(() => undefined);
     if (reply?.error?.code === "unauthorized") throw new SignedOutError("You were signed out. Sign in again.");
-    if (!response.ok) throw new Error(reply?.error?.message ?? `The server answered with an error (${response.status}).`);
+    if (!response.ok) {
+      throw new RefusedError(reply?.error?.message ?? `The server answered with an error (${response.status}).`, reply?.error?.code ?? "");
+    }
     return reply as T;
   }
 }

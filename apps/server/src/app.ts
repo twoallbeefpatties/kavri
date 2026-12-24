@@ -2,9 +2,6 @@ import fastifyStatic from "@fastify/static";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import {
-  buildSessions,
-  buildTimers,
-  draftsFrom,
   isClockAhead,
   sameActor,
   splitByDay,
@@ -15,9 +12,12 @@ import {
 } from "@tymora/core";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { addAccountRoutes } from "./accounts.js";
+import type { BackupStatus } from "./daily.js";
+import { addDataRoutes } from "./data-routes.js";
+import { draftsBetween, sessionsBetween, timersOf } from "./drafts.js";
 import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
 import { addWorkRoutes } from "./work-routes.js";
-import { SIGN_IN_MS, type Person, type Store } from "./store.js";
+import { SIGN_IN_MS, type Store } from "./store.js";
 
 const DAY = 86_400_000;
 const MAX_RANGE_DAYS = 93;
@@ -176,13 +176,13 @@ const secured = [{ deviceToken: [] }, { signIn: [] }];
 
 /** How the API docs group endpoints: a name, a description, and how their paths start. */
 const API_GROUPS: [string, string, RegExp][] = [
-  ["Time", "Drafts, accepted time, and what it is linked to", /^\/v1\/(sessions|review|entries|time|task-times|export)(\/|$)/],
+  ["Time", "Drafts, accepted time, and what it is linked to", /^\/v1\/(sessions|review|entries|time|task-times|export|erase)(\/|$)/],
   ["Recording", "Activity, timers, and notes", /^\/v1\/(events|marks|timer|timer-tasks)(\/|$)/],
   ["Work", "Clients, projects, tasks, and work types", /^\/v1\/(catalog|clients|projects|tasks|work-types)(\/|$)/],
   ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
   ["Planning", "Planned hours and time off", /^\/v1\/(plans|time-off|people\/[^/]+\/hours)(\/|$)/],
   ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|devices|people)(\/|$)/],
-  ["Server", "Whether it is up", /^\/health$/],
+  ["Server", "Whether it is up, and backed up", /^(\/health|\/v1\/backups)$/],
 ];
 const apiGroup = (url: string) => API_GROUPS.find(([, , starts]) => starts.test(url))?.[0];
 
@@ -192,9 +192,11 @@ export interface AppOptions {
   now?: () => number;
   /** Folder with the built web app. Left out, only the API is served. */
   webRoot?: string;
+  /** How the daily backups are doing. Left out, there are none. */
+  backups?: () => BackupStatus;
 }
 
-export async function buildApp({ store, logger = false, now = Date.now, webRoot }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ store, logger = false, now = Date.now, webRoot, backups }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
     bodyLimit: 1_048_576,
@@ -276,6 +278,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
       });
       await addAccountRoutes(api, { store, now, requireCaller });
       await addWorkRoutes(api, { store, now, requireCaller });
+      await addDataRoutes(api, { store, now, requireCaller, backups });
     },
     { prefix: "/v1" },
   );
@@ -374,7 +377,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         (request) => {
           const { agent } = request.query;
           const who: Actor = agent === undefined ? { type: "person" } : { type: "agent", id: agent };
-          const timers = currentTimers(request.caller.userId).filter((item) => sameActor(item.actor, who));
+          const timers = timersOf(store, request.caller.userId).filter((item) => sameActor(item.actor, who));
           const running = timers.find((item) => item.end === undefined);
           const last = timers.filter((item) => item.end !== undefined).at(-1);
           return { ...(running && { running }), ...(last && { last }) };
@@ -460,7 +463,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         },
         (request) => {
           const { from, to } = request.query;
-          const built = build(request.caller.userId, from, to);
+          checkRange(from, to);
+          const built = sessionsBetween(store, request.caller.userId, from, to);
           const overlaps = (range: { start: number; end: number }) => range.start < to && range.end >= from;
           return {
             sessions: built.sessions.filter(overlaps).map((item) => ({
@@ -533,31 +537,21 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
         },
         (request) => {
           const { from, to } = request.query;
-          const built = build(request.caller.userId, from, to);
-          const timers = currentTimers(request.caller.userId);
-          // Sessions and timers can reach past the range, so entries out there matter to them too.
-          const reach = { from: from - DAY, to: to + DAY };
-          for (const { start, end } of timers) {
-            if (end === undefined || start >= to || end <= from) continue;
-            reach.from = Math.min(reach.from, start);
-            reach.to = Math.max(reach.to, end);
-          }
-          const entries = store.entriesBetween(request.caller.userId, reach.from, reach.to);
-          const notes = store.notesBetween(request.caller.userId, from, to);
-          const overlaps = (range: { start: number; end: number }) => range.start < to && range.end > from;
+          checkRange(from, to);
+          const person = request.caller.userId;
+          const { drafts, entries, timers, rejected } = draftsBetween(store, person, from, to);
+          const notes = store.notesBetween(person, from, to);
           const suggest = store.work.suggester();
           const inRange = (at: number) => at >= from && at < to;
           return {
-            drafts: draftsFrom(built.sessions, entries, timers)
-              .filter(overlaps)
-              .map((draft) => ({ ...draft, ...suggest(draft.context, draft.taskId) })),
-            entries: entries.filter(overlaps),
+            drafts: drafts.map((draft) => ({ ...draft, ...suggest(draft.context, draft.taskId) })),
+            entries,
             running: timers.filter((item) => item.end === undefined && item.start < to && now() > from),
             notes: notes.filter((note) => !isClockAhead(note)),
             commits: store.commitsBetween(request.caller.userId, from, to).filter((commit) => !isClockAhead(commit)),
             idleMinutes: store.idleMinutes(request.caller.userId),
             rejected:
-              built.rejected.filter(({ event }) => inRange(event.at)).length +
+              rejected.filter(({ event }) => inRange(event.at)).length +
               [...store.timerMarks(request.caller.userId), ...notes].filter((mark) => isClockAhead(mark) && inRange(mark.at)).length,
           };
         },
@@ -749,19 +743,12 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot 
     }
     return { ...recorded, ...linked };
   }
+}
 
-  function currentTimers(person: Person) {
-    return buildTimers(store.timerMarks(person).filter((mark) => !isClockAhead(mark)));
-  }
-
-  function build(person: Person, from: number, to: number) {
-    if (to <= from) throw new ApiError(400, "invalid_range", "'to' must be later than 'from'");
-    if (to - from > MAX_RANGE_DAYS * DAY) {
-      throw new ApiError(400, "range_too_long", `Ask for ${MAX_RANGE_DAYS} days or fewer at a time`);
-    }
-    // Read a day either side so sessions that cross the edges come back whole.
-    const pauses = store.pausesBetween(person, from - DAY, to + DAY).filter((pause) => !isClockAhead(pause));
-    return buildSessions(store.eventsBetween(person, from - DAY, to + DAY), { idleTimeoutMs: store.idleAt(person) }, pauses);
+function checkRange(from: number, to: number) {
+  if (to <= from) throw new ApiError(400, "invalid_range", "'to' must be later than 'from'");
+  if (to - from > MAX_RANGE_DAYS * DAY) {
+    throw new ApiError(400, "range_too_long", `Ask for ${MAX_RANGE_DAYS} days or fewer at a time`);
   }
 }
 

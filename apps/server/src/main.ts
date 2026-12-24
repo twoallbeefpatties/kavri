@@ -1,8 +1,10 @@
 import { createReadStream, existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FastifyBaseLogger } from "fastify";
 import { buildApp } from "./app.js";
 import { cleanEmail, isEmail } from "./access.js";
+import { Daily } from "./daily.js";
 import { BackupError, backUp, restore, type Counts } from "./backup.js";
 import { Store } from "./store.js";
 
@@ -11,6 +13,8 @@ const usage = `Usage:
   server user add <email>       Add a person and show their link. The first is the owner
   server user list              List people
   server user link <email>      Make a new password link, such as for a forgotten password
+  server user two-factor-off <email>
+                                Let someone sign in without their authenticator app
   server device add <name>      Create a device and show its token once
                                 (--for <email> says whose, if there are several people)
   server device list            List devices
@@ -21,7 +25,10 @@ const usage = `Usage:
 Settings (environment variables):
   TYMORA_DB     Database file   (default ./data/tymora.sqlite)
   TYMORA_HOST   Listen address  (default 127.0.0.1, this computer only)
-  TYMORA_PORT   Port            (default 4170)`;
+  TYMORA_PORT   Port            (default 4170)
+  TYMORA_BACKUPS          Folder for the daily backups (default "backups" next to the database)
+  TYMORA_BACKUP_KEEP      How many daily backups to keep (default 14, 0 turns them off)
+  TYMORA_BACKUP_PASSWORD  Encrypts every backup. Needed to restore one, so keep a copy elsewhere`;
 
 async function main(args: string[]) {
   const [command, action, ...rest] = args;
@@ -29,6 +36,11 @@ async function main(args: string[]) {
 
   const port = Number(process.env.TYMORA_PORT ?? 4170);
   if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("TYMORA_PORT must be a port number");
+
+  const keep = Number(process.env.TYMORA_BACKUP_KEEP || 14);
+  if (!Number.isInteger(keep) || keep < 0) return fail("TYMORA_BACKUP_KEEP must be a whole number, or 0 for no daily backups");
+  const password = process.env.TYMORA_BACKUP_PASSWORD || undefined;
+  if (password && password.length < 12) return fail("TYMORA_BACKUP_PASSWORD must have at least 12 characters");
 
   // New files are readable by this user only. Has no effect on Windows.
   process.umask(0o077);
@@ -39,7 +51,7 @@ async function main(args: string[]) {
     const file = [action, ...rest].join(" ").trim();
     if (!file) return fail(usage);
     try {
-      await (command === "backup" ? makeBackup(path, file) : restoreBackup(path, file));
+      await (command === "backup" ? makeBackup(path, file, password) : restoreBackup(path, file, password));
     } catch (error) {
       const known = error instanceof BackupError || (error as NodeJS.ErrnoException).code !== undefined;
       if (!known) throw error;
@@ -60,11 +72,26 @@ async function main(args: string[]) {
   }
 
   const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
-  const app = await buildApp({ store, logger: true, ...(existsSync(webRoot) ? { webRoot } : {}) });
-  app.addHook("onClose", async () => store.close());
+  const folder = resolve(process.env.TYMORA_BACKUPS || join(dirname(path), "backups"));
+  let log: FastifyBaseLogger | undefined;
+  const daily = new Daily({
+    store,
+    path,
+    folder,
+    keep,
+    password,
+    log: { info: (message) => log?.info(message), error: (error, message) => log?.error(error, message) },
+  });
+  const app = await buildApp({ store, logger: true, backups: () => daily.status(), ...(existsSync(webRoot) ? { webRoot } : {}) });
+  log = app.log;
+  app.addHook("onClose", async () => {
+    await daily.stop();
+    store.close();
+  });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void app.close());
   try {
     await app.listen({ host: process.env.TYMORA_HOST ?? "127.0.0.1", port });
+    daily.start();
   } catch (error) {
     await app.close();
     throw error;
@@ -75,15 +102,18 @@ const summary = (counts: Counts) =>
   `${counts.users} people, ${counts.devices} devices, ${counts.entries} accepted or deleted entries, and ${counts.events + counts.marks} recorded signals`;
 
 /** Messages go to stderr, since the backup itself may be going to stdout. */
-async function makeBackup(path: string, file: string) {
+async function makeBackup(path: string, file: string, password?: string) {
   if (file === "-" && process.stdout.isTTY) return fail("Send it to a file, such as: server backup - > tymora-backup.sqlite");
-  const counts = await backUp(path, file === "-" ? process.stdout : resolve(file));
-  console.error(`Backed up ${summary(counts)}. It holds everyone's time, so keep it somewhere private.`);
+  const counts = await backUp(path, file === "-" ? process.stdout : resolve(file), password);
+  console.error(
+    `Backed up ${summary(counts)}. ` +
+      (password ? "It is encrypted with TYMORA_BACKUP_PASSWORD." : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
+  );
 }
 
-async function restoreBackup(path: string, file: string) {
+async function restoreBackup(path: string, file: string, password?: string) {
   if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < tymora-backup.sqlite");
-  const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date());
+  const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date(), password);
   // Brings an older backup up to date now, rather than when the server starts.
   new Store(path).close();
   console.error(
@@ -114,6 +144,10 @@ function manageUsers(store: Store, action: string | undefined, value: string, po
     if (!user) return fail("No one has that email. Run 'user list' to see everyone.");
     if (user.status === "disabled") return fail("That account is turned off.");
     showLink(user.id);
+  } else if (action === "two-factor-off" && value) {
+    const user = store.userByEmail(value);
+    if (!user) return fail("No one has that email. Run 'user list' to see everyone.");
+    console.log(store.removeAuthenticator(user.id) ? `${user.email} can sign in with only a password now.` : "It was already off.");
   } else {
     fail(usage);
   }

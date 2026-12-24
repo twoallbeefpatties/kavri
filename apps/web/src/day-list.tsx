@@ -10,6 +10,7 @@ import {
   type Timer,
   type WorkContext,
 } from "@tymora/core";
+import { useState } from "react";
 import type { ProjectReview } from "./work.js";
 import { gapChoices, linesOf, type Line } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
@@ -38,6 +39,8 @@ export interface DayListProps {
   onDecide: (item: Item, status: TimeEntry["status"]) => void;
   onAcceptAll: (drafts: readonly Item[]) => void;
   onUndo: (entry: TimeEntry) => void;
+  /** Deletes it for good, with whatever was recorded in it. */
+  onErase: (entry: TimeEntry) => void;
   onStart: (context: WorkContext, taskId?: string) => void;
   onStop: () => void;
 }
@@ -174,6 +177,22 @@ function Gap({ before, after, busy, reviewOf, onFill, onAdd }: DayListProps & { 
   );
 }
 
+/** Asks once more, since nothing brings it back. */
+function EraseButton({ busy, name, onErase }: { busy: boolean; name: string; onErase: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <button
+      className="danger"
+      disabled={busy}
+      onClick={() => (sure ? onErase() : setSure(true))}
+      onBlur={() => setSure(false)}
+      aria-label={`${sure ? "Yes, delete" : "Delete"} ${name} for good`}
+    >
+      {sure ? "Yes, for good" : "Delete for good"}
+    </button>
+  );
+}
+
 /** Shorter time than this is not worth cutting in two. */
 const MIN_SPLIT_MS = 2 * 60_000;
 
@@ -219,9 +238,12 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
       <span className="duration">{formatDuration(item.end - item.start)}</span>
       <span className="actions">
         {item.status === "deleted" ? (
-          <button disabled={busy} onClick={() => on.onUndo(item)} aria-label={`Undo ${name}`}>
-            Undo
-          </button>
+          <>
+            <button disabled={busy} onClick={() => on.onUndo(item)} aria-label={`Undo ${name}`}>
+              Undo
+            </button>
+            <EraseButton busy={busy} name={name} onErase={() => on.onErase(item)} />
+          </>
         ) : (
           <>
             {item.actor.type === "person" && (

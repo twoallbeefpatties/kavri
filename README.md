@@ -36,25 +36,60 @@ Owners add people under **Team**, and send each one a link to choose a password.
 
 When an update changes the database, the server first saves a copy next to it, named like `tymora.sqlite.before-v5`.
 
-Back up at any time. The server can keep running:
+#### Backups
+
+The server makes a backup every day and keeps the newest 14. Owners can see how they are doing in **Settings**. Set these in a file named `.env` next to `compose.yaml`, then run `docker compose up --detach`:
 
 ```sh
-docker compose run --rm -T tymora backup - > "tymora-$(date +%F).sqlite"
+# Encrypts every backup. Restoring one needs it, so keep a copy somewhere other than this server.
+TYMORA_BACKUP_PASSWORD=a-long-password-of-your-own
+# Where they go. Without this, a Docker volume that is hard to copy from. On Linux, the folder must be writable by user 1000.
+TYMORA_BACKUP_FOLDER=./backups
+# How many days to keep. 0 turns them off.
+TYMORA_BACKUP_KEEP=14
 ```
 
-The file holds everyone's time and password hashes, so keep it private, and keep a copy on another computer. It leaves out sign-ins.
+Copy that folder to another computer or disk too. A backup next to the database does not help if the disk fails.
+
+You can also make one at any time. The server can keep running:
+
+```sh
+docker compose run --rm -T tymora backup - > "tymora-$(date +%F).backup"
+```
+
+A backup holds everyone's time, password hashes, and two-factor keys, so keep it private if it is not encrypted. It leaves out sign-ins.
 
 Restoring checks the backup, then puts it in place of everything there now. It refuses while the server is running, and keeps the old database next to the new one:
 
 ```sh
 docker compose down
-docker compose run --rm -T tymora restore - < tymora-2026-12-24.sqlite
+docker compose run --rm -T tymora restore - < backups/tymora-2026-12-24.backup
 docker compose up --detach
 ```
 
 Everyone signs in again after a restore. Passwords and devices are as they were at the time of the backup, so stop again any device you had stopped since. Restoring also brings in a `data/tymora.sqlite` made without Docker.
 
 To keep a copy of only your own data, use **Settings → Download all your data**. It is a JSON file for you to read or use elsewhere, not a backup.
+
+### Two-factor sign-in
+
+Turn it on in **My profile**. Signing in then takes your password and a code from an authenticator app. Save the recovery codes, since each one gets you in once without your phone. Devices keep using their own tokens.
+
+If you lose both, an owner can turn it off for you under **Team**, or on the server:
+
+```sh
+docker compose run --rm tymora user two-factor-off you@example.com
+```
+
+### Deleting for good
+
+**Delete** in the timesheet only hides time, so you can undo it. To remove it completely:
+
+- **Delete for good**, on deleted time in Day, also removes the activity, notes, and commits recorded in it.
+- **Settings → Delete days for good** removes everything on the days you choose. You see how much first.
+- **Settings → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
+
+Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`tymora.sqlite.before-v8`) and a restore (`tymora.sqlite.before-restore-…`) stay until you remove them.
 
 ### Import from another time tracker
 
@@ -90,7 +125,7 @@ networks:
 
 - On a new server, make the first account with `docker compose run --rm tymora user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
 - Give VS Code and the CLI the same `https://` address.
-- Sign-in is a password only for now, so keep the address on a VPN or limit who can reach it.
+- Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code and the CLI, which only send a device token. An `ipAllowList` does not.
 
 ### Without Docker
@@ -121,6 +156,8 @@ npm run server
 | `DELETE /v1/entries/:id` | Undoes a decision |
 | `POST /v1/entries/import` | Adds up to 500 entries, and never changes one that is there. Safe to repeat |
 | `POST /v1/entries/remove` | Undoes up to 500 decisions |
+| `POST /v1/entries/:id/erase` | Deletes an entry for good, with what was recorded in it. Web sign-in only |
+| `POST /v1/erase` | Deletes everything of yours in a time range for good, or counts it with `preview`. Web sign-in only |
 
 The docs also cover sign-in, devices, people, clients, projects, tasks, plans, time off, and review. "Try it out" there changes your real data.
 
