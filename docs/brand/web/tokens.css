@@ -1,0 +1,14 @@
+/* Kavri's own colors, as its logo, banner, and social card use them. The web app's mint is the same one (MINT in look.ts). */
+:root {
+  --kavri-bg-canvas: #0E1513;
+  --kavri-bg-surface: #141A18;
+  --kavri-bg-sidebar: #0D2820;
+  --kavri-accent: #2CC5A7;
+  /* The accent for text and marks on a light background, where the bright one is too faint. */
+  --kavri-accent-ink: #187060;
+  /* The part of the ring that has not gone yet. */
+  --kavri-accent-dim: #1D5A4D;
+  --kavri-text-primary: #F3F7F5;
+  --kavri-text-muted: #9FB3AC;
+  --kavri-border: #28443B;
+}

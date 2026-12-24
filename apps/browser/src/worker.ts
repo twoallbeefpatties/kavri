@@ -159,7 +159,7 @@ async function show() {
           : label !== undefined
             ? ["●", `recording ${label}`]
             : ["", "not recording this page"];
-  await chrome.action.setBadgeBackgroundColor({ color: badge === "!" ? "#b42318" : "#0f766e" });
+  await chrome.action.setBadgeBackgroundColor({ color: badge === "!" ? "#b42318" : "#187060" });
   await chrome.action.setBadgeTextColor({ color: "#ffffff" });
   await chrome.action.setBadgeText({ text: badge });
   await chrome.action.setTitle({ title: `Kavri: ${title}` });

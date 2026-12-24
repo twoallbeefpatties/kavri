@@ -28,6 +28,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `commits.ts`, `view.ts`, `link.ts`, and `update.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/browser`: Chromium extension that records chosen sites. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
 - `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `link-changer.tsx` changes many entries, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
+- `docs/brand`: the logo, drawn once as SVG in `logo/`, and every icon made from it. Never change a PNG, an icon, or an app's copy by hand: change the drawing and run `node scripts/make-brand.mjs` (needs `rsvg-convert`), which writes them all. Its README says which goes where
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`, and `mcp` for AI agents (`mcp.ts`, no SDK)
 
 ## Status

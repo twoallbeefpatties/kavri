@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-only",
   "publisher": "kavri",
   "icon": "media/icon.png",
+  "galleryBanner": { "color": "#0E1513", "theme": "dark" },
   "private": true,
   "type": "module",
   "main": "./dist/extension.cjs",

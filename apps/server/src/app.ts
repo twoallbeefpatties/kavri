@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import fastifyStatic from "@fastify/static";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
@@ -287,9 +289,15 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
 
   if (webRoot) await app.register(fastifyStatic, { root: webRoot });
 
+  const iconFile = webRoot ? join(webRoot, "icon.svg") : undefined;
+  const icon = iconFile && existsSync(iconFile) ? readFileSync(iconFile) : undefined;
   await app.register(swaggerUi, {
     routePrefix: "/docs",
-    theme: { title: "Kavri API" },
+    theme: {
+      title: "Kavri API",
+      // Kavri's own icon, when the page is built. Without it the tab shows the one that comes with the docs.
+      ...(icon && { favicon: [{ filename: "icon.svg", rel: "icon", sizes: "any", type: "image/svg+xml", content: icon }] }),
+    },
     // The online validator would send the API description to another server.
     validatorUrl: false,
     uiConfig: { layout: "BaseLayout", docExpansion: "list", defaultModelsExpandDepth: -1 },

@@ -104,3 +104,17 @@ test("an owner who looks for new versions is told about one, once", async ({ pag
   await expect(page.locator("main h1")).toBeVisible();
   await expect(page.getByText("Kavri 0.3.0 is out.")).toHaveCount(0);
 });
+
+test("the page, a phone's home screen, and the API docs all get Kavri's icon", async ({ page, open, server }) => {
+  await open("timesheet");
+  const links = await page.locator("head link[rel~=icon], head link[rel=apple-touch-icon], head link[rel=manifest]").evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
+  expect(links).toHaveLength(4);
+  for (const link of links) expect([link, (await page.request.get(link)).status()]).toEqual([link, 200]);
+  const manifest = await (await page.request.get(`${server.url}/manifest.webmanifest`)).json();
+  for (const { src, type } of manifest.icons) expect((await page.request.get(`${server.url}${src}`)).headers()["content-type"]).toBe(type);
+  // The logo in the page is drawn, not a broken picture.
+  expect(await page.locator('img[src="/icon.svg"]').first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.goto(`${server.url}/docs/`);
+  const icon = await page.locator("head link[rel=icon]").first().evaluate((link: HTMLLinkElement) => link.href);
+  expect(await (await page.request.get(icon)).text()).toBe(await (await page.request.get(`${server.url}/icon.svg`)).text());
+});

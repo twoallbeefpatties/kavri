@@ -1,4 +1,9 @@
-# Kavri
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/kavri-logo-on-dark.svg">
+    <img src="docs/brand/logo/kavri-logo.svg" alt="Kavri" height="72">
+  </picture>
+</p>
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
