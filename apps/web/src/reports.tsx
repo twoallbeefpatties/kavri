@@ -1,18 +1,24 @@
-import { formatDuration, isWaiting, itemsOf, shortKey, type Range, type Review } from "@kavri/core";
+import { formatDuration, isWaiting, itemsOf, shortKey, type Range, type Review, type TimeEntry } from "@kavri/core";
 import { useEffect, useRef, useState } from "react";
-import { dateText, fullDate, longDate, timesOf } from "./format.js";
+import { LinkChanger } from "./link-changer.js";
+import { dateText, fullDate, longDate, moneyText, timesOf } from "./format.js";
 import {
+  amountOf,
   chunksOf,
   csvOf,
   daysOf,
+  filterParts,
   joinReviews,
   partsOf,
   periodOf,
   PERIODS,
   linkRowsOf,
+  NO_FILTER,
+  NO_LINK,
   rowsOf,
   sumOf,
   summaryOf,
+  type Filter,
   type Part,
   type PeriodKind,
   type ReportRow,
@@ -20,6 +26,7 @@ import {
 import { dayOf, shiftDay } from "./day.js";
 import { LinkText } from "./links.js";
 import { To, useShared } from "./shared.js";
+import { choicesOf } from "./work.js";
 import { liveItems } from "./week.js";
 
 type Kind = PeriodKind | "custom";
@@ -38,14 +45,18 @@ type Tab = keyof typeof TABS;
 /** Longer ranges would take many requests. */
 const MAX_DAYS = 731;
 
-export function ReportsPage() {
+/** `week` is a day of the week whose written summary should open, such as from the timesheet. */
+export function ReportsPage({ week = "" }: { week?: string }) {
+  const asked = /^\d{4}-\d{2}-\d{2}$/.test(week);
   const { api, now, stamp, onFail, catalog } = useShared();
   const [kind, setKind] = useState<Kind>("week");
-  const [date, setDate] = useState(() => new Date());
+  const [date, setDate] = useState(() => (asked ? dayOf(week) : new Date()));
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [who, setWho] = useState<"person" | "agent">("person");
-  const [tab, setTab] = useState<Tab>("key");
+  const [tab, setTab] = useState<Tab>(asked ? "summary" : "key");
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [loaded, setLoaded] = useState<Range & { review: Review }>();
   const latest = useRef(0);
 
@@ -77,8 +88,13 @@ export function ReportsPage() {
   const all = review ? partsOf([...itemsOf(review), ...liveItems(review, now)], { start, end }) : [];
   const parts = all.filter((part) => part.item.actor.type === who);
   const hasAgents = who === "agent" || all.some((part) => part.item.actor.type === "agent");
-  const sum = sumOf(parts);
+  const sum = sumOf(parts, catalog);
   const days = daysOf(parts);
+  // Filters are only on screen with the entries, so they count only there.
+  const shown = tab === "detail" ? filterParts(parts, filter, catalog) : parts;
+  const filtered = tab === "detail" && Object.values(filter).some(Boolean);
+  // What is out of sight is never changed.
+  const picked = tab === "detail" ? entriesIn(shown).filter(({ id }) => selected.has(id)) : [];
   const percent = sum.total ? Math.round((sum.accepted / sum.total) * 100) : 0;
   const isNow = now >= start && now < end;
 
@@ -98,7 +114,7 @@ export function ReportsPage() {
   }
   function save() {
     // The mark at the start tells Excel that names are UTF-8.
-    const url = URL.createObjectURL(new Blob(["\ufeff", csvOf(parts, catalog)], { type: "text/csv" }));
+    const url = URL.createObjectURL(new Blob(["\ufeff", csvOf(shown, catalog)], { type: "text/csv" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = `kavri-${dateText(start)}-to-${dateText(shiftDay(new Date(end), -1).getTime())}.csv`;
@@ -110,8 +126,8 @@ export function ReportsPage() {
     <>
       <div className="page-head">
         <h1>Reports</h1>
-        <button onClick={save} disabled={parts.length === 0}>
-          Export for spreadsheet
+        <button onClick={save} disabled={shown.length === 0}>
+          Export {filtered && "these "}for spreadsheet
         </button>
       </div>
 
@@ -220,6 +236,12 @@ export function ReportsPage() {
               <p>Average on those days</p>
               <strong className="big">{formatDuration(days.length ? sum.total / days.length : 0)}</strong>
             </div>
+            {sum.amount > 0 && (
+              <div>
+                <p>Billable</p>
+                <strong className="big">{moneyText(sum.amount, catalog.currency)}</strong>
+              </div>
+            )}
           </div>
 
           <div className="tabs" role="group" aria-label="Show time by">
@@ -232,7 +254,14 @@ export function ReportsPage() {
           {parts.length === 0 ? (
             <p className="empty">There is no time in these dates.</p>
           ) : tab === "detail" ? (
-            <Detail days={days} />
+            <>
+              <FilterBar filter={filter} onChange={setFilter} parts={shown} />
+              {shown.length === 0 ? (
+                <p className="empty">No entry matches.</p>
+              ) : (
+                <Detail days={daysOf(shown)} selected={selected} onSelect={setSelected} />
+              )}
+            </>
           ) : tab === "summary" ? (
             <Written
               key={`${start}-${end}-${who}`}
@@ -242,7 +271,7 @@ export function ReportsPage() {
               })}
             />
           ) : (
-            <Summary rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab) : linkRowsOf(parts, tab, catalog)} sum={sum} />
+            <Summary rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab, catalog) : linkRowsOf(parts, tab, catalog)} sum={sum} />
           )}
           {tab in { client: 1, project: 1, task: 1 } && sum.toReview > 0 && (
             <p className="muted footnote">Time to accept is placed by what it is probably for. You decide when you accept it.</p>
@@ -255,15 +284,57 @@ export function ReportsPage() {
           )}
         </>
       )}
+      {picked.length > 0 && <LinkChanger entries={picked} onDone={() => setSelected(new Set())} />}
     </>
   );
 }
 
-function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; toReview: number; total: number } }) {
+/** The saved entries among these, once each, since one that crosses midnight has a part on both days. */
+const entriesIn = (parts: readonly Part[]): TimeEntry[] => [
+  ...new Map(parts.flatMap(({ item }) => (item.status === "draft" ? [] : [[item.id, item] as const]))).values(),
+];
+
+function FilterBar({ filter, onChange, parts }: { filter: Filter; onChange: (filter: Filter) => void; parts: readonly Part[] }) {
+  const { catalog } = useShared();
+  const count = new Set(parts.map(({ item }) => item.id)).size;
+  const choice = (name: string, key: "projectId" | "workTypeId", none: string, list: readonly { id: string; name: string }[]) =>
+    list.length > 0 && (
+      <select aria-label={name} value={filter[key]} onChange={(event) => onChange({ ...filter, [key]: event.target.value })}>
+        <option value="">Any {name.toLowerCase()}</option>
+        <option value={NO_LINK}>{none}</option>
+        {list.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <div className="board-bar" role="search">
+      <input
+        type="search"
+        aria-label="Find entries"
+        placeholder="Repo, branch, task…"
+        value={filter.text}
+        maxLength={200}
+        onChange={(event) => onChange({ ...filter, text: event.target.value })}
+      />
+      {choice("Project", "projectId", "No project", choicesOf(catalog.projects, filter.projectId))}
+      {choice("Work type", "workTypeId", "No work type", choicesOf(catalog.workTypes, filter.workTypeId))}
+      <span className="muted" role="status">
+        {count} {count === 1 ? "entry" : "entries"}, {formatDuration(sumOf(parts).total)}
+      </span>
+    </div>
+  );
+}
+
+function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; toReview: number; total: number; amount: number } }) {
   const most = Math.max(...rows.map((row) => row.total));
   const width = (time: number) => ({ width: `${(time / most) * 100}%` });
   // With nothing to accept, the two columns would only repeat the time.
   const waits = sum.toReview > 0;
+  const { currency } = useShared().catalog;
+  const paid = sum.amount > 0;
   return (
     <div className="scroll framed">
       <table className="report">
@@ -274,6 +345,7 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
             <th scope="col" className="bars" aria-hidden="true" />
             {waits && <th scope="col">Accepted</th>}
             {waits && <th scope="col">To accept</th>}
+            {paid && <th scope="col">Amount</th>}
           </tr>
         </thead>
         <tbody>
@@ -298,6 +370,7 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
               </td>
               {waits && <td>{formatDuration(row.accepted)}</td>}
               {waits && <td>{formatDuration(row.toReview)}</td>}
+              {paid && <td>{row.amount > 0 && moneyText(row.amount, currency)}</td>}
             </tr>
           ))}
         </tbody>
@@ -308,6 +381,7 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
             <td className="bars" aria-hidden="true" />
             {waits && <td>{formatDuration(sum.accepted)}</td>}
             {waits && <td>{formatDuration(sum.toReview)}</td>}
+            {paid && <td>{moneyText(sum.amount, currency)}</td>}
           </tr>
         </tfoot>
       </table>
@@ -358,46 +432,91 @@ function Written({ text }: { text: string }) {
   );
 }
 
-function Detail({ days }: { days: { day: number; parts: Part[] }[] }) {
+function Detail(props: { days: { day: number; parts: Part[] }[]; selected: ReadonlySet<string>; onSelect: (selected: ReadonlySet<string>) => void }) {
+  const { days, selected, onSelect } = props;
+  const { catalog } = useShared();
+  const entries = entriesIn(days.flatMap(({ parts }) => parts));
+  const chosen = entries.filter(({ id }) => selected.has(id)).length;
+  const paid = days.some(({ parts }) => sumOf(parts, catalog).amount > 0);
+  const money = (cents: number) => <td>{cents > 0 && moneyText(cents, catalog.currency)}</td>;
+  const toggle = (id: string, on: boolean) => {
+    const next = new Set(selected);
+    if (on) next.add(id);
+    else next.delete(id);
+    onSelect(next);
+  };
   return (
     <div className="scroll framed">
       <table className="report text-2 text-3">
         <thead>
           <tr>
-            <th scope="col">Name</th>
+            <th scope="col">
+              <span className="pick">
+                <input
+                  type="checkbox"
+                  aria-label="Select all shown"
+                  disabled={entries.length === 0}
+                  checked={chosen > 0 && chosen === entries.length}
+                  ref={(box) => {
+                    if (box) box.indeterminate = chosen > 0 && chosen < entries.length;
+                  }}
+                  onChange={(event) => onSelect(new Set(event.target.checked ? entries.map(({ id }) => id) : []))}
+                />
+                Name
+              </span>
+            </th>
             <th scope="col">When</th>
             <th scope="col">Status</th>
             <th scope="col">Time</th>
+            {paid && <th scope="col">Amount</th>}
           </tr>
         </thead>
-        {days.map(({ day, parts }) => (
-          <tbody key={day}>
-            <tr className="day-row">
-              <th scope="rowgroup" colSpan={3}>
-                {longDate.format(day)}
-              </th>
-              <td>{formatDuration(sumOf(parts).total)}</td>
-            </tr>
-            {parts.map((part) => (
-              <tr key={`${part.item.id}-${part.start}`}>
-                <th scope="row">
-                  {shortKey(part.item.context.key)}
-                  <span className="part">
-                    {[part.item.context.branch, part.item.actor.type === "agent" && `by ${part.item.actor.id}`]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </span>
-                  <span className="part">
-                    <LinkText links={part.item} />
-                  </span>
+        {days.map(({ day, parts }) => {
+          const sum = sumOf(parts, catalog);
+          return (
+            <tbody key={day}>
+              <tr className="day-row">
+                <th scope="rowgroup" colSpan={3}>
+                  {longDate.format(day)}
                 </th>
-                <td>{timesOf(part)}</td>
-                <td>{isWaiting(part.item) ? "To accept" : "Accepted"}</td>
-                <td>{formatDuration(part.end - part.start)}</td>
+                <td>{formatDuration(sum.total)}</td>
+                {paid && money(sum.amount)}
               </tr>
-            ))}
-          </tbody>
-        ))}
+              {parts.map((part) => {
+                const { id, status, context, actor } = part.item;
+                return (
+                  <tr key={`${id}-${part.start}`}>
+                    <th scope="row">
+                      <span className="pick">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${shortKey(context.key)}, ${longDate.format(day)}, ${timesOf(part)}`}
+                          title={status === "draft" ? "It can be changed once it is saved" : undefined}
+                          disabled={status === "draft"}
+                          checked={selected.has(id)}
+                          onChange={(event) => toggle(id, event.target.checked)}
+                        />
+                        <span>
+                          {shortKey(context.key)}
+                          <span className="part">
+                            {[context.branch, actor.type === "agent" && `by ${actor.id}`].filter(Boolean).join(", ")}
+                          </span>
+                          <span className="part">
+                            <LinkText links={part.item} />
+                          </span>
+                        </span>
+                      </span>
+                    </th>
+                    <td>{timesOf(part)}</td>
+                    <td>{isWaiting(part.item) ? "To accept" : "Accepted"}</td>
+                    <td>{formatDuration(part.end - part.start)}</td>
+                    {paid && money(amountOf(part, catalog))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          );
+        })}
       </table>
     </div>
   );

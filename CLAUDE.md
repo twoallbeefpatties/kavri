@@ -9,30 +9,31 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
 - `docker compose up --build --detach` runs the server in the background, with its data in the `kavri_data` volume. Zach's real time is on a hosted server that runs the released image, not in this copy. Never run `down --volumes` on either, and use another project name (`-p`) and `KAVRI_PORT` for tests.
 - Publishing a GitHub release tagged like `v0.1.0` builds the image on ghcr.io (`release.yml`). `deploy/compose.yaml` runs it behind Traefik; keep it in step with `compose.yaml`.
+- `docker compose run --rm kavri check-backup` restores the newest backup and its copy into a temporary place, and says whether they work.
 - Add devices in the web app. `docker compose run --rm kavri device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
 - `npm run server -- device add <name>` works the same way without Docker. `npm run server` starts the server. These use the separate `data` folder.
 - `npm run dev -w @kavri/web` runs the page with live reload, using the server on port 4170.
 - `npm run package -w @kavri/cli` makes a standalone `apps/cli/dist/kavri` with Bun, fetched by `npx`.
 - `npm run package -w kavri-vscode` makes the installable `apps/vscode/dist/kavri.vsix`. Each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
-- `npm run test:browser` opens the pages in Chromium (`e2e/`), each test on its own server in memory. The first time, run `npx playwright install chromium --only-shell`. Run it after changing a page.
+- `npm run build` makes `apps/browser/dist`, which a browser loads as an unpacked extension.
+- `npm run test:browser` opens the pages in Chromium (`e2e/`), each test on its own server in memory. The first time, run `npx playwright install chromium`; the browser extension needs all of it, and its test is skipped without. Run it after changing a page.
 - Tests import the built packages, so run `npm run build` after changing `packages/`.
 
 ## Layout
 
-- `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review
+- `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review. `tracker.ts` has breaks, pauses, and timers as one device sees them, for VS Code and the browser
 - `packages/client`: disk queue and server calls for clients that run on Node
-- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `repos.ts` notices one repo under several names; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
-- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `tracker.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
-- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
-- `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`
+- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `repos.ts` notices one repo under several names; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
+- `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
+- `apps/browser`: Chromium extension that records chosen sites. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
+- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `link-changer.tsx` changes many entries, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
+- `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`, and `mcp` for AI agents (`mcp.ts`, no SDK)
 
 ## Status
 
-We are in the prototype phase. Its goal is to prove that automatic sessions are accurate enough to trust.
+The prototype is built: shared core, server, VS Code extension, web app, CLI. So is everything in `docs/plan.md`: copied backups, bulk changes, access limits, a calendar feed, rates, managing people, an MCP server, GitHub links, passkeys, and a browser extension.
 
-The prototype is built: shared core, server, VS Code extension, timesheet page (calendar, week, and day, with a timer and time added by hand), CLI.
-
-Next is two weeks of real use, checked against the list in the spec. Fix what gets in the way of the trial, and do not change how time is recorded unless the trial needs it. Zach chose to build the web app plan in the spec before the trial, so every page is real. Project members and more roles are not built. Do not start other v1 features until the trial passes.
+Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are accurate enough is still unproven, so take reports of wrong time seriously, and do not change how time is recorded without a reason from real use. The Reporting role, workspaces, sharing levels, and invoices are not built.
 
 ## Rules
 
@@ -55,28 +56,39 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - A timer takes the place of recorded activity at the same time.
 - A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under the person's idle time.
 - Idle time and the away limit belong to a person and are kept as a history in `idle_times` and `away_limits`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
+- A pause can say why (`reason`), and a `closed` mark says when VS Code was last seen open. Both only explain a gap: `closed` never ends or changes a session.
+- The browser extension sees only sites the person added, through access the browser gives for each. Never ask for access to all sites, add a content script, or send more than the repo or the site's name. `activeTab` is for the popup's suggestion only.
+- A merged pull request, like a commit, is only shown beside time. Never store it.
 - A `commit` mark is only shown beside time. Never turn commits into time or activity, since agents make them too, and never send more than the first line of the message.
 - Importing never changes an entry that is there. Entry IDs come from the line in the file, so a file can be imported again.
 - Device settings are `machine` scoped, so a repo cannot change them. Windows share what they must agree on through `state.json`.
 - An `automatic` entry is still recorded time: it gives way to anything a person saves, never to an import, and `#cutOut` keeps the rest of it. Whatever an edit cuts off is saved as deleted, or it would be accepted again.
 - Anything recorded that arrives late goes through `reopenAround`, which takes `automatic` entries near it back so they are worked out again. Retention clears `automatic`, since that time can no longer be worked out.
-- Time entered by hand replaces recorded time, but never another entry a person decided on. It counts as a correction, so the trial numbers never look better than they are.
+- Time entered by hand replaces recorded time, but never another entry a person decided on. It counts as a correction, so the numbers never look better than they are.
 - The served page allows no inline styles or scripts in HTML. Set styles through React.
 - Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
 - Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
 - Totals never count deleted time. Reports show accepted time and time to review side by side.
 - Two entries for the same person, or the same agent, never overlap.
 - Only `retention.ts` deletes recorded activity. It must never change time outside its range: refuse when something reaches across an edge, and put back the ends of timers and sessions that relied on what went. Old activity goes only once nothing in that stretch is left to accept, and never on a day the backup failed.
-- A right password without a needed code is `code_needed`. Any new way to sign in or set a password must call `checkCode`.
+- While two-factor is required, someone without it gets `two_factor_needed` everywhere except routes with `beforeTwoFactor`. Give that only to what setting it up needs.
+- A right password without a needed code is `code_needed`. Any new way to sign in or set a password must call `checkCode`. A passkey is the one exception, since the device checks its owner first: always require that check. A password set from a link removes all passkeys.
 - Refuse unknown API fields rather than dropping them.
 - Every endpoint needs a `summary` and a group in `API_GROUPS` (`app.ts`), so `/docs` stays complete.
 - Every read and change of time takes a person, from `request.caller`. Never read `events`, `marks`, or `entries` without one, and test new endpoints with two people. `null` means data from before the first account.
-- Owners cannot see other people's time, except accepted entries that person submitted for review on a project with `needsReview`. `VISIBLE` in `work.ts` is the only place that decides this.
-- The web app signs in with a cookie. Devices use tokens, which cannot reach accounts, devices, people, or the catalog. The one thing they read about work is `GET /v1/timer-tasks`.
+- Owners and admins cannot see other people's time, except accepted entries that person submitted for review on a project with `needsReview`. `VISIBLE` in `work.ts` is the only place that decides this.
+- The web app signs in with a cookie. Devices use tokens, which only add: no accounts, devices, people, catalog, or changes to entries, notes, or commits (`signInOnly`). They read `GET /v1/timer-tasks`, and time from the last two days (`checkRecent`).
+- An AI agent's token (`caller.agent`) is not a device's: it ends, reads 35 days, and only starts and stops timers and adds notes, under its own name unless `forPerson`. Check new endpoints for devices against `checkAgent` and `asItself`.
+- A GitHub token goes only to `api.github.com`. Never return it, log it, or put it in a backup.
+- `recordingOf`, which says when devices last recorded, is only for the person themselves.
+- What a person sees of the catalog comes from `work.catalog(person)`. Someone not on a `membersOnly` project gets "not found" for it, never "not allowed", and its repos do not join their time to it. What their own time is linked to stays visible to them.
+- Rates are a history in `project_rates`, sent only to people with `projects.manage`. Agent time and time to accept are never worth anything.
+- A meeting never becomes time by itself. Never store or log meeting names or the calendar's address, and never return the address. `calendar.ts` reads public HTTPS addresses only, and checks each redirect: keep that, or it can be used to reach the private network.
 - A start whose task is gone is saved without the task. Never refuse recorded time over a link.
-- Backups hold everyone's time. The server makes them each day and the command line at any time, but the web app only shows whether they work. Never let it read or download one. `backup.ts` must not open the database through `Store`, which upgrades it.
+- Backups hold everyone's time. The server makes them each day and the command line at any time, but the web app only shows whether they work. Never let it read or download one. A failed copy (`KAVRI_BACKUP_COPY`) counts as a failed backup, and a missing copy folder is never made. `backup.ts` must not open the database through `Store`, which upgrades it.
 - Zach hosts Kavri behind Traefik. Do not rely on fixed addresses or a direct connection.
-- Check permissions with `permissionsOf`, not role names.
+- Check permissions with `permissionsOf`, not role names. Anything that changes someone's account goes through `target` in `accounts.ts`, and any role given through `mayGive`. They use `mayManage`: only an owner may touch owners and admins, or an admin could take over the server.
+- Note every change to an account with `notePersonChange`, never with an email, link, or token. Never show owners or admins when someone's device connected, since that tells when they work.
 - Records link the way "How everything connects" in the spec says, in the database and on screen. Change the spec first if a link has to change.
 - Review is a setting on a project, off by default, and never on tasks. Time that no project asks to review never needs an OK. Call it review, not approval, and call drafts "to accept".
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
@@ -87,15 +99,19 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 
 ## Known gaps
 
-- A device token can read and change all of its own person's time, not only add to it.
-- Two-factor is optional, and an owner cannot require it of others. Passkeys are not built. The keys for authenticator codes are readable in the database, since the server needs them.
+- A stolen device token can still add activity and timers for any day, and read the last two days.
+- The keys for authenticator codes and people's GitHub tokens are readable in the database, since the server needs them. Backups leave out the GitHub tokens.
+- Passkeys are untried on real devices and behind Traefik, and GitHub with a real account.
+- Sessions of one AI agent that run side by side share a timer.
+- The browser extension keeps its token in the browser's storage, unencrypted. Where the browser cannot tell when the computer was last used, such as on some Linux desktops, an open page can count with nobody there.
 - Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes.
-- Everyone signed in sees the names of all clients, projects, tasks, and people. Project members would limit that.
+- Projects are visible to everyone until an owner limits them. Names of work types are always visible.
+- Calendar addresses are readable in the database, and calendars on a private network cannot be read.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
-- Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and nothing copies them to another computer.
+- Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and copied to another disk only when `KAVRI_BACKUP_COPY` is.
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
 - No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.

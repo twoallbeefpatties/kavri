@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
 import type { Actor } from "@kavri/core";
+import { hashPassword } from "../apps/server/dist/access.js";
 import { buildApp } from "../apps/server/dist/app.js";
 import { Store } from "../apps/server/dist/store.js";
 
@@ -12,9 +13,25 @@ export const NOW = Date.UTC(2026, 0, 7, 15);
 export const MONDAY = "2026-01-05";
 export const TUESDAY = "2026-01-06";
 
+export const PASSWORD = "correct horse battery";
+const passwordHash = await hashPassword(PASSWORD);
 const webRoot = fileURLToPath(new URL("../apps/web/dist", import.meta.url));
 const person: Actor = { type: "person" };
-const at = (day: string, time: string) => Date.parse(`${day}T${time}:00Z`);
+export const at = (day: string, time: string) => Date.parse(`${day}T${time}:00Z`);
+
+/** What any calendar address answers with: one meeting on Monday, in time that nothing covers. */
+const CALENDAR = [
+  "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VEVENT", "UID:one", "DTSTAMP:20260101T000000Z",
+  "DTSTART:20260105T130000Z", "DTEND:20260105T133000Z", "SUMMARY:Planning", "END:VEVENT", "END:VCALENDAR", "",
+].join("\r\n");
+
+/** What GitHub answers: one pull request merged on Monday, and one issue. */
+const askGitHub = async (path: string) => {
+  const merged = { html_url: "https://github.com/me/app/pull/12", title: "Round totals once", pull_request: { merged_at: "2026-01-05T10:05:00Z" } };
+  if (path === "/user") return { code: 200, body: { login: "ann" } };
+  if (path.startsWith("/search/")) return { code: 200, body: { items: path.includes("2026-01-05T00") ? [merged] : [] } };
+  return path === "/repos/me/app/issues/7" ? { code: 200, body: { title: "Totals are off by a cent" } } : { code: 404, body: {} };
+};
 
 /**
  * A server of its own for each test, on any free port and in memory, so it can never reach a real copy.
@@ -22,18 +39,18 @@ const at = (day: string, time: string) => Date.parse(`${day}T${time}:00Z`);
  */
 async function start() {
   const store = new Store(":memory:");
-  const app = await buildApp({ store, webRoot, now: () => NOW });
+  const app = await buildApp({ store, webRoot, now: () => NOW, readCalendar: async () => CALENDAR, askGitHub });
   const made = NOW - 30 * DAY;
-  const me = store.createUser({ name: "Ann Example", email: "ann@example.com", role: "owner", passwordHash: "x" }, made)!;
+  const me = store.createUser({ name: "Ann Example", email: "ann@example.com", role: "owner", passwordHash }, made)!;
   const sam = store.createUser({ name: "Sam Example", email: "sam@example.com", role: "user", passwordHash: "x" }, made)!;
   const { device } = store.createDevice("laptop", me.id);
 
   const client = store.work.addClient({ name: "Acme", contact: "contact@example.com" }, made);
   const open = store.work.addProject({ name: "Open project", repos: ["github.com/me/app"] }, made);
   const strict = store.work.addProject({ name: "Strict project", clientId: client, repos: ["github.com/acme/site"], needsReview: true }, made);
-  store.work.addWorkType("Design", made);
-  store.work.addTask({ name: "Reminder emails", projectId: strict, personId: me.id, column: "doing" }, made);
-  store.work.addTask({ name: "Release image", projectId: open, personId: sam.id, column: "done" }, made);
+  store.work.addWorkType({ name: "Design" }, made);
+  store.work.addTask(me.id, { name: "Reminder emails", projectId: strict, personId: me.id, column: "doing" }, made);
+  store.work.addTask(me.id, { name: "Release image", projectId: open, personId: sam.id, column: "done" }, made);
   store.work.setPlan({ personId: me.id, projectId: open, week: MONDAY, hours: 20 });
   store.work.askTimeOff({ id: me.id, reviewer: true }, { kind: "Vacation", firstDay: "2026-01-19", lastDay: "2026-01-20" }, made);
 
@@ -60,13 +77,26 @@ async function start() {
   );
 
   await app.listen({ host: "127.0.0.1", port: 0 });
-  return { app, store, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, cookie: store.signIn(me.id, NOW) };
+  return { app, store, me: me.id, sam: sam.id, open, strict, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, cookie: store.signIn(me.id, NOW) };
 }
 
-/** Opens a page of the app, signed in, at a fixed moment. A test fails if the page throws or logs an error. */
-export const test = base.extend<{ open: (hash: string) => Promise<void> }>({
-  open: async ({ page, context }, use) => {
-    const { app, store, url, cookie } = await start();
+type Server = Awaited<ReturnType<typeof start>>;
+
+/**
+ * `open` opens a page of the app, signed in, at a fixed moment. A test fails if the page throws or logs an error.
+ * `server` is there to change what is on it first.
+ */
+export const test = base.extend<{ server: Server; open: (hash: string) => Promise<void> }>({
+  server: async ({}, use) => {
+    const server = await start();
+    await use(server);
+    // Chromium opens connections it may never use, and closing would wait for them.
+    const closed = server.app.close();
+    server.app.server.closeAllConnections();
+    await closed;
+    server.store.close();
+  },
+  open: async ({ page, context, server: { url, cookie } }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
@@ -78,11 +108,6 @@ export const test = base.extend<{ open: (hash: string) => Promise<void> }>({
       await expect(page.getByText("Loading…")).toHaveCount(0);
     });
     await page.close();
-    // Chromium opens connections it may never use, and closing would wait for them.
-    const closed = app.close();
-    app.server.closeAllConnections();
-    await closed;
-    store.close();
     expect(errors).toEqual([]);
   },
 });

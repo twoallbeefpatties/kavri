@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { RefusedError, type Api, type Me } from "./api.js";
 import { PasswordInput, Screen } from "./screen.js";
+import { hasPasskeys, signInWithPasskey } from "./passkeys.js";
 import { fieldsOf, Problem, useAction } from "./ui.js";
 
 interface Props {
@@ -61,7 +62,7 @@ export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
         </form>
         <details>
           <summary>Lost your phone?</summary>
-          <p>Use a recovery code. Without one, ask an owner to turn off two-factor for you under Team. If that is you, run this on the server:</p>
+          <p>Use a recovery code. Without one, ask an owner or admin to turn off two-factor for you under Team. If that is you, run this on the server:</p>
           <pre>docker compose run --rm kavri user two-factor-off {waiting.email}</pre>
         </details>
       </Screen>
@@ -97,10 +98,15 @@ export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
         <button className="primary" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
+        {hasPasskeys() && (
+          <button type="button" disabled={busy} onClick={() => void run(async () => onDone(await signInWithPasskey(api)))}>
+            Use a passkey
+          </button>
+        )}
       </form>
       <details>
         <summary>Forgot your password?</summary>
-        <p>Ask an owner of this server for a new link. If that is you, run this on the server:</p>
+        <p>Ask an owner or admin of this server for a new link. If that is you, run this on the server:</p>
         <pre>docker compose run --rm kavri user link you@example.com</pre>
       </details>
     </Screen>
@@ -150,7 +156,7 @@ export function SetUp({ api, allowed, onDone }: Props & { allowed: boolean }) {
   );
 }
 
-/** Opened from a link that an owner sends, to join or to replace a forgotten password. */
+/** Opened from a link that an owner or admin sends, to join or to replace a forgotten password. */
 export function Join({ api, token, onDone }: Props & { token: string }) {
   const [person, setPerson] = useState<{ name: string; email: string; twoFactor: boolean }>();
   const lookup = useAction();

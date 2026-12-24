@@ -78,6 +78,45 @@ export async function loadTasks(connection: Connection): Promise<Failure | Timer
   return { status: "unavailable", message: `Unexpected answer from the server (${reply.code})` };
 }
 
+/** What a token may do. */
+export interface TokenRights {
+  readDays: number;
+  agent?: { id: string; forPerson: boolean; expiresAt: number };
+}
+
+export interface Worked {
+  start: number;
+  end?: number;
+  label: string;
+  branch?: string;
+  project?: string;
+  task?: { key: string; name: string };
+  workType?: string;
+  agent?: string;
+  toAccept: boolean;
+}
+
+export interface Worklog {
+  time: Worked[];
+  running: Worked[];
+  notes: { at: number; text: string; agent?: string }[];
+  commits: { at: number; label: string; subject: string }[];
+}
+
+export async function tokenRights(connection: Connection): Promise<Failure | TokenRights> {
+  const reply = await request(connection, "v1/device", {});
+  if ("status" in reply) return reply;
+  if (reply.code === 200 && typeof reply.body?.readDays === "number") return reply.body;
+  return { status: "unavailable", message: reply.code === 404 ? "The server is too old for this. Update it first" : `Unexpected answer from the server (${reply.code})` };
+}
+
+export async function loadWorklog(connection: Connection, from: number, to: number): Promise<Failure | Worklog> {
+  const reply = await request(connection, `v1/worklog?from=${from}&to=${to}`, {});
+  if ("status" in reply) return reply;
+  if (reply.code === 200 && Array.isArray(reply.body?.time)) return reply.body;
+  return { status: "unavailable", message: String(reply.body?.error?.message ?? `Unexpected answer from the server (${reply.code})`) };
+}
+
 /** What a repo is called here, and the ID of its first commit. */
 export interface RepoId {
   key: string;
@@ -109,6 +148,8 @@ async function request(
       headers: { ...init.headers, authorization: `Bearer ${token}` },
       // Never carry the token or activity to an address the user did not enter.
       redirect: "error",
+      // In a browser, the token alone says who this is, not whoever is signed in there.
+      credentials: "omit",
       signal: AbortSignal.timeout(timeoutMs),
     });
     const serverTime = Date.parse(response.headers.get("date") ?? "");

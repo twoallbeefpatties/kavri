@@ -9,9 +9,15 @@ export interface Caller {
   deviceId: string;
   /** Set when a person signed in, and missing for a device. */
   signIn?: string;
+  /** Set for an AI agent's token. It records only as itself, unless it may use the person's timer too. */
+  agent?: { id: string; forPerson: boolean; expiresAt: number };
 }
 
 declare module "fastify" {
+  interface FastifyContextConfig {
+    /** Works before someone has turned on two-factor on a server that requires it. */
+    beforeTwoFactor?: boolean;
+  }
   interface FastifyRequest {
     caller: Caller;
   }

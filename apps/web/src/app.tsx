@@ -3,6 +3,7 @@ import { Api, type Me } from "./api.js";
 import { Join, SetUp, SignIn } from "./sign-in.js";
 import { Screen } from "./screen.js";
 import { TimesheetPage } from "./timesheet.js";
+import { TwoFactorCard } from "./two-factor.js";
 import { useAction, Problem } from "./ui.js";
 import { useLook } from "./use-look.js";
 
@@ -50,6 +51,9 @@ export function App() {
       </Screen>
     );
   }
+  if (auth.me?.needsTwoFactor) {
+    return <NeedsTwoFactor me={auth.me} onDone={enter} onSignOut={() => void api.signOut().then(() => leave(), () => leave())} onFail={() => leave()} />;
+  }
   if (auth.me) {
     return (
       <TimesheetPage key={auth.me.id} api={api} me={auth.me} onMe={enter} look={look} onLook={changeLook} onSignOut={leave} />
@@ -57,4 +61,25 @@ export function App() {
   }
   if (auth.needsSetup) return <SetUp api={api} allowed={auth.canSetUp} onDone={enter} />;
   return <SignIn api={api} notice={notice} onDone={enter} />;
+}
+
+/** The server requires two-factor. The page opens only after the recovery codes were shown, since that happens once. */
+function NeedsTwoFactor({ me, onDone, onSignOut, onFail }: { me: Me; onDone: (me: Me) => void; onSignOut: () => void; onFail: () => void }) {
+  const [ready, setReady] = useState<Me>();
+  return (
+    <Screen title="One more step">
+      <p className="muted">This server asks everyone for a code from their phone when they sign in, as well as a password.</p>
+      <TwoFactorCard api={api} me={ready ?? me} onMe={setReady} onFail={onFail} />
+      <div className="group">
+        {ready && (
+          <button className="primary" onClick={() => onDone({ ...ready, needsTwoFactor: false })}>
+            Open Kavri
+          </button>
+        )}
+        <button className="link" onClick={onSignOut}>
+          Sign out
+        </button>
+      </div>
+    </Screen>
+  );
 }

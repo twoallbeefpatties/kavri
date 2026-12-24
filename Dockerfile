@@ -8,6 +8,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/client/package.json packages/client/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY apps/browser/package.json apps/browser/
 COPY apps/cli/package.json apps/cli/
 COPY apps/vscode/package.json apps/vscode/
 
@@ -31,7 +32,7 @@ COPY --from=deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/web/dist apps/web/dist
-RUN mkdir -m 700 /data /backups && chown node:node /data /backups
+RUN mkdir -m 700 /data /backups /backup-copy && chown node:node /data /backups /backup-copy
 USER node
 VOLUME /data /backups
 EXPOSE 4170

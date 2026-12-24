@@ -1,4 +1,5 @@
 import type { Links } from "./links.js";
+import type { Stop } from "./presence.js";
 import type { Timer } from "./timers.js";
 import type { Actor, Session, Timestamp, WorkContext } from "./types.js";
 
@@ -73,6 +74,8 @@ export interface Review {
   /** When nobody was at the person's computers, and when one saw them come back. Missing from an older server. */
   away?: Range[];
   returns?: Timestamp[];
+  /** When recording stopped, and why. A server without this refuses marks that say so. */
+  stops?: Stop[];
 }
 
 /** One line of a day: time still to review, or a decision already made. */
@@ -84,7 +87,7 @@ export const isWaiting = (item: Item): boolean => item.status === "draft" && ite
 /** Time that was only recorded, so what a person enters takes its place. */
 export const isRecorded = (item: Item): boolean => item.status === "draft" || item.automatic === true;
 
-/** Few people work this long without a break. A guess, to be set by what the trial shows. */
+/** Few people work this long without a break. A guess, to be set by real use. */
 export const LONG_MS = 5 * 3_600_000;
 
 /**

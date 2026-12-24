@@ -14,11 +14,17 @@ let store: Store;
 let app: FastifyInstance;
 let token: string;
 let deviceId: string;
+let person: string;
+let web: { cookie: string };
 
 beforeEach(async () => {
   store = new Store(":memory:");
   app = await buildApp({ store, now: () => T0 + 300 * MIN });
-  const created = store.createDevice("laptop");
+  person = store.createUser({ name: "Zach", email: "zach@example.com", role: "owner", passwordHash: "x" }, T0)!.id;
+  web = { cookie: `kavri_session=${store.signIn(person, T0 + 300 * MIN)}` };
+  // A project that needs review, so recorded time waits to be accepted.
+  store.work.addProject({ name: "App", repos: ["github.com/owner/repo", "Client call", "Other"], needsReview: true }, T0);
+  const created = store.createDevice("laptop", person);
   token = created.token;
   deviceId = created.device.id;
 });
@@ -58,13 +64,13 @@ const accepted = (startMinute: number, endMinute: number, extra: object = {}) =>
 });
 
 const put = (id: string, payload: object) =>
-  app.inject({ method: "PUT", url: `/v1/entries/${id}`, headers: { authorization: `Bearer ${token}` }, payload });
+  app.inject({ method: "PUT", url: `/v1/entries/${id}`, headers: web, payload });
 
 /** The day as minutes: drafts, then entries. */
 const review = async (fromMinute = -60, toMinute = 600) => {
   const response = await app.inject({
     url: `/v1/review?from=${T0 + fromMinute * MIN}&to=${T0 + toMinute * MIN}`,
-    headers: { authorization: `Bearer ${token}` },
+    headers: web,
   });
   const minutes = (items: { start: number; end: number }[]) =>
     items.map((item) => [(item.start - T0) / MIN, (item.end - T0) / MIN]);
@@ -83,7 +89,7 @@ describe("access", () => {
       const remove = await app.inject({ method: "DELETE", url: "/v1/entries/x", headers });
       expect([get, post, review, put, remove].map((r) => r.statusCode)).toEqual([401, 401, 401, 401, 401]);
     }
-    expect(store.eventsBetween(null, 0, T0 * 2)).toEqual([]);
+    expect(store.eventsBetween(person, 0, T0 * 2)).toEqual([]);
   });
 
   it("stops a revoked device at once", async () => {
@@ -114,7 +120,7 @@ describe("activity", () => {
   });
 
   it("keeps the same event ID from two devices", async () => {
-    const other = store.createDevice("desktop").token;
+    const other = store.createDevice("desktop", person).token;
     await send([event("a", 0)]);
     expect((await send([event("a", 5)], other)).json().added).toBe(1);
     expect((await read()).json().sessions[0]).toMatchObject({ eventCount: 2, durationMs: 5 * MIN });
@@ -162,7 +168,7 @@ describe("review", () => {
     await put("gone", accepted(0, 10, { status: "deleted", corrected: true }));
     expect((await review()).drafts).toEqual([[50, 60]]);
     const undo = () =>
-      app.inject({ method: "DELETE", url: "/v1/entries/gone", headers: { authorization: `Bearer ${token}` } });
+      app.inject({ method: "DELETE", url: "/v1/entries/gone", headers: web });
     expect((await undo()).json()).toEqual({ removed: true });
     expect((await undo()).json()).toEqual({ removed: false });
     expect(await review()).toMatchObject({ drafts: [[0, 10], [50, 60]], entries: [] });
@@ -267,7 +273,7 @@ describe("timers and notes", () => {
 
     await put("one", accepted(5, 15));
     expect((await review()).drafts).toEqual([[0, 5], [15, 20]]);
-    await app.inject({ method: "DELETE", url: "/v1/entries/one", headers: headers() });
+    await app.inject({ method: "DELETE", url: "/v1/entries/one", headers: web });
     expect((await review()).drafts).toEqual(stopped.drafts);
   });
 
@@ -288,6 +294,16 @@ describe("timers and notes", () => {
     const { drafts, body } = await review();
     expect(drafts).toEqual([[0, 5], [13, 16]]);
     expect([body.away, body.returns]).toEqual([[{ start: T0 + 5 * MIN, end: T0 + 13 * MIN }], [T0 + 13 * MIN]]);
+  });
+
+  it("says why recording stopped, and closing the editor changes no time", async () => {
+    await send([event("a", 0), event("b", 5), event("c", 9), event("d", 12)]);
+    await post([mark("closed", 5)]);
+    expect((await review()).drafts).toEqual([[0, 12]]);
+    await post([mark("pause", 5, { reason: "skipped" }), mark("pause", 12)]);
+    const { drafts, body } = await review();
+    expect(drafts).toEqual([[0, 5], [9, 12]]);
+    expect(body.stops).toEqual([{ at: T0 + 5 * MIN, why: "closed" }, { at: T0 + 5 * MIN, why: "skipped" }, { at: T0 + 12 * MIN, why: "off" }]);
   });
 
   it("keeps a break shorter than the away limit", async () => {
@@ -326,6 +342,8 @@ describe("timers and notes", () => {
     ["a note with a target", mark("note", 0, { target: "x" })],
     ["an unknown kind", mark("nap", 0)],
     ["an unknown field", mark("stop", 0, { reason: "x" })],
+    ["a stop with a reason", mark("stop", 0, { reason: "paused" })],
+    ["a pause with an unknown reason", mark("pause", 0, { reason: "bored" })],
     ["an agent with no ID", mark("stop", 0, { actor: { type: "agent" } })],
   ])("refuses %s and saves nothing", async (_name, bad) => {
     expect((await post([mark("start", 1), bad])).statusCode).toBe(400);
@@ -347,7 +365,7 @@ describe("bad requests", () => {
     const response = await send([event("good", 1), ...events].slice(events.length === 0 ? 1 : 0));
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toBeTruthy();
-    expect(store.eventsBetween(null, 0, T0 * 2)).toEqual([]);
+    expect(store.eventsBetween(person, 0, T0 * 2)).toEqual([]);
   });
 
   it("refuses backwards and very long ranges", async () => {

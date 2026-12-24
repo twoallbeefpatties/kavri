@@ -149,8 +149,9 @@ function BackupState() {
   const { now } = useShared();
   const backups = useLoad("backups", (api) => api.backups());
   if (!backups) return null;
-  const { on, encrypted, keep, count, last, failed } = backups;
-  const late = on && last !== null && now - last > LATE_MS;
+  const { on, encrypted, keep, count, last, failed, copy } = backups;
+  const isLate = (at: number | null) => at !== null && now - at > LATE_MS;
+  const late = on && isLate(last);
   return (
     <section className="card">
       <h2>Backups</h2>
@@ -170,9 +171,32 @@ function BackupState() {
               {encrypted
                 ? "They are encrypted. Restoring one needs the backup password, so keep it somewhere other than this server."
                 : "They are not encrypted. Set KAVRI_BACKUP_PASSWORD on the server to change that."}
-              {" "}A backup on the same disk does not help if the disk fails, so keep a copy elsewhere too.
             </span>
           </p>
+          {!copy ? (
+            <p>
+              No second copy.
+              <span className="sub">
+                A backup on the same disk does not help if the disk fails. Set KAVRI_BACKUP_COPY on the server to a folder on
+                another disk or computer, and each one is copied there too.
+              </span>
+            </p>
+          ) : (
+            <>
+              {(copy.failed || copy.sameDisk || isLate(copy.last)) && (
+                <p className="problem" role="alert">
+                  {copy.failed
+                    ? "The last backup could not be copied to the second folder. The server's log says why."
+                    : copy.sameDisk
+                      ? "The second folder seems to be on the same disk as the backups, so one failure could take both. Check that the other disk is connected."
+                      : "Nothing was copied to the second folder in the last two days."}
+                </p>
+              )}
+              <p>
+                {copy.last === null ? "Nothing in the second folder yet." : `Newest copy in the second folder: ${dateAndClock.format(copy.last)}.`}
+              </p>
+            </>
+          )}
         </>
       )}
     </section>

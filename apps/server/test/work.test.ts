@@ -579,7 +579,7 @@ it("keeps every timer, note, and task link when commits are allowed", () => {
     expect(upgraded.timerMarks("u")).toMatchObject([{ kind: "start", taskId: "t", context: { key: "app", branch: "main" } }, { kind: "stop" }]);
     upgraded.close();
     const after = new DatabaseSync(path);
-    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null })));
+    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null, reason: null })));
     after.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });

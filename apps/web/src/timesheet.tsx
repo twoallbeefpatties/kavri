@@ -7,6 +7,7 @@ import {
   total,
   type Commit,
   type Item,
+  type Links,
   type Note,
   type Range,
   type Review,
@@ -31,6 +32,7 @@ import {
   splitItem,
   undoOf,
   type Change,
+  type MergePlan,
   type SavePlan,
   type TimeFields,
 } from "./day.js";
@@ -41,7 +43,9 @@ import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
 import { DevicesPage } from "./devices.js";
 import { ForecastPage } from "./forecast.js";
+import { LastWeek } from "./last-week.js";
 import { MergeBar } from "./merge-bar.js";
+import { QuietNotice } from "./quiet-notice.js";
 import { ReportsPage } from "./reports.js";
 import { ReviewBar, ReviewPage } from "./review.js";
 import { ProfilePage, SettingsPage } from "./settings.js";
@@ -53,7 +57,7 @@ import { TeamPage } from "./team.js";
 import { TimeForm, type Editing } from "./time-form.js";
 import { TimeOffPage } from "./time-off.js";
 import { correctionMark, TimerPanel, useTimerMarks, type Correction } from "./timer.js";
-import { Dialog, fieldsOf, Problem, useAction } from "./ui.js";
+import { Dialog, fieldsOf, messageOf, Problem, useAction } from "./ui.js";
 import { usePlace } from "./use-look.js";
 import { liveItems, overlapping, recentRange, tonesOf, weekOf } from "./week.js";
 import { linksOf, mondayText, NOTHING, reviewOver, type Catalog, type ProjectReview } from "./work.js";
@@ -80,6 +84,8 @@ interface Message {
   changes?: Change[];
   /** Undoes a change to a note or commit. */
   correction?: Correction;
+  /** Undoes anything else. */
+  undo?: () => Promise<unknown>;
 }
 
 const isMine = (item: { actor: Item["actor"] }) => item.actor.type === "person";
@@ -92,7 +98,6 @@ const problemOf = (plan: Exclude<SavePlan, { change: unknown }>) => {
     ? `This overlaps time you deleted: ${name}. Undo that first, in the Day view.`
     : `This overlaps ${name}.`;
 };
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
 
 /** The whole signed-in page. It holds the timer and changes to time, which work from anywhere in it. */
 export function TimesheetPage(props: {
@@ -145,6 +150,8 @@ export function TimesheetPage(props: {
     },
     [onSignOut],
   );
+
+  const tell = useCallback((text: string, undo?: () => Promise<unknown>) => setMessage({ text, ...(undo && { undo }) }), []);
 
   const signOut = () => void api.signOut().then(() => onSignOut(), fail);
 
@@ -348,7 +355,12 @@ export function TimesheetPage(props: {
       return { text: "Undone" };
     });
 
-  const fillGap = (gap: Range, like: Item) =>
+  /** Only ever on the person's word, since a calendar does not prove that they were there. */
+  const countMeeting = (meeting: Range) => {
+    const workType = loaded?.catalog.workTypes.find(({ name, archived }) => !archived && /^meetings?$/i.test(name.trim()));
+    return fillGap(meeting, { context: { key: "Meeting" }, ...(workType && { workTypeId: workType.id }) });
+  };
+  const fillGap = (gap: Range, like: Pick<Item, "context"> & Links) =>
     change(async () => {
       const plan = planSave(undefined, { context: like.context, links: linksOf(like), ...gap }, items, {
         now: Date.now(),
@@ -359,6 +371,15 @@ export function TimesheetPage(props: {
       await api.save(plan.change.saved, plan.replaces);
       return { text: `Counted ${formatDuration(gap.end - gap.start)} as ${shortKey(like.context.key)}`, changes: [plan.change] };
     });
+
+  const merge = (plan: MergePlan, context: WorkContext, text: string) => {
+    const { entry, replaces } = mergedEntry(plan, context, newId);
+    void change(async () => {
+      await api.save(entry, replaces);
+      const before = plan.covered.filter((item): item is TimeEntry => item.status !== "draft");
+      return { text, changes: [{ saved: entry, before }] };
+    });
+  };
 
   const split = (item: Item, at: number, second: Parameters<typeof splitItem>[2]) => {
     setSplitting(undefined);
@@ -451,11 +472,12 @@ export function TimesheetPage(props: {
     stamp: loaded,
     refresh: load,
     onFail: fail,
+    tell,
     startTimer,
   };
   const pages = {
     review: <ReviewPage />,
-    reports: <ReportsPage />,
+    reports: <ReportsPage key={item} week={item} />,
     dashboards: <DashboardsPage key={item} item={item} />,
     forecast: <ForecastPage />,
     timeoff: <TimeOffPage />,
@@ -489,7 +511,7 @@ export function TimesheetPage(props: {
         {place !== "timesheet" && alert}
         {place in pages && (loaded ? pages[place as keyof typeof pages] : !problem && <p className="muted">Loading…</p>)}
         {place === "devices" && <DevicesPage api={api} now={now} onFail={fail} />}
-        {place === "team" && <TeamPage api={api} me={me} onFail={fail} />}
+        {place === "team" && <TeamPage key={item} item={item} />}
         {place === "settings" && <SettingsPage look={look} section={item} onChange={onLook} onMe={props.onMe} />}
         {place === "profile" && (
           <ProfilePage api={api} me={me} onMe={props.onMe} onSignOut={signOut} onFail={fail} />
@@ -566,6 +588,8 @@ export function TimesheetPage(props: {
             {alert}
             {!review && !problem && <p className="muted">Loading…</p>}
             <div className={stale ? "stale" : undefined} inert={stale} aria-busy={stale}>
+            <QuietNotice />
+            <LastWeek />
             {review && review.rejected > 0 && <ClockNotice review={review} />}
             {drafts.length > 0 && (
               <div className="to-review">
@@ -604,6 +628,7 @@ export function TimesheetPage(props: {
                   commits={review.commits.filter((commit) => commit.at >= day.start && commit.at < day.end)}
                   away={review.away ?? []}
                   returns={review.returns ?? []}
+                  stops={review.stops ?? []}
                   running={review.running.filter((timer) => timer.start < day.end && now > day.start)}
                   selected={selected}
                   reviewOf={reviewOf}
@@ -619,7 +644,12 @@ export function TimesheetPage(props: {
                     setMessage(undefined);
                     setSplitting(item);
                   }}
+                  onJoin={(before, after) => {
+                    const joined = planMerge([before, after], items);
+                    if (joined) merge(joined, after.context, "Joined");
+                  }}
                   onFill={fillGap}
+                  onMeeting={countMeeting}
                   onAdd={(gap) => edit(gap)}
                   onDecide={decideOn}
                   onAcceptAll={acceptAll}
@@ -658,6 +688,19 @@ export function TimesheetPage(props: {
             {message.text}
             {message.changes && (
               <button disabled={busy} onClick={() => takeBack(message.changes!)}>
+                Undo
+              </button>
+            )}
+            {message.undo && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  change(async () => {
+                    await message.undo!();
+                    return { text: "Undone" };
+                  })
+                }
+              >
                 Undo
               </button>
             )}
@@ -706,13 +749,7 @@ export function TimesheetPage(props: {
           busy={busy}
           onCancel={() => setSelected(new Set())}
           onMerge={(context) => {
-            if (!plan) return;
-            const { entry, replaces } = mergedEntry(plan, context, newId);
-            void change(async () => {
-              await api.save(entry, replaces);
-              const before = plan.covered.filter((item): item is TimeEntry => item.status !== "draft");
-              return { text: "Merged", changes: [{ saved: entry, before }] };
-            });
+            if (plan) merge(plan, context, "Merged");
           }}
         />
       )}

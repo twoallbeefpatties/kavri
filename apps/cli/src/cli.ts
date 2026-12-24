@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { configFolder, DEFAULT_URL, readConnection, saveConnection, savedTasks, saveTasks, type Env } from "./config.js";
 import { gitContext } from "./git.js";
+import { createMcp } from "./mcp.js";
 
 export const usage = `Usage:
   kavri connect [url]      Save the server address and a device token
@@ -24,6 +25,7 @@ export const usage = `Usage:
   kavri status             Show the timer
   kavri note <text>        Add a note to your day
   kavri tasks              List tasks that are not done, the likeliest first
+  kavri mcp                Let an AI agent use Kavri, over standard input and output
 
 Without a label, start uses the git repo and branch you are in.
 
@@ -49,6 +51,8 @@ export interface Io {
   /** Reads the token without showing it. */
   readToken: (prompt: string) => Promise<string>;
   now?: () => number;
+  /** Standard input, line by line. */
+  lines?: () => AsyncIterable<string>;
 }
 
 class UsageError extends Error {}
@@ -106,6 +110,9 @@ async function dispatch(args: string[], io: Io): Promise<number> {
     case "tasks":
       if (text) throw new UsageError("kavri tasks takes no other words");
       return listTasks(io, say);
+    case "mcp":
+      if (text) throw new UsageError("kavri mcp takes no other words");
+      return serveMcp(io);
     case "stop":
     case "status":
       if (text) throw new UsageError(`kavri ${command} takes no other words`);
@@ -115,6 +122,22 @@ async function dispatch(args: string[], io: Io): Promise<number> {
     default:
       throw new UsageError(`There is no command called "${command}"`);
   }
+}
+
+/**
+ * Its token comes only from the environment. The saved one is the person's own, and an agent should not have it.
+ * Nothing waits on this computer: an agent is told that saving failed, and can try again.
+ */
+async function serveMcp(io: Io): Promise<number> {
+  if (!io.env.KAVRI_TOKEN) throw new UsageError("Set KAVRI_TOKEN to an AI agent's token. Add the agent under Devices in the web app.");
+  const connection = (await readConnection(io.env))!;
+  const answer = createMcp({ connection, cwd: io.cwd, ...(io.now && { now: io.now }) });
+  for await (const line of io.lines?.() ?? []) {
+    if (!line.trim()) continue;
+    const reply = await answer(line);
+    if (reply !== undefined) io.out(reply);
+  }
+  return 0;
 }
 
 type Say = (data: object, lines: string[]) => void;

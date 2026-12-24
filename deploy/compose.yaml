@@ -13,7 +13,11 @@ services:
       - data:/data
       # A volume too, unless .env sets KAVRI_BACKUP_FOLDER to a folder that user 1000 can write to.
       - ${KAVRI_BACKUP_FOLDER:-backups}:/backups
+      # Set KAVRI_BACKUP_COPY in .env to a folder on another disk or computer, and each backup is copied there too.
+      # User 1000 must be able to write to it.
+      - ${KAVRI_BACKUP_COPY:-backup-copy}:/backup-copy
     environment:
+      KAVRI_BACKUP_COPY: ${KAVRI_BACKUP_COPY:+/backup-copy}
       KAVRI_BACKUP_PASSWORD: ${KAVRI_BACKUP_PASSWORD:-}
       KAVRI_BACKUP_KEEP: ${KAVRI_BACKUP_KEEP:-14}
     labels:
@@ -41,3 +45,4 @@ networks:
 volumes:
   data:
   backups:
+  backup-copy:

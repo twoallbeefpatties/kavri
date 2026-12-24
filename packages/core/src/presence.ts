@@ -13,6 +13,13 @@ export interface PresenceMark {
   at: Timestamp;
 }
 
+/** Why a device stopped recording: paused, switched to timers only, in a repo that is skipped, VS Code closed, or an extension that does not say. */
+export type StopReason = "paused" | "manual" | "skipped" | "closed" | "off";
+export interface Stop {
+  at: Timestamp;
+  why: StopReason;
+}
+
 /**
  * When the person was away from their computers. A device left alone says away too while they work at another one,
  * so any sign of them ends it: input on any device, or activity.
@@ -30,8 +37,16 @@ export function awayPeriods(marks: readonly PresenceMark[], activity: readonly T
   });
 }
 
-/** What a gap between two pieces of time was, as far as the devices could tell. */
-export function gapKind(gap: Range, away: readonly Range[], returns: readonly Timestamp[]): { away: number } | "present" | undefined {
+/** What a gap between two pieces of time was, as far as the devices could tell. It only explains, and never decides what counts. */
+export function gapKind(
+  gap: Range,
+  away: readonly Range[],
+  returns: readonly Timestamp[],
+  stops: readonly Stop[] = [],
+): { away: number } | "present" | StopReason | undefined {
+  // Turning it off ends a session whatever else happened, so that comes first.
+  const off = stops.find(({ at, why }) => why !== "closed" && at >= gap.start && at < Math.max(gap.end, gap.start + 1));
+  if (off) return off.why;
   const covered = [...away].sort((a, b) => a.start - b.start).reduce(
     (sum, period) => {
       const start = Math.max(period.start, gap.start, sum.until);
@@ -41,6 +56,8 @@ export function gapKind(gap: Range, away: readonly Range[], returns: readonly Ti
     { time: 0, until: 0 },
   );
   if (covered.time >= MINUTE) return { away: covered.time };
+  // VS Code was last seen open up to a minute before the last activity, or after it.
+  if (stops.some(({ at, why }) => why === "closed" && at >= gap.start - SHORT_SILENCE_MS && at < gap.end)) return "closed";
   // Coming back is only reported by a device that watched the whole time.
   const watched = gap.end - gap.start <= WATCH_MS && returns.some((at) => at > gap.start && at <= gap.end + SHORT_SILENCE_MS);
   return watched ? "present" : undefined;

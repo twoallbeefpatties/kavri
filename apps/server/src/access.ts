@@ -1,16 +1,26 @@
 import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 
-export type Role = "owner" | "user";
-export const ROLES: readonly Role[] = ["owner", "user"];
+export type Role = "owner" | "admin" | "user";
+export const ROLES: readonly Role[] = ["owner", "admin", "user"];
 
 /** Checks ask for a permission, never a role, so what a role may do can change in one place. */
 export type Permission = "people.manage" | "projects.manage" | "time.review" | "server.manage";
 const GRANTS: Record<Role, readonly Permission[]> = {
   owner: ["people.manage", "projects.manage", "time.review", "server.manage"],
+  admin: ["people.manage", "projects.manage", "time.review"],
   user: [],
 };
 
 export const permissionsOf = (role: Role | null): readonly Permission[] => (role ? GRANTS[role] : []);
+
+/**
+ * Whether someone may change an account with this role, or give it. Whoever runs the server may change any.
+ * Others only change accounts that can do nothing special, or an admin could reset an owner's password and take over.
+ */
+export const mayManage = (role: Role | null, other: Role): boolean => {
+  const own = permissionsOf(role);
+  return own.includes("people.manage") && (own.includes("server.manage") || permissionsOf(other).length === 0);
+};
 
 /** Emails are compared in this form, so capitals and stray spaces do not matter. */
 export const cleanEmail = (email: string) => email.trim().toLowerCase();

@@ -1,5 +1,5 @@
-import type { NewMark, Range, Review, TimeEntry, Timer } from "@kavri/core";
-import type { Catalog, Column, PersonHours, Plan, ProjectReview, SharedEntry, TimeOff } from "./work.js";
+import type { Links, NewMark, Range, Review, TimeEntry, Timer } from "@kavri/core";
+import type { Catalog, Column, PersonHours, Plan, ProjectReview, Rate, SharedEntry, TimeOff } from "./work.js";
 
 export class SignedOutError extends Error {}
 
@@ -26,7 +26,22 @@ export interface Me {
   /** Older recorded activity is deleted. Null keeps it. */
   keepActivityDays: number | null;
   twoFactor: boolean;
+  /** The server requires it, so nothing else works until it is on. */
+  needsTwoFactor: boolean;
+  /** The calendar whose meetings are offered for gaps. */
+  calendar: { host: string; titles: boolean } | null;
+  /** The GitHub account whose merged pull requests are shown. */
+  github: { login: string } | null;
   recoveryCodesLeft: number;
+}
+/** For everyone on the server. */
+export interface ServerSettings {
+  currency: string;
+  requireTwoFactor: boolean;
+}
+export interface Meeting extends Range {
+  /** Only if the person turned names on. */
+  title?: string;
 }
 /** How much was deleted for good, or would be. */
 export interface Erased {
@@ -44,6 +59,8 @@ export interface Backups {
   count: number;
   last: number | null;
   failed: boolean;
+  /** The second folder, or null when none is set. */
+  copy: { last: number | null; failed: boolean; sameDisk: boolean } | null;
 }
 export interface Person {
   id: string;
@@ -52,17 +69,57 @@ export interface Person {
   role: string;
   status: "invited" | "active" | "disabled";
   twoFactor: boolean;
+  createdAt: number;
+  /** Never your own account. Only an owner may change owners and admins. */
+  mayChange: boolean;
+}
+export interface PersonChange {
+  id: number;
+  at: number;
+  byName: string;
+  personId: string;
+  personName: string;
+  action: string;
+  detail: string;
+}
+export interface PersonDetails {
+  person: Person;
+  devices: { id: string; name: string; createdAt: number }[];
+  changes: PersonChange[];
 }
 /** Names of what is probably one repo, and the project that has it under another name, if one does. */
 export interface RepoMatch {
   repos: string[];
   projectId: string | null;
 }
+export interface Passkey {
+  id: string;
+  name: string;
+  /** The web address it works at. */
+  site: string;
+  createdAt: number;
+  usedAt: number | null;
+}
+
+/** A merged pull request, only ever shown beside time. */
+export interface MergedPull {
+  issue: string;
+  key: string;
+  at: number;
+  title: string;
+  url: string;
+}
+
 export interface Device {
   id: string;
   name: string;
   createdAt: number;
   lastSeenAt: number | null;
+  /** The last time or timer it recorded, and whether it did so on most days before that. */
+  lastRecordedAt: number | null;
+  regular: boolean;
+  /** Set for an AI agent. */
+  agent: { id: string; forPerson: boolean; expiresAt: number } | null;
 }
 
 type Kind = "clients" | "projects" | "work-types" | "tasks";
@@ -74,6 +131,10 @@ interface Fields {
   prefix?: string;
   repos?: string[];
   needsReview?: boolean;
+  membersOnly?: boolean;
+  memberIds?: string[];
+  rate?: Rate;
+  billable?: boolean;
   projectId?: string;
   personId?: string | null;
   column?: Column;
@@ -145,6 +206,66 @@ export class Api {
     return this.#send<Erased>("POST", "/v1/erase", { from: start, to: end, preview });
   }
 
+  setCalendar(changes: { url?: string; titles?: boolean }) {
+    return this.#send<Me>("PUT", "/v1/me/calendar", changes);
+  }
+
+  removeCalendar() {
+    return this.#send<Me>("DELETE", "/v1/me/calendar");
+  }
+
+  passkeys() {
+    return this.#send<{ passkeys: Passkey[] }>("GET", "/v1/me/passkeys");
+  }
+
+  startPasskey(password: string, code?: string) {
+    return this.#send<PublicKeyCredentialCreationOptionsJSON>("POST", "/v1/me/passkeys/options", { password, ...(code && { code }) });
+  }
+
+  addPasskey(name: string, credential: unknown) {
+    return this.#send<Passkey>("POST", "/v1/me/passkeys", { name, credential });
+  }
+
+  removePasskey(id: string) {
+    return this.#send("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`);
+  }
+
+  startPasskeySignIn() {
+    return this.#send<PublicKeyCredentialRequestOptionsJSON>("POST", "/v1/auth/passkey/options", {});
+  }
+
+  signInWithPasskey(credential: unknown) {
+    return this.#send<Me>("POST", "/v1/auth/passkey", { credential });
+  }
+
+  setGithub(token: string) {
+    return this.#send<Me>("PUT", "/v1/me/github", { token });
+  }
+
+  removeGithub() {
+    return this.#send<Me>("DELETE", "/v1/me/github");
+  }
+
+  mergedPulls({ start, end }: Range) {
+    return this.#send<{ pulls: MergedPull[]; failed: boolean }>("GET", `/v1/github/merged?from=${start}&to=${end}`);
+  }
+
+  issueTitle(issue: string) {
+    return this.#send<{ issue: string; title: string }>("GET", `/v1/github/issue?issue=${encodeURIComponent(issue)}`);
+  }
+
+  meetings({ start, end }: Range, timeZone: string) {
+    return this.#send<{ meetings: Meeting[]; failed: boolean }>("GET", `/v1/meetings?${new URLSearchParams({ from: String(start), to: String(end), timeZone })}`);
+  }
+
+  serverSettings() {
+    return this.#send<ServerSettings>("GET", "/v1/settings");
+  }
+
+  changeServer(changes: Partial<ServerSettings>) {
+    return this.#send<ServerSettings>("PUT", "/v1/settings", changes);
+  }
+
   backups() {
     return this.#send<Backups>("GET", "/v1/backups");
   }
@@ -153,8 +274,8 @@ export class Api {
     return this.#send<{ devices: Device[] }>("GET", "/v1/devices");
   }
 
-  addDevice(name: string) {
-    return this.#send<{ device: Device; token: string }>("POST", "/v1/devices", { name });
+  addDevice(name: string, agent?: { forPerson: boolean; days: number }) {
+    return this.#send<{ device: Device; token: string }>("POST", "/v1/devices", { name, ...(agent && { agent }) });
   }
 
   renameDevice(id: string, name: string) {
@@ -173,7 +294,31 @@ export class Api {
     return this.#send<{ person: Person; link: string }>("POST", "/v1/people", person);
   }
 
-  changePerson(id: string, changes: { role?: string; disabled?: boolean }) {
+  person(id: string) {
+    return this.#send<PersonDetails>("GET", `/v1/people/${encodeURIComponent(id)}`);
+  }
+
+  peopleChanges() {
+    return this.#send<{ changes: PersonChange[] }>("GET", "/v1/people/changes");
+  }
+
+  deletePerson(id: string) {
+    return this.#send("DELETE", `/v1/people/${encodeURIComponent(id)}`);
+  }
+
+  signOutPerson(id: string) {
+    return this.#send("POST", `/v1/people/${encodeURIComponent(id)}/sign-out`);
+  }
+
+  removeDeviceOf(id: string, deviceId: string) {
+    return this.#send("DELETE", `/v1/people/${encodeURIComponent(id)}/devices/${encodeURIComponent(deviceId)}`);
+  }
+
+  setProjectsOf(id: string, projectIds: readonly string[]) {
+    return this.#send("PUT", `/v1/people/${encodeURIComponent(id)}/projects`, { projectIds });
+  }
+
+  changePerson(id: string, changes: { name?: string; email?: string; role?: string; disabled?: boolean }) {
     return this.#send<Person>("PUT", `/v1/people/${encodeURIComponent(id)}`, changes);
   }
 
@@ -201,6 +346,11 @@ export class Api {
   /** Undoes many at once, 500 at most. */
   removeEntries(ids: readonly string[]) {
     return this.#send<{ removed: number }>("POST", "/v1/entries/remove", { ids });
+  }
+
+  /** Says what many entries are for, 500 at most. Each gets exactly these links. */
+  linkEntries(entries: readonly ({ id: string; automatic?: boolean } & Links)[]) {
+    return this.#send<{ changed: number; skipped: { id: string; reason: "locked" | "missing" }[] }>("POST", "/v1/entries/links", { entries });
   }
 
   timer() {
@@ -300,6 +450,8 @@ export class Api {
     });
     const reply = await response.json().catch(() => undefined);
     if (reply?.error?.code === "unauthorized") throw new SignedOutError("You were signed out. Sign in again.");
+    // Turned on for everyone while this page was open. Signing in again leads to setting it up.
+    if (reply?.error?.code === "two_factor_needed") throw new SignedOutError(reply.error.message);
     if (!response.ok) {
       throw new RefusedError(reply?.error?.message ?? `The server answered with an error (${response.status}).`, reply?.error?.code ?? "");
     }

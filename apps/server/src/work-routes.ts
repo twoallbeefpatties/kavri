@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { parseIssue } from "@kavri/core";
 import { permissionsOf, type Permission } from "./access.js";
 import { ApiError, errorBody, text } from "./http.js";
 import type { Store } from "./store.js";
-import { COLUMNS, type Column, type Viewer } from "./work.js";
+import { COLUMNS, type Column, type ProjectChanges, type Viewer } from "./work.js";
 
 const DAY = 86_400_000;
 const MAX_DAYS = 400;
@@ -26,14 +27,30 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
 const list = (items: object) => ({ type: "array", items });
 const repos = { type: "array", maxItems: 200, items: text(500), description: "Repos or labels whose time belongs here" };
 const needsReview = { ...flag, description: "Time on it is submitted for someone to look over. Off unless turned on" };
+const membersOnly = { ...flag, description: "Only its members and owners see it, its tasks, and its client. Off, everyone does" };
+const memberIds = { type: "array", maxItems: 1000, items: id };
+const rate = object({
+  since: { type: "integer", minimum: 0, maximum: 8.64e15, description: "The moment it counts from, in UTC milliseconds. 0 for all time" },
+  cents: { type: "integer", minimum: 0, maximum: 100_000_000, description: "What an hour is worth, in hundredths. 0 for no rate" },
+});
+const billable = { ...flag, description: "Whether time of this kind is worth its project's rate. On unless turned off" };
 const column = { type: "string", enum: COLUMNS };
+const issue = { ...orNull(text(500)), description: "An issue on GitHub: its address, or owner/repo#12. A branch made from it suggests this task" };
+/** Kept in one form, so a link made from it can only lead to GitHub. */
+function issueOf({ issue }: { issue?: string | null }): { issue?: string | null } {
+  if (issue === undefined || issue === null) return issue === null ? { issue } : {};
+  const found = parseIssue(issue);
+  if (!found) throw new ApiError(400, "bad_issue", "Give the address of an issue on GitHub, or owner/repo#12.");
+  return { issue: found };
+}
 
 const catalog = object({
   clients: list(object({ id, name: string, contact: string, archived: flag })),
-  projects: list(object({ id, clientId: orNull(string), name: string, prefix: string, repos, needsReview: flag, archived: flag })),
-  tasks: list(object({ id, key: string, projectId: id, personId: orNull(string), name: string, column, archived: flag })),
-  workTypes: list(object({ id, name: string, archived: flag })),
-  people: list(object({ id, name: string, active: flag })),
+  projects: list(object({ id, clientId: orNull(string), name: string, prefix: string, repos, needsReview: flag, membersOnly, memberIds: list(id), rates: { ...list(rate), description: "Oldest first. Empty for people who do not manage projects" }, archived: flag })),
+  tasks: list(object({ id, key: string, projectId: id, personId: orNull(string), name: string, column, issue: orNull(string), archived: flag })),
+  workTypes: list(object({ id, name: string, billable, archived: flag })),
+  currency: { type: "string", description: "What rates are in, such as USD" },
+  people: list(object({ id, name: string, active: flag, manages: { ...flag, description: "Sees every project" } })),
 });
 const review = object({
   personId: id,
@@ -77,7 +94,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
     const me = (request: FastifyRequest) => request.caller.userId!;
     const may = (request: FastifyRequest, permission: Permission) => permissionsOf(request.caller.role).includes(permission);
     const need = (permission: Permission, what: string) => async (request: FastifyRequest) => {
-      if (!may(request, permission)) throw new ApiError(403, "not_allowed", `Only an owner can ${what}.`);
+      if (!may(request, permission)) throw new ApiError(403, "not_allowed", `Only an owner or admin can ${what}.`);
     };
     const managing = need("projects.manage", "change clients, projects, work types, and plans");
     const reviewing = need("time.review", "review time and decide on time off");
@@ -88,13 +105,11 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
 
     own.get(
       "/catalog",
-      { schema: { summary: "Every client, project, task, work type, and the names of people", security: signedIn, response: reply(catalog) } },
-      () => ({
-        clients: work.clients(),
-        projects: work.projects(),
-        tasks: work.tasks(),
-        workTypes: work.workTypes(),
-        people: store.users().map((user) => ({ id: user.id, name: user.name, active: user.status !== "disabled" })),
+      { schema: { summary: "The clients, projects, tasks, work types, and names of people that you may see", security: signedIn, response: reply(catalog) } },
+      (request) => ({
+        ...work.catalog(me(request)),
+        currency: store.settings().currency,
+        people: store.users().filter(work.sees(me(request))).map((user) => ({ id: user.id, name: user.name, active: user.status !== "disabled", manages: permissionsOf(user.role).includes("projects.manage") })),
       }),
     );
 
@@ -147,7 +162,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
     );
 
-    own.post<{ Body: { name: string; clientId?: string | null; prefix?: string; repos?: string[]; needsReview?: boolean } }>(
+    own.post<{ Body: Omit<ProjectChanges, "archived"> & { name: string; prefix?: string } }>(
       "/projects",
       {
         onRequest: managing,
@@ -161,6 +176,9 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
               prefix: { type: "string", pattern: "^[A-Za-z][A-Za-z0-9]{1,7}$", description: "Starts its task keys. Made from the name if left out" },
               repos,
               needsReview,
+              membersOnly,
+              memberIds,
+              rate,
             },
             ["name"],
           ),
@@ -172,15 +190,16 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         return { id: work.addProject(request.body, now()) };
       },
     );
-    own.put<{ Params: { id: string }; Body: { name?: string; clientId?: string | null; repos?: string[]; needsReview?: boolean; archived?: boolean } }>(
+    own.put<{ Params: { id: string }; Body: ProjectChanges }>(
       "/projects/:id",
       {
         onRequest: managing,
         schema: {
           summary: "Change or archive a project. Accepted time for a new repo joins it",
+          description: "A rate takes the place of every rate from its moment on. Earlier time keeps what it was worth.",
           security: signedIn,
           params: idParams,
-          body: object({ name, clientId: orNull(id), repos, needsReview, archived: flag }, []),
+          body: object({ name, clientId: orNull(id), repos, needsReview, membersOnly, memberIds, rate, archived: flag }, []),
           response: reply(done),
         },
       },
@@ -203,7 +222,9 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           ),
         },
       },
-      (request) => ({ matches: store.repos.matches(me(request)) }),
+      (request) => ({
+        matches: store.repos.matches(me(request)).filter(({ projectId }) => projectId === null || work.isOn(me(request), projectId)),
+      }),
     );
     own.post<{ Body: { repos: string[] } }>(
       "/repo-matches/keep-apart",
@@ -221,12 +242,12 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
     );
 
-    own.post<{ Body: { name: string } }>(
+    own.post<{ Body: { name: string; billable?: boolean } }>(
       "/work-types",
-      { onRequest: managing, schema: { summary: "Add a work type", security: signedIn, body: object({ name }), response: reply(made) } },
-      (request) => ({ id: work.addWorkType(request.body.name, now()) }),
+      { onRequest: managing, schema: { summary: "Add a work type", security: signedIn, body: object({ name, billable }, ["name"]), response: reply(made) } },
+      (request) => ({ id: work.addWorkType(request.body, now()) }),
     );
-    own.put<{ Params: { id: string }; Body: { name?: string; archived?: boolean } }>(
+    own.put<{ Params: { id: string }; Body: { name?: string; billable?: boolean; archived?: boolean } }>(
       "/work-types/:id",
       {
         onRequest: managing,
@@ -234,7 +255,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           summary: "Change or archive a work type",
           security: signedIn,
           params: idParams,
-          body: object({ name, archived: flag }, []),
+          body: object({ name, billable, archived: flag }, []),
           response: reply(done),
         },
       },
@@ -246,21 +267,21 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
 
     // --- Tasks. Everyone works on the board.
 
-    own.post<{ Body: { name: string; projectId: string; personId?: string | null; column?: Column } }>(
+    own.post<{ Body: { name: string; projectId: string; personId?: string | null; column?: Column; issue?: string | null } }>(
       "/tasks",
       {
         schema: {
           summary: "Add a task",
           security: signedIn,
-          body: object({ name, projectId: id, personId: orNull(id), column }, ["name", "projectId"]),
+          body: object({ name, projectId: id, personId: orNull(id), column, issue }, ["name", "projectId"]),
           response: reply(made),
         },
       },
-      (request) => ({ id: work.addTask(request.body, now()) }),
+      (request) => ({ id: work.addTask(me(request), { ...request.body, ...issueOf(request.body) }, now()) }),
     );
     own.put<{
       Params: { id: string };
-      Body: { name?: string; projectId?: string; personId?: string | null; archived?: boolean; column?: Column; before?: string | null };
+      Body: { name?: string; projectId?: string; personId?: string | null; archived?: boolean; column?: Column; issue?: string | null; before?: string | null };
     }>(
       "/tasks/:id",
       {
@@ -275,6 +296,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
               personId: orNull(id),
               archived: flag,
               column,
+              issue,
               before: { ...orNull(id), description: "The task to put it in front of, or null for the end" },
             },
             [],
@@ -283,7 +305,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.changeTask(request.params.id, request.body, now());
+        work.changeTask(me(request), request.params.id, { ...request.body, ...issueOf(request.body) }, now());
         return {};
       },
     );
@@ -301,7 +323,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           schema: { summary, security: signedIn, params: idParams, response: reply(done) },
         },
         (request) => {
-          work.remove(table, request.params.id);
+          work.remove(me(request), table, request.params.id);
           return {};
         },
       );
@@ -451,7 +473,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         const who = may(request, "projects.manage") ? undefined : me(request);
         return {
           people: work.hours(who),
-          plans: work.plans(who, day(request.query.from), day(request.query.to)),
+          plans: work.plans(who, day(request.query.from), day(request.query.to)).filter(({ projectId }) => work.isOn(me(request), projectId)),
           timeOff: work.timeOff(who).filter((item) => item.status === "approved"),
         };
       },

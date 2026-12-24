@@ -1,10 +1,10 @@
-import { formatDuration, shortKey } from "@kavri/core";
-import { useState } from "react";
+import { formatDuration, issueUrl, parseIssue, shortKey } from "@kavri/core";
+import { useRef, useState } from "react";
 import { dateText, initialsOf, shortDay } from "./format.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, PageHead, PersonLink, recentDays, Table, To, useChange, useLoad, useShared } from "./shared.js";
 import { PlayIcon } from "./timer.js";
-import { Dialog, fieldsOf, Problem } from "./ui.js";
+import { Dialog, fieldsOf, messageOf, Problem } from "./ui.js";
 import {
   choicesOf,
   COLUMN_IDS,
@@ -54,21 +54,40 @@ export function TaskTable({ tasks }: { tasks: readonly Task[] }) {
 
 /** Adds a task, or changes one. */
 export function TaskForm({ task, projectId, onClose }: { task?: Task; projectId?: string; onClose: () => void }) {
-  const { api, catalog } = useShared();
+  const { api, catalog, me } = useShared();
   const form = useChange();
+  const nameBox = useRef<HTMLInputElement>(null);
+  const [found, setFound] = useState("");
+  /** Fills in the name from GitHub, but never over one that is there. */
+  const nameAfter = (text: string) => {
+    setFound("");
+    const issue = parseIssue(text);
+    if (!text.trim()) return;
+    if (!issue) return setFound("This is not an issue on GitHub.");
+    if (!me.github || nameBox.current?.value) return;
+    api.issueTitle(issue).then(
+      ({ title }) => nameBox.current && !nameBox.current.value && (nameBox.current.value = title),
+      (error: unknown) => setFound(messageOf(error)),
+    );
+  };
   return (
     <Dialog title={task ? `Edit ${task.key}` : "Add task"} onClose={onClose}>
       <form
         onSubmit={(event) => {
           const field = fieldsOf(event);
-          const fields = { name: field("name"), projectId: field("project"), personId: field("person") || null };
+          const fields = { name: field("name"), projectId: field("project"), personId: field("person") || null, issue: field("issue").trim() || null };
           form.change(() => (task ? api.change("tasks", task.id, fields) : api.add("tasks", fields)), onClose);
         }}
       >
         <label>
           What needs doing
-          <input name="name" defaultValue={task?.name} maxLength={200} autoComplete="off" required />
+          <input ref={nameBox} name="name" defaultValue={task?.name} maxLength={200} autoComplete="off" required />
         </label>
+        <label>
+          GitHub issue (optional)
+          <input name="issue" defaultValue={task?.issue ?? ""} placeholder="owner/repo#12, or its address" maxLength={500} autoComplete="off" spellCheck={false} onBlur={(event) => nameAfter(event.target.value)} />
+        </label>
+        {found && <p className="muted">{found}</p>}
         <label>
           Project
           <select name="project" defaultValue={task?.projectId ?? projectId} required>
@@ -220,6 +239,7 @@ export function TasksPage({ item }: { item: string }) {
                         {task.name}
                         <span className="sub">
                           {task.key} · {nameOf(projects, task.projectId)}
+                          {task.issue && ` · ${task.issue.slice(task.issue.indexOf("#"))}`}
                         </span>
                         <span className="card-foot">
                           <span>{time > 0 && formatDuration(time)}</span>
@@ -292,6 +312,16 @@ function TaskDetails(props: { task: Task; project: Project | undefined; onEdit: 
         </dd>
         <dt>Project</dt>
         <dd>{project && <To to={`projects/${project.id}`}>{project.name}</To>}</dd>
+        {task.issue && (
+          <>
+            <dt>Issue</dt>
+            <dd>
+              <a href={issueUrl(task.issue)} target="_blank" rel="noreferrer">
+                {task.issue}
+              </a>
+            </dd>
+          </>
+        )}
         <dt>Client</dt>
         <dd>{client ? <To to={`clients/${client.id}`}>{client.name}</To> : "None"}</dd>
         <dt>Person</dt>
@@ -437,13 +467,21 @@ function WorkTypeForm({ workType, onClose }: { workType?: WorkType; onClose: () 
     <Dialog title={workType ? "Edit work type" : "Add work type"} onClose={onClose}>
       <form
         onSubmit={(event) => {
-          const name = fieldsOf(event)("name");
-          form.change(() => (workType ? api.change("work-types", workType.id, { name }) : api.add("work-types", { name })), onClose);
+          const field = fieldsOf(event);
+          const fields = { name: field("name"), billable: field("billable") === "on" };
+          form.change(() => (workType ? api.change("work-types", workType.id, fields) : api.add("work-types", fields)), onClose);
         }}
       >
         <label>
           Name
           <input name="name" defaultValue={workType?.name} placeholder="Development" maxLength={200} autoComplete="off" required />
+        </label>
+        <label className="check">
+          <input type="checkbox" name="billable" defaultChecked={workType?.billable ?? true} />
+          <span>
+            Billable
+            <span className="sub">Counts at its project's hourly rate, if the project has one.</span>
+          </span>
         </label>
         <Problem text={form.problem} />
         <div className="buttons">

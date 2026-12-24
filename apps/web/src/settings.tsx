@@ -3,11 +3,14 @@ import type { Api, Me } from "./api.js";
 import { Appearance } from "./customize.js";
 import { ImportCard } from "./import-card.js";
 import type { Look } from "./look.js";
+import { CalendarCard, GitHubCard, ServerCard } from "./server-card.js";
 import { useShared } from "./shared.js";
 import { NewPassword } from "./sign-in.js";
+import { PasskeysCard } from "./passkeys.js";
 import { TwoFactorCard } from "./two-factor.js";
 import { BackupsCard, EraseDays, KeepActivity } from "./your-data.js";
 import { fieldsOf, Problem, useAction } from "./ui.js";
+import { roleName } from "./work.js";
 
 export function ProfilePage(props: {
   api: Api;
@@ -32,6 +35,7 @@ export function ProfilePage(props: {
         <PasswordForm api={api} onFail={onFail} />
       </section>
       <TwoFactorCard api={api} me={me} onMe={onMe} onFail={onFail} />
+      <PasskeysCard />
     </>
   );
 }
@@ -40,14 +44,20 @@ const SECTIONS = {
   appearance: "Appearance",
   recording: "Recording",
   keyboard: "Keyboard",
+  calendar: "Calendar",
+  github: "GitHub",
   data: "Your data",
   import: "Import",
+  server: "Server",
   backups: "Backups",
 } as const;
+/** Only for owners. */
+const FOR_OWNERS = ["server", "backups"];
 
 /** `section` comes from the address, such as #settings/import, and is scrolled to. */
 export function SettingsPage(props: { look: Look; section: string; onChange: (changes: Partial<Look>) => void; onMe: (me: Me) => void }) {
   const { look, section, onChange, onMe } = props;
+  const owns = useShared().me.permissions.includes("server.manage");
   useEffect(() => {
     if (section in SECTIONS) document.getElementById(section)?.scrollIntoView();
   }, [section]);
@@ -57,7 +67,7 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
         <h1>Settings</h1>
       </div>
       <nav className="tabs" aria-label="Sections">
-        {Object.entries(SECTIONS).map(([id, name]) => (
+        {Object.entries(SECTIONS).filter(([id]) => owns || !FOR_OWNERS.includes(id)).map(([id, name]) => (
           <a key={id} href={`#settings/${id}`}>
             {name}
           </a>
@@ -90,6 +100,8 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
           <dd>Back to today.</dd>
         </dl>
       </section>
+      <CalendarCard onMe={onMe} />
+      <GitHubCard onMe={onMe} />
       <section className="card" id="data">
         <h2>Your data</h2>
         <p>
@@ -107,6 +119,7 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
       <div id="import">
         <ImportCard />
       </div>
+      {owns && <ServerCard />}
       <div id="backups">
         <BackupsCard />
       </div>
@@ -179,7 +192,7 @@ function NameForm({ api, me, onMe, onFail }: { api: Api; me: Me; onMe: (me: Me) 
     >
       <p>
         Signed in as <strong>{me.email}</strong>
-        <span className="sub">{me.role === "owner" ? "Owner of this server" : "User"}</span>
+        <span className="sub">{me.role === "owner" ? "Owner of this server" : roleName(me.role)}</span>
       </p>
       <label>
         Name

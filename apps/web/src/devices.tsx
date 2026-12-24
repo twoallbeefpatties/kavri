@@ -10,6 +10,7 @@ type Open = { kind: "add" } | { kind: "added"; device: Device; token: string } |
 export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFail: (error: unknown) => void }) {
   const [devices, setDevices] = useState<Device[]>();
   const [open, setOpen] = useState<Open>();
+  const [forAgent, setForAgent] = useState(false);
   const list = useAction(onFail);
   const form = useAction(onFail);
   const fetchList = list.run;
@@ -26,13 +27,16 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
     <>
       <div className="page-head">
         <h1>Devices</h1>
-        <button className="primary" onClick={() => setOpen({ kind: "add" })}>
+        <button className="primary" onClick={() => {
+            setForAgent(false);
+            setOpen({ kind: "add" });
+          }}>
           <Icon name="add" /> Add device
         </button>
       </div>
       <p className="intro">
-        VS Code and the command line each need their own device. This web app needs none. A script can use a device's
-        token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
+        VS Code, the command line, and the browser extension each need their own device. This web app needs none. A script
+        can use a device's token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
       </p>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
@@ -41,7 +45,14 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
         <Table stack head={["Name", "Last connected", "Added", ""]} text={[2, 3]}>
               {devices.map((device) => (
                 <tr key={device.id}>
-                  <th scope="row">{device.name}</th>
+                  <th scope="row">
+                    {device.name}
+                    {device.agent && (
+                      <span className="sub">
+                        AI agent{device.agent.forPerson && ", may use your timer"}, {device.agent.expiresAt > now ? "until" : "ended"} {fullDate.format(device.agent.expiresAt)}
+                      </span>
+                    )}
+                  </th>
                   <td>{device.lastSeenAt === null ? "Not yet" : agoText(device.lastSeenAt, Math.max(now, device.lastSeenAt))}</td>
                   <td>{fullDate.format(device.createdAt)}</td>
                   <td>
@@ -65,24 +76,57 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
         >
           <form
             onSubmit={(event) => {
-              const name = fieldsOf(event)("name");
+              const field = fieldsOf(event);
+              const name = field("name");
+              const agent = forAgent ? { forPerson: field("forPerson") !== "", days: Number(field("days")) } : undefined;
               change(async () => {
-                if (open.kind === "add") return { kind: "added", ...(await api.addDevice(name)) };
+                if (open.kind === "add") return { kind: "added", ...(await api.addDevice(name, agent)) };
                 await api.renameDevice(open.device.id, name);
               });
             }}
           >
+            {open.kind === "add" && (
+              <label>
+                For
+                <select value={forAgent ? "agent" : "device"} onChange={(event) => setForAgent(event.target.value === "agent")}>
+                  <option value="device">VS Code or the command line</option>
+                  <option value="agent">An AI agent</option>
+                </select>
+              </label>
+            )}
             <label>
               Name
               <input
                 name="name"
                 defaultValue={open.kind === "rename" ? open.device.name : ""}
-                placeholder="Laptop, VS Code"
+                placeholder={open.kind === "add" && forAgent ? "claude" : "Laptop, VS Code"}
                 maxLength={100}
                 autoComplete="off"
                 required
               />
             </label>
+            {open.kind === "add" && forAgent && (
+              <>
+                <p className="muted">
+                  It can read your last 35 days, and record its own time under this name, apart from yours. It cannot change or delete anything.
+                </p>
+                <label>
+                  Stops working after
+                  <select name="days" defaultValue="90">
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365">1 year</option>
+                  </select>
+                </label>
+                <label className="check">
+                  <input type="checkbox" name="forPerson" />
+                  <span>
+                    May use your timer
+                    <span className="sub">It can start and stop your own timer, and add notes as you, when you ask it to.</span>
+                  </span>
+                </label>
+              </>
+            )}
             <Problem text={form.problem} />
             <div className="buttons">
               <button className="primary" disabled={form.busy}>
@@ -97,12 +141,29 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
           <div className="options">
             <p>This token is shown only once, so copy it now.</p>
             <CopyText label="Device token" value={open.token} />
+            {open.device.agent ? (
+              <>
+                <p>
+                  The agent runs <code>kavri mcp</code>, so the <code>kavri</code> command has to be on its computer. For Claude Code, run this there:
+                </p>
+                <CopyText label="Command for Claude Code" value={`claude mcp add kavri --env KAVRI_URL=${location.origin} --env KAVRI_TOKEN=${open.token} -- kavri mcp`} />
+                <p>
+                  Other agents take the same command, with <code>KAVRI_URL</code> and <code>KAVRI_TOKEN</code> set.
+                </p>
+              </>
+            ) : (
+              <>
             <p>
               <strong>VS Code:</strong> run <em>Kavri: Connect to Server</em> from the Command Palette and paste it.
             </p>
             <p>
               <strong>Command line:</strong> run <code>kavri connect {location.origin}</code> and paste it.
             </p>
+            <p>
+              <strong>Browser extension:</strong> open its settings, enter <code>{location.origin}</code>, and paste it.
+            </p>
+              </>
+            )}
           </div>
         </Dialog>
       )}

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, MONDAY, test, TUESDAY } from "./server.js";
+import { at, expect, MONDAY, test, TUESDAY } from "./server.js";
 
 const row = (page: Page, times: string) => page.locator(".item", { hasText: times });
 const total = (page: Page) => page.locator(".day-total strong");
@@ -17,6 +17,52 @@ test("only time on a project that needs review waits to be accepted", async ({ p
   await page.getByRole("button", { name: "Accept all" }).click();
   await expect(row(page, "11:20 AM")).toContainText("Accepted");
   await expect(page.getByRole("button", { name: "Accept all" })).toHaveCount(0);
+});
+
+test("a gap says why recording stopped", async ({ page, open, server }) => {
+  const mark = { timeZone: "UTC", actor: { type: "person" as const } };
+  server.store.addMarks(
+    server.store.devicesOf(server.me)[0]!.id,
+    [
+      { ...mark, id: "p", kind: "pause", at: at(MONDAY, "10:30"), reason: "paused" },
+      { ...mark, id: "c", kind: "closed", at: at(MONDAY, "12:50") },
+    ],
+    at(MONDAY, "13:55"),
+  );
+  await open(`timesheet/${MONDAY}`);
+  await expect(page.locator(".gap", { hasText: "50m gap" })).toContainText("recording was paused");
+  await expect(page.locator(".gap", { hasText: "1h 10m gap" })).toContainText("VS Code was closed");
+});
+
+test("a device that stopped recording is pointed out until it is dismissed", async ({ page, open, server }) => {
+  const day = (back: number) => at(MONDAY, "09:00") - back * 86_400_000;
+  const events = [5, 6, 7, 10, 11].map((back) => ({ id: `old-${back}`, at: day(back), timeZone: "UTC", actor: { type: "person" as const }, context: { key: "app" } }));
+  const { device: other, token } = server.store.createDevice("work laptop", server.me);
+  server.store.addEvents(other.id, events, day(5));
+  server.store.callerForDevice(token, day(5));
+  await open("timesheet");
+  const notice = page.locator(".notice", { hasText: "work laptop" });
+  await expect(notice).toContainText("has not connected since");
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".calendar")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test("last week is summed up until it is read", async ({ page, open, server }) => {
+  const [device] = server.store.devicesOf(server.me);
+  const start = at("2025-12-30", "09:00");
+  const events = Array.from({ length: 31 }, (_, i) => ({ id: `w${i}`, at: start + i * 120_000, timeZone: "UTC", actor: { type: "person" as const }, context: { key: "github.com/me/app" } }));
+  server.store.addEvents(device!.id, events, start + 3_600_000);
+  await open("timesheet");
+  const line = page.locator(".notice", { hasText: "Last week" });
+  await expect(line).toContainText("Last week: 1h 00m on 1 day. Most of it on Open project (1h 00m).");
+  await line.getByRole("link", { name: "Read summary" }).click();
+  await expect(page.getByLabel("Written summary", { exact: true })).toHaveValue(/1h 00m on 1 day/);
+  await page.goBack();
+  await expect(page.locator(".day-total, .calendar").first()).toBeVisible();
+  await expect(line).toHaveCount(0);
 });
 
 test("delete and undo", async ({ page, open }) => {
@@ -106,4 +152,18 @@ test("keys step through weeks, but not while a form is open", async ({ page, ope
   await page.locator("main .primary", { hasText: "Add time" }).click();
   await page.keyboard.press("ArrowLeft");
   await expect(week).toContainText("This week");
+});
+
+test("time that a pause cut in two joins up again", async ({ page, server, open }) => {
+  const { device } = server.store.createDevice("desk", server.me);
+  // Recording stopped and started again within Monday's first session.
+  const shared = { timeZone: "UTC", actor: { type: "person" as const } };
+  server.store.addEvents(device.id, [{ ...shared, id: "again", at: at(MONDAY, "09:30") + 30_000, context: { key: "github.com/me/app", branch: "main" } }], at(MONDAY, "09:31"));
+  server.store.addMarks(device.id, [{ id: "p", kind: "pause", at: at(MONDAY, "09:30") + 1000, ...shared }], at(MONDAY, "09:31"));
+  await open(`timesheet/${MONDAY}`);
+  await expect(row(page, "9:00 AM – 9:30 AM")).toBeVisible();
+  await choose(page, "9:30 AM – 10:30 AM", "Join with the one above");
+  await expect(row(page, "9:00 AM – 10:30 AM")).toContainText("Accepted");
+  await undo(page);
+  await expect(row(page, "9:30 AM – 10:30 AM")).toBeVisible();
 });

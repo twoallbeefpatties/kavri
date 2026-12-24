@@ -8,6 +8,7 @@ process.exitCode = await run(process.argv.slice(2), {
   out: (text) => console.log(text),
   err: (text) => console.error(text),
   readToken,
+  lines: () => createInterface({ input: process.stdin }),
 });
 
 /** Also takes a piped token. It is never an argument, since those end up in shell history. */

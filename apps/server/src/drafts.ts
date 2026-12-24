@@ -53,8 +53,8 @@ export function draftsBetween(store: Store, person: Person, from: number, to: nu
 }
 
 /** Fills in what drafts are probably for, and whether a person has to accept them. */
-function described<T extends Omit<Timer, "timeZone">>(store: Store, drafts: readonly T[]): (T & Links & { toAccept: boolean })[] {
-  const suggest = store.work.suggester();
+function described<T extends Omit<Timer, "timeZone">>(store: Store, person: Person, drafts: readonly T[]): (T & Links & { toAccept: boolean })[] {
+  const suggest = store.work.suggester(person);
   const reviewed = new Set(store.work.projects().filter(({ needsReview }) => needsReview).map(({ id }) => id));
   return drafts.map((draft) => {
     const links = suggest(draft.context, draft.taskId);
@@ -72,7 +72,7 @@ export function acceptRecorded(store: Store, person: Person, from: number, to: n
   if (person === null) return 0;
   const idleAt = store.limitAt("idle_times", person);
   let accepted = 0;
-  for (const { id: _, source: __, toAccept, ...recorded } of described(store, draftsBetween(store, person, from, to).drafts)) {
+  for (const { id: _, source: __, toAccept, ...recorded } of described(store, person, draftsBetween(store, person, from, to).drafts)) {
     const { start, end } = recorded;
     // Work can still go on from here, or a break in it can still arrive.
     if (toAccept || end + idleAt(end) >= now || store.lastReceived(person, start, end + idleAt(end)) + QUIET_MS > now) continue;
@@ -86,7 +86,7 @@ export function acceptRecorded(store: Store, person: Person, from: number, to: n
 export function reopenAround(store: Store, person: Person, added: readonly (NewEvent | NewMark)[]) {
   if (person === null) return;
   const idleAt = store.limitAt("idle_times", person);
-  const noted = added.filter((item) => !("kind" in item) || !["note", "commit", "edit", "remove", "restore"].includes(item.kind));
+  const noted = added.filter((item) => !("kind" in item) || !["note", "commit", "edit", "remove", "restore", "closed"].includes(item.kind));
   // A silence of exactly the idle time still joins, so this reaches a little further.
   const ranges = noted.map(({ actor, at }) => ({ actor, start: at - idleAt(at) - 1, end: at + idleAt(at) + 1 }));
   // A timer replaces everything recorded while it ran, not only around its start and stop.
@@ -104,5 +104,5 @@ export function reviewBetween(store: Store, person: Person, from: number, to: nu
   acceptRecorded(store, person, from, to, now);
   const found = draftsBetween(store, person, from, to);
   const running = found.timers.filter((timer) => timer.end === undefined && timer.start < to && now > from);
-  return { ...found, drafts: described(store, found.drafts), running: described(store, running) };
+  return { ...found, drafts: described(store, person, found.drafts), running: described(store, person, running) };
 }

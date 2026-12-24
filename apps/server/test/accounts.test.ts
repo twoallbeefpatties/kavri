@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { TimeEntry } from "@kavri/core";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkPassword, hashPassword, Throttle } from "../src/access.js";
@@ -67,7 +68,7 @@ describe("the first account", () => {
   it("takes over earlier devices and time, and their tokens keep working", async () => {
     const { token } = store.createDevice("laptop");
     await call("POST", "/events", bearer(token), { events: [event("a", 0), event("b", 5)] });
-    await call("PUT", "/entries/one", bearer(token), entry(60, 90));
+    store.putEntry(null, { ...entry(60, 90), id: "one" } as TimeEntry, [], now);
     expect((await call("GET", "/auth")).json()).toEqual({ needsSetup: true, canSetUp: true });
 
     const zach = await setUp();
@@ -192,7 +193,7 @@ describe("two people", () => {
     expect((await call("POST", "/marks", sam.session, { marks })).json().added).toBe(2);
     expect((await call("PUT", "/entries/sams", sam.session, entry(60, 90))).statusCode).toBe(200);
 
-    expect(await reviewed(zach)).toEqual({ drafts: [], entries: [], notes: [], commits: [], running: [], rejected: 0, setAside: [], idleMinutes: 15, awayMinutes: 5, away: [], returns: [] });
+    expect(await reviewed(zach)).toEqual({ drafts: [], entries: [], notes: [], commits: [], running: [], rejected: 0, setAside: [], idleMinutes: 15, awayMinutes: 5, away: [], returns: [], stops: [] });
     expect((await call("GET", "/timer", zach)).json()).toEqual({});
     expect((await call("GET", `/sessions?${RANGE}`, zach)).json().sessions).toEqual([]);
     expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);
@@ -336,4 +337,118 @@ it("forgets old tries", () => {
   const throttle = new Throttle(2, 100);
   expect([throttle.allow("a", 0), throttle.allow("a", 1), throttle.allow("a", 2), throttle.allow("b", 2)]).toEqual([true, true, false, true]);
   expect(throttle.allow("a", 101)).toBe(true);
+});
+
+describe("managing people", () => {
+  const three = async () => {
+    const zach = await setUp();
+    const ada = await invite(zach, "ada@example.com", "admin");
+    const sam = await invite(zach);
+    const zachId = (await call("GET", "/auth", zach)).json().me.id as string;
+    return { zach, zachId, ada, sam };
+  };
+
+  it("lets an admin manage users, projects, and reviews, but not the server", async () => {
+    const { ada, sam } = await three();
+    const me = (await call("GET", "/auth", ada.session)).json().me;
+    expect(me).toMatchObject({ role: "admin", permissions: ["people.manage", "projects.manage", "time.review"] });
+    expect((await call("PUT", `/people/${sam.id}`, ada.session, { name: " Sam B ", email: "SAM.B@example.com" })).json()).toMatchObject({ name: "Sam B", email: "sam.b@example.com", mayChange: true });
+    expect((await signIn("sam.b@example.com")).statusCode).toBe(200);
+    expect((await signIn("sam@example.com")).statusCode).toBe(401);
+    expect((await call("POST", "/projects", ada.session, { name: "Booking" })).statusCode).toBe(200);
+    expect(code(await call("PUT", "/settings", ada.session, { currency: "EUR" }))).toEqual([403, "not_allowed"]);
+    expect(code(await call("GET", "/backups", ada.session))).toEqual([403, "not_allowed"]);
+  });
+
+  it("never lets an admin change an owner or another admin, or make one", async () => {
+    const { zach, zachId, ada, sam } = await three();
+    const eve = await invite(zach, "eve@example.com", "admin");
+    for (const id of [zachId, eve.id]) {
+      const tries: [Method, string, object?][] = [
+        ["PUT", "", { name: "x" }], ["PUT", "", { email: "x@example.com" }], ["PUT", "", { role: "user" }], ["PUT", "", { disabled: true }],
+        ["DELETE", ""], ["POST", "/link"], ["POST", "/sign-out"], ["DELETE", "/two-factor"], ["PUT", "/projects", { projectIds: [] }], ["DELETE", "/devices/any"],
+      ];
+      for (const [method, path, payload] of tries) {
+        expect([path, ...code(await call(method, `/people/${id}${path}`, ada.session, payload))]).toEqual([path, 403, "not_allowed"]);
+      }
+    }
+    for (const role of ["owner", "admin"]) {
+      expect(code(await call("PUT", `/people/${sam.id}`, ada.session, { role }))).toEqual([403, "not_allowed"]);
+      expect(code(await call("POST", "/people", ada.session, { name: "N", email: "n@example.com", role }))).toEqual([403, "not_allowed"]);
+    }
+    expect(code(await call("PUT", `/people/${ada.id}`, ada.session, { role: "owner" }))).toEqual([409, "yourself"]);
+    const { people } = (await call("GET", "/people", ada.session)).json();
+    expect(people.filter((person: { mayChange: boolean }) => person.mayChange).map(({ id }: { id: string }) => id)).toEqual([sam.id]);
+    // What an admin may do ends with the role, also where they are signed in already.
+    await call("PUT", `/people/${ada.id}`, zach, { role: "user" });
+    expect(code(await call("GET", "/people", ada.session))).toEqual([403, "not_allowed"]);
+  });
+
+  it("keeps an admin out of other people's time", async () => {
+    const { ada, sam } = await three();
+    await call("PUT", "/entries/sams", sam.session, entry(0, 30));
+    expect((await reviewed(ada.session)).entries).toEqual([]);
+    expect((await call("GET", `/time?${RANGE}`, ada.session)).json().entries).toEqual([]);
+  });
+
+  it("removes a lost device and signs out browsers, each without the other", async () => {
+    const { ada, sam } = await three();
+    const { device, token } = (await call("POST", "/devices", sam.session, { name: "laptop" })).json();
+    await call("GET", "/timer", bearer(token));
+    const seen = (await call("GET", `/people/${sam.id}`, ada.session)).json();
+    // When it connected would tell when its person works.
+    expect(seen.devices).toEqual([{ id: device.id, name: "laptop", createdAt: device.createdAt }]);
+    expect(code(await call("DELETE", `/people/${sam.id}/devices/other`, ada.session))).toEqual([404, "no_device"]);
+    await call("POST", `/people/${sam.id}/sign-out`, ada.session);
+    expect((await call("GET", "/timer", sam.session)).statusCode).toBe(401);
+    expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(200);
+    await call("DELETE", `/people/${sam.id}/devices/${device.id}`, ada.session);
+    expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(401);
+  });
+
+  it("chooses the projects someone is on", async () => {
+    const { ada, sam } = await three();
+    const project = async (name: string, membersOnly: boolean) => (await call("POST", "/projects", ada.session, { name, membersOnly })).json().id as string;
+    const [secret, other, open] = [await project("Secret", true), await project("Other", true), await project("Open", false)];
+    const names = async () => (await call("GET", "/catalog", sam.session)).json().projects.map(({ name }: { name: string }) => name).sort();
+    const put = (projectIds: string[]) => call("PUT", `/people/${sam.id}/projects`, ada.session, { projectIds });
+    expect(await names()).toEqual(["Open"]);
+    await put([secret, other]);
+    expect(await names()).toEqual(["Open", "Other", "Secret"]);
+    expect(code(await put([open]))).toEqual([409, "open_project"]);
+    expect(await names()).toEqual(["Open", "Other", "Secret"]);
+    await put([other]);
+    expect(await names()).toEqual(["Open", "Other"]);
+  });
+
+  it("deletes only someone who never joined", async () => {
+    const { ada, sam } = await three();
+    expect(code(await call("DELETE", `/people/${sam.id}`, ada.session))).toEqual([409, "in_use"]);
+    const add = async () => (await call("POST", "/people", ada.session, { name: "Typo", email: "typo@example.com", role: "user" })).json();
+    const { person, link } = await add();
+    expect((await call("DELETE", `/people/${person.id}`, ada.session)).statusCode).toBe(200);
+    expect(code(await call("POST", "/auth/join", {}, { token: link, password: PASSWORD }))).toEqual([404, "bad_link"]);
+    // Recorded time is never lost this way, even for someone who has not joined.
+    const again = (await add()).person;
+    const { token } = store.createDevice("laptop", again.id);
+    await call("POST", "/events", bearer(token), { events: [event("a", 0)] });
+    expect(code(await call("DELETE", `/people/${again.id}`, ada.session))).toEqual([409, "in_use"]);
+    expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(200);
+  });
+
+  it("notes who changed what, without emails or links", async () => {
+    const { ada, sam } = await three();
+    await call("PUT", `/people/${sam.id}`, ada.session, { name: "Sam B", email: "new@example.com" });
+    await call("PUT", `/people/${sam.id}`, ada.session, { name: "Sam B" });
+    const { link } = (await call("POST", `/people/${sam.id}/link`, ada.session)).json();
+    const reply = await call("GET", "/people/changes", ada.session);
+    expect(reply.json().changes.map(({ action, detail }: { action: string; detail: string }) => [action, detail])).toEqual([
+      ["link", ""], ["email", ""], ["name", "Sam"], ["added", "user"], ["added", "admin"],
+    ]);
+    expect(reply.body).not.toContain("@");
+    expect(reply.body).not.toContain(link);
+    expect((await call("GET", `/people/${sam.id}`, ada.session)).json().changes).toHaveLength(4);
+    expect(code(await call("GET", "/people/changes", sam.session))).toEqual([403, "not_allowed"]);
+    expect(code(await call("GET", `/people/${ada.id}`, sam.session))).toEqual([403, "not_allowed"]);
+  });
 });

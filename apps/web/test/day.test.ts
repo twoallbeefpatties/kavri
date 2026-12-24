@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { decide, gapChoices, keyStep, linesOf, mergedEntry, nextClock, planMerge, splitItem } from "../src/day.js";
+import { decide, gapChoices, joins, keyStep, linesOf, mergedEntry, nextClock, openMeetings, planMerge, splitItem } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -55,7 +55,7 @@ it("places gaps between items, and notes with the work they belong to", () => {
   const lines = linesOf([draft(10, 20), draft(20, 30, "b"), draft(60, 70, "c")], [5, 15, 25, 40, 65, 90].map(note));
   expect(
     lines.map((line) =>
-      line.type === "item" ? line.item.context.key : line.type === "gap" ? line.length / MIN : line.type === "note" ? line.note.id : line.commit.id,
+      line.type === "item" ? line.item.context.key : line.type === "gap" ? line.length / MIN : line.type === "note" ? line.note.id : line.type === "commit" ? line.commit.id : line.type,
     ),
   ).toEqual(["n5", "app", "n15", "b", "n25", 30, "n40", "c", "n65", "n90"]);
   expect(linesOf([], [note(5)])).toHaveLength(1);
@@ -157,5 +157,38 @@ describe("keys on the timesheet", () => {
   it("comes back to today, and leaves other keys alone", () => {
     expect(keyStep("t", "day", date, now)).toBe(now);
     expect(keyStep("a", "day", date, now)).toBeUndefined();
+  });
+});
+
+it("offers to join only touching time of the same person for the same work", () => {
+  expect(joins(draft(10, 20), entry(20, 30))).toBe(true);
+  expect(joins(draft(10, 20), draft(21, 30))).toBe(false);
+  expect(joins(draft(10, 20), draft(20, 30, "other"))).toBe(false);
+  expect(joins(draft(10, 20), entry(20, 30, "app", { projectId: "p" }))).toBe(false);
+  expect(joins(draft(10, 20), draft(20, 30, "app", agent))).toBe(false);
+  expect(joins(entry(10, 20, "app", { status: "deleted" }), draft(20, 30))).toBe(false);
+});
+
+describe("meetings", () => {
+  const meeting = (start: number, end: number, title?: string) => ({ start: start * MIN, end: end * MIN, ...(title && { title }) });
+
+  it("are offered only where there is no time, and once they are over", () => {
+    expect(openMeetings([meeting(10, 40, "Standup")], [meeting(0, 5)], 60 * MIN)).toEqual([meeting(10, 40, "Standup")]);
+    expect(openMeetings([meeting(10, 40)], [meeting(20, 25)], 60 * MIN)).toEqual([meeting(10, 20), meeting(25, 40)]);
+    expect(openMeetings([meeting(10, 40)], [meeting(0, 50)], 60 * MIN)).toEqual([]);
+    expect(openMeetings([meeting(10, 40)], [meeting(11, 60)], 60 * MIN)).toEqual([]);
+    expect(openMeetings([meeting(10, 40)], [], 39 * MIN)).toEqual([]);
+  });
+
+  it("at the same time are never offered twice", () => {
+    const open = openMeetings([meeting(20, 50, "b"), meeting(10, 40, "a")], [], 60 * MIN);
+    expect(open).toEqual([meeting(10, 40, "a"), meeting(40, 50, "b")]);
+  });
+
+  it("belong to the gap they are in, or get a line of their own", () => {
+    const lines = linesOf([draft(10, 20), draft(60, 70)], [], [], [meeting(0, 8), meeting(30, 45), meeting(80, 90)]);
+    expect(lines.map(({ type }) => type)).toEqual(["meeting", "item", "gap", "item", "meeting"]);
+    expect(lines[2]).toMatchObject({ meetings: [meeting(30, 45)] });
+    expect(linesOf([], [], [], [meeting(1, 5)])).toEqual([{ type: "meeting", meeting: meeting(1, 5) }]);
   });
 });

@@ -16,6 +16,9 @@ export const hourLabel = new Intl.DateTimeFormat(undefined, { hour: "numeric" })
 /** Short, so a range fits between two arrows. */
 export const fullDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
+export const moneyText = (cents: number, currency: string) =>
+  new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cents / 100);
+
 const two = (value: number) => String(value).padStart(2, "0");
 /** A day as the server and date fields write it, such as 2026-12-21. */
 export const dateText = (at: number) => {

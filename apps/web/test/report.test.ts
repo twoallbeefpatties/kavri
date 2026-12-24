@@ -4,7 +4,12 @@ import {
   chunksOf,
   csvOf,
   daysOf,
+  filterParts,
+  headlineOf,
   joinReviews,
+  linkRowsOf,
+  NO_FILTER,
+  NO_LINK,
   partsOf,
   periodOf,
   rowsOf,
@@ -12,7 +17,8 @@ import {
   summaryOf,
   type PeriodKind,
 } from "../src/report.js";
-import { NOTHING } from "../src/work.js";
+import { readCsv, spanOf } from "../src/import.js";
+import { NOTHING, type Catalog } from "../src/work.js";
 
 const HOUR = 3_600_000;
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
@@ -68,7 +74,7 @@ describe("report rows", () => {
   ];
 
   it("count only time inside the range, and never deleted time", () => {
-    expect(sumOf(partsOf(items, day))).toEqual({ accepted: 2 * HOUR, toReview: 3 * HOUR, total: 5 * HOUR });
+    expect(sumOf(partsOf(items, day))).toEqual({ accepted: 2 * HOUR, toReview: 3 * HOUR, total: 5 * HOUR, amount: 0 });
   });
 
   it("group by repo, by branch, and by day, with the same total", () => {
@@ -103,8 +109,8 @@ it("writes a summary by project, with commits where their work is", () => {
   const catalog = {
     ...NOTHING,
     clients: [{ id: "c", name: "Harbor Dental", contact: "", archived: false }],
-    projects: [{ id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: ["github.com/h/booking"], needsReview: false, archived: false }],
-    tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing" as const, archived: false }],
+    projects: [{ id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: ["github.com/h/booking"], needsReview: false, membersOnly: false, memberIds: [], rates: [], archived: false }],
+    tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing" as const, issue: null, archived: false }],
   };
   const range = periodOf("week", new Date(2026, 11, 21));
   const parts = partsOf(
@@ -135,4 +141,66 @@ it("writes a summary by project, with commits where their work is", () => {
   expect(text).toContain("- And 1 more commits".replace("commits", "commit"));
   expect(text).toContain("\n\nClient call: 30m\n\nh/other: commits only\n- Commit: Did z\n\nNotes\n- ");
   expect(lines.at(-1)).toMatch(/: Ask Ann$/);
+});
+
+describe("with rates and links", () => {
+  const catalog: Catalog = {
+    ...NOTHING,
+    currency: "EUR",
+    clients: [{ id: "c", name: "Harbor Dental", contact: "", archived: false }],
+    projects: [
+      {
+        id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: [], needsReview: true, archived: false,
+        membersOnly: false, memberIds: [], rates: [{ since: 0, cents: 6000 }, { since: at(22, 0), cents: 9000 }],
+      },
+    ],
+    tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing", issue: null, archived: false }],
+    workTypes: [
+      { id: "w", name: "Design", billable: true, archived: false },
+      { id: "x", name: "Travel", billable: false, archived: false },
+    ],
+  };
+  const range = periodOf("week", new Date(2026, 11, 21));
+  const parts = partsOf(
+    [
+      // Crosses midnight into the day the new rate starts.
+      item(at(21, 23), at(22, 1), "app", { projectId: "p", taskId: "t", workTypeId: "w" }),
+      item(at(22, 9), at(22, 10), "travel", { projectId: "p", workTypeId: "x" }),
+      item(at(22, 11), at(22, 12), "waiting", { status: "draft", projectId: "p", needsReview: true }),
+      item(at(22, 11), at(22, 12), "robot", { projectId: "p", actor: { type: "agent", id: "claude" } }),
+      item(at(23, 9), at(23, 10), "loose"),
+    ],
+    range,
+  );
+
+  it("says what accepted, billable time of a person is worth", () => {
+    expect(sumOf(parts, catalog).amount).toBe(15_000);
+    expect(linkRowsOf(parts, "project", catalog).map(({ key, amount }) => [key, amount])).toEqual([["Booking", 15_000], ["No project", 0]]);
+    expect(sumOf(parts).amount).toBe(0);
+  });
+
+  it("sums up a range in one line", () => {
+    const { total, days, most } = headlineOf(parts, catalog);
+    expect([total / 3_600_000, days]).toEqual([6, 3]);
+    expect(most.map(({ name, time }) => [name, time / 3_600_000])).toEqual([["Booking", 5], ["loose", 1]]);
+  });
+
+  it("finds entries by words, project, and work type", () => {
+    const keys = (filter: object) => [...new Set(filterParts(parts, { ...NO_FILTER, ...filter }, catalog).map((part) => part.item.context.key))];
+    expect(keys({})).toHaveLength(5);
+    expect(keys({ text: " harbor  REMIND" })).toEqual(["app"]);
+    expect(keys({ text: "harbor loose" })).toEqual([]);
+    expect(keys({ projectId: NO_LINK })).toEqual(["loose"]);
+    expect(keys({ projectId: "p", workTypeId: "x" })).toEqual(["travel"]);
+  });
+
+  it("exports amounts only when there are rates, in a file that can still be imported", () => {
+    const text = csvOf(parts, catalog);
+    const lines = text.split("\r\n");
+    expect(lines[0]).toMatch(/,Who,Hourly rate,Amount,Currency$/);
+    expect(lines[1]).toMatch(/,60\.00,60\.00,EUR$/);
+    expect(lines[2]).toMatch(/,90\.00,90\.00,EUR$/);
+    expect(spanOf(readCsv(text)!, "mdy")).toBeDefined();
+    expect(csvOf(partsOf([item(at(23, 9), at(23, 10))], range), catalog)).not.toContain("Amount");
+  });
 });

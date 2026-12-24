@@ -11,6 +11,7 @@ import {
   type TimeEntry,
   type WorkContext,
 } from "@kavri/core";
+import type { MergedPull } from "./api.js";
 import { linksOf } from "./work.js";
 
 export function shiftDay(date: Date, days: number): Date {
@@ -26,19 +27,57 @@ export function dayOf(text: string): Date {
 /** One line of a day's list. */
 export type Line =
   | { type: "item"; item: Item }
-  | { type: "gap"; id: string; length: number; before: Item; after: Item }
+  | { type: "gap"; id: string; length: number; before: Item; after: Item; meetings: OpenMeeting[] }
+  | { type: "meeting"; meeting: OpenMeeting }
   | { type: "note"; note: Note }
-  | { type: "commit"; commit: Commit };
+  | { type: "commit"; commit: Commit }
+  | { type: "pull"; pull: MergedPull };
 
 /** Idle time shorter than this is not worth a line of its own. */
 export const SHOW_IDLE_MS = 60_000;
 
-/** Items with the gaps between them, and each note and commit after the work it was made in. */
-export function linesOf(items: readonly Item[], noted: readonly Note[], commits: readonly Commit[] = []): Line[] {
+/** Time in a meeting that nothing covers yet. */
+export interface OpenMeeting extends Range {
+  title?: string;
+}
+/** Less than this of a meeting is not worth offering. */
+const MIN_MEETING_MS = 2 * 60_000;
+
+/** The parts of meetings that are over and have no time yet. Deleted time counts as time, since the person decided on it. */
+export function openMeetings(meetings: readonly OpenMeeting[], covered: readonly Range[], now: number): OpenMeeting[] {
+  const open: OpenMeeting[] = [];
+  const taken = [...covered];
+  for (const meeting of [...meetings].sort((a, b) => a.start - b.start)) {
+    if (meeting.end > now) continue;
+    let from = meeting.start;
+    for (const { start, end } of [...taken, { start: meeting.end, end: meeting.end }].sort((a, b) => a.start - b.start)) {
+      const until = Math.min(start, meeting.end);
+      if (until - from >= MIN_MEETING_MS) {
+        open.push({ ...meeting, start: from, end: until });
+        // Two meetings at once are offered as one.
+        taken.push({ start: from, end: until });
+      }
+      from = Math.max(from, end);
+    }
+  }
+  return open;
+}
+
+/** Items with the gaps between them, and each note, commit, and merged pull request after the work it was made in. */
+export function linesOf(
+  items: readonly Item[],
+  noted: readonly Note[],
+  commits: readonly Commit[] = [],
+  meetings: readonly OpenMeeting[] = [],
+  pulls: readonly MergedPull[] = [],
+): Line[] {
   const lines: Line[] = [];
+  const inGap = (meeting: OpenMeeting) => items.length > 0 && meeting.start >= items[0]!.end && meeting.end <= items.at(-1)!.start;
   const notes = [
+    ...meetings.filter((meeting) => !inGap(meeting)).map((meeting) => ({ at: meeting.start, line: { type: "meeting" as const, meeting } })),
     ...noted.map((note) => ({ at: note.at, line: { type: "note" as const, note } })),
     ...commits.map((commit) => ({ at: commit.at, line: { type: "commit" as const, commit } })),
+    ...pulls.map((pull) => ({ at: pull.at, line: { type: "pull" as const, pull } })),
   ].sort((a, b) => a.at - b.at);
   let next = 0;
   const addNotes = (until: number) => {
@@ -48,7 +87,7 @@ export function linesOf(items: readonly Item[], noted: readonly Note[], commits:
   for (const item of items) {
     if (before) addNotes(before.end);
     if (before && item.start - before.end >= SHOW_IDLE_MS) {
-      lines.push({ type: "gap", id: item.id, length: item.start - before.end, before, after: item });
+      lines.push({ type: "gap", id: item.id, length: item.start - before.end, before, after: item, meetings: meetings.filter(({ start, end }) => start >= before!.end && end <= item.start) });
     }
     addNotes(item.start);
     lines.push({ type: "item", item });
@@ -86,6 +125,18 @@ export function decide(
 export function gapChoices(before: Item, after: Item): Item[] {
   const what = ({ context, projectId, taskId, workTypeId }: Item) => JSON.stringify([context.key, context.branch, projectId, taskId, workTypeId]);
   return what(before) === what(after) ? [before] : [before, after];
+}
+
+/** Whether two stretches are one piece of work that only a pause or a restart cut in two. */
+export function joins(before: Item, after: Item): boolean {
+  return (
+    before.status !== "deleted" &&
+    after.status !== "deleted" &&
+    sameActor(before.actor, after.actor) &&
+    after.start >= before.end &&
+    after.start - before.end < SHOW_IDLE_MS &&
+    gapChoices(before, after).length === 1
+  );
 }
 
 /** Cuts an item in two. The first part keeps what it was for, and the second gets its own. Both are accepted. */

@@ -2,7 +2,7 @@ import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, 
 import { shiftDay } from "./day.js";
 import { dateText, fullDate, shortDay } from "./format.js";
 import { weekOf } from "./week.js";
-import { find, nameOf, type Catalog } from "./work.js";
+import { find, nameOf, NOTHING, rateAt, type Catalog } from "./work.js";
 
 export type PeriodKind = "week" | "month" | "quarter" | "year";
 export const PERIODS: Record<PeriodKind, string> = { week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
@@ -76,15 +76,50 @@ export interface Sum {
   accepted: number;
   toReview: number;
   total: number;
+  /** What it is worth, in cents, which can be a part of one. */
+  amount: number;
 }
 
-export function sumOf(parts: readonly Part[]): Sum {
-  const sum = { accepted: 0, toReview: 0, total: 0 };
-  for (const { item, start, end } of parts) {
-    sum[isWaiting(item) ? "toReview" : "accepted"] += end - start;
-    sum.total += end - start;
+/** What an hour of it is worth, in cents. Agents' time is worth nothing, and neither is time still to accept. */
+export function rateOf({ item, start }: Part, catalog: Catalog): number {
+  if (item.actor.type === "agent" || isWaiting(item) || find(catalog.workTypes, item.workTypeId)?.billable === false) return 0;
+  return rateAt(find(catalog.projects, item.projectId), start);
+}
+export const amountOf = (part: Part, catalog: Catalog) => ((part.end - part.start) / 3_600_000) * rateOf(part, catalog);
+
+export function sumOf(parts: readonly Part[], catalog = NOTHING): Sum {
+  const sum = { accepted: 0, toReview: 0, total: 0, amount: 0 };
+  for (const part of parts) {
+    const time = part.end - part.start;
+    sum[isWaiting(part.item) ? "toReview" : "accepted"] += time;
+    sum.total += time;
+    sum.amount += amountOf(part, catalog);
   }
   return sum;
+}
+
+/** What to look for in a list of entries. "" is anything, and NO_LINK is time without one. */
+export interface Filter {
+  text: string;
+  projectId: string;
+  workTypeId: string;
+}
+export const NO_LINK = "none";
+export const NO_FILTER: Filter = { text: "", projectId: "", workTypeId: "" };
+
+/** Every word has to be somewhere in the label, branch, client, project, task, or work type. */
+export function filterParts(parts: readonly Part[], { text, projectId, workTypeId }: Filter, catalog: Catalog): Part[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (wanted: string, id: string | undefined) => !wanted || (wanted === NO_LINK ? id === undefined : id === wanted);
+  return parts.filter(({ item }) => {
+    if (!fits(projectId, item.projectId) || !fits(workTypeId, item.workTypeId)) return false;
+    const task = find(catalog.tasks, item.taskId);
+    const all = [
+      item.context.key, item.context.branch, nameOf(catalog.clients, clientIdOf(item, catalog)), nameOf(catalog.projects, item.projectId),
+      task?.key, task?.name, nameOf(catalog.workTypes, item.workTypeId),
+    ].join("\n").toLowerCase();
+    return words.every((word) => all.includes(word));
+  });
 }
 
 export interface ReportRow extends Sum {
@@ -122,13 +157,13 @@ export function linkRowsOf(parts: readonly Part[], by: LinkKind, catalog: Catalo
   return [...groups]
     .map(([id, group]) => {
       const { key, to } = describe[by](group[0]!.item);
-      return { id, key: key || NONE[by], ...(id && to && { to }), ...sumOf(group) };
+      return { id, key: key || NONE[by], ...(id && to && { to }), ...sumOf(group, catalog) };
     })
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
 }
 
 /** Time for each repo or label, or each branch of one, the most first. */
-export function rowsOf(parts: readonly Part[], by: "key" | "branch"): ReportRow[] {
+export function rowsOf(parts: readonly Part[], by: "key" | "branch", catalog = NOTHING): ReportRow[] {
   const groups = new Map<string, Part[]>();
   for (const part of parts) {
     const { key, branch } = part.item.context;
@@ -140,7 +175,7 @@ export function rowsOf(parts: readonly Part[], by: "key" | "branch"): ReportRow[
   return [...groups]
     .map(([id, group]) => {
       const { key, branch } = group[0]!.item.context;
-      return { id, key, ...(by === "branch" && branch ? { branch } : {}), ...sumOf(group) };
+      return { id, key, ...(by === "branch" && branch ? { branch } : {}), ...sumOf(group, catalog) };
     })
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
 }
@@ -149,6 +184,17 @@ export function daysOf(parts: readonly Part[]): { day: number; parts: Part[] }[]
   const days = new Map<number, Part[]>();
   for (const part of parts) days.set(part.day, [...(days.get(part.day) ?? []), part]);
   return [...days].sort(([a], [b]) => a - b).map(([day, list]) => ({ day, parts: list }));
+}
+
+/** The total of a range, and the two projects that took the most. Time without a project goes by its repo or label. */
+export function headlineOf(parts: readonly Part[], catalog: Catalog): { total: number; days: number; most: { name: string; time: number }[] } {
+  const times = new Map<string, number>();
+  for (const { item, start, end } of parts) {
+    const name = nameOf(catalog.projects, item.projectId) || shortKey(item.context.key);
+    times.set(name, (times.get(name) ?? 0) + end - start);
+  }
+  const most = [...times].map(([name, time]) => ({ name, time })).sort((a, b) => b.time - a.time).slice(0, 2);
+  return { total: sumOf(parts).total, days: daysOf(parts).length, most };
 }
 
 /** More commits than this say less, not more. */
@@ -216,7 +262,7 @@ function cell(value: string): string {
 
 /** One line for each stretch of time, for a spreadsheet. */
 export function csvOf(parts: readonly Part[], catalog: Catalog): string {
-  const lines = parts.map(({ item, day, start, end }) => [
+  const lineOf = ({ item, day, start, end }: Part) => [
     dateText(day),
     timeText(start),
     timeText(end),
@@ -229,8 +275,12 @@ export function csvOf(parts: readonly Part[], catalog: Catalog): string {
     nameOf(catalog.workTypes, item.workTypeId),
     isWaiting(item) ? "To accept" : "Accepted",
     item.actor.type === "agent" ? item.actor.id : "Me",
-  ]);
-  return [["Date", "Start", "End", "Hours", "Repo or label", "Branch", "Client", "Project", "Task", "Work type", "Status", "Who"], ...lines]
+  ];
+  // Most people have no rates, so their file stays as it was.
+  const paid = parts.some((part) => rateOf(part, catalog) > 0);
+  const lines = parts.map((part) => [...lineOf(part), ...(paid ? [(rateOf(part, catalog) / 100).toFixed(2), (amountOf(part, catalog) / 100).toFixed(2), catalog.currency] : [])]);
+  const head = ["Date", "Start", "End", "Hours", "Repo or label", "Branch", "Client", "Project", "Task", "Work type", "Status", "Who"];
+  return [[...head, ...(paid ? ["Hourly rate", "Amount", "Currency"] : [])], ...lines]
     .map((line) => line.map(cell).join(","))
     .join("\r\n");
 }

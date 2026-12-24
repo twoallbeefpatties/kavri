@@ -18,7 +18,9 @@ export type NewMark = {
   | { kind: "start"; context: WorkContext; /** The task it was started from. */ taskId?: string }
   | { kind: "stop" }
   /** Recording was turned off here on purpose, so a session must not carry on across it. Timers are not affected. */
-  | { kind: "pause" }
+  | { kind: "pause"; /** An older extension does not say. */ reason?: "paused" | "manual" | "skipped" }
+  /** VS Code was last seen open here, and is open again. Only explains a gap, and changes no time. */
+  | { kind: "closed" }
   /** When this device last had input before a break, and when input came back. Neither says that recording stopped. */
   | { kind: "away" | "back" }
   | { kind: "note"; text: string }

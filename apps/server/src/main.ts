@@ -1,11 +1,11 @@
-import { createReadStream, existsSync, mkdirSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyBaseLogger } from "fastify";
 import { buildApp } from "./app.js";
 import { cleanEmail, isEmail } from "./access.js";
-import { Daily } from "./daily.js";
-import { BackupError, backUp, restore, useOldName, type Counts } from "./backup.js";
+import { Daily, filesIn } from "./daily.js";
+import { BackupError, backUp, restore, tryRestore, useOldName, type Counts } from "./backup.js";
 import { Store } from "./store.js";
 
 const usage = `Usage:
@@ -21,18 +21,22 @@ const usage = `Usage:
   server device revoke <id>     Stop a device from connecting
   server backup <file>          Copy the database, even while the server runs. "-" prints it
   server restore <file>         Replace the database with a backup. "-" reads it. Stop the server first
+  server check-backup [file]    Restore a backup into a temporary place, say what it holds, and delete that
+                                again. Without a file, checks the newest daily backup and its copy
 
 Settings (environment variables):
   KAVRI_DB     Database file   (default ./data/kavri.sqlite)
   KAVRI_HOST   Listen address  (default 127.0.0.1, this computer only)
   KAVRI_PORT   Port            (default 4170)
   KAVRI_BACKUPS          Folder for the daily backups (default "backups" next to the database)
+  KAVRI_BACKUP_COPY      A second folder, on another disk or computer, that each one is copied to.
+                         It must exist already
   KAVRI_BACKUP_KEEP      How many daily backups to keep (default 14, 0 turns them off)
   KAVRI_BACKUP_PASSWORD  Encrypts every backup. Needed to restore one, so keep a copy elsewhere`;
 
 async function main(args: string[]) {
   const [command, action, ...rest] = args;
-  if (command !== undefined && !["device", "user", "backup", "restore"].includes(command)) return fail(usage);
+  if (command !== undefined && !["device", "user", "backup", "restore", "check-backup"].includes(command)) return fail(usage);
 
   const port = Number(process.env.KAVRI_PORT ?? 4170);
   if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("KAVRI_PORT must be a port number");
@@ -65,6 +69,12 @@ async function main(args: string[]) {
     }
     return;
   }
+  const folder = resolve(process.env.KAVRI_BACKUPS || join(dirname(path), "backups"));
+  const copyTo = process.env.KAVRI_BACKUP_COPY ? resolve(process.env.KAVRI_BACKUP_COPY) : undefined;
+  if (command === "check-backup") {
+    const file = [action, ...rest].join(" ").trim();
+    return checkBackups(path, file ? [file] : [folder, ...(copyTo ? [copyTo] : [])].map(newestIn), password);
+  }
   const store = new Store(path);
 
   if (command !== undefined) {
@@ -78,12 +88,16 @@ async function main(args: string[]) {
   }
 
   const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
-  const folder = resolve(process.env.KAVRI_BACKUPS || join(dirname(path), "backups"));
+  if (copyTo === folder) {
+    store.close();
+    return fail("KAVRI_BACKUP_COPY must be another folder than the one for the daily backups");
+  }
   let log: FastifyBaseLogger | undefined;
   const daily = new Daily({
     store,
     path,
     folder,
+    copyTo,
     keep,
     password,
     log: { info: (message) => log?.info(message), error: (error, message) => log?.error(error, message) },
@@ -115,6 +129,33 @@ async function makeBackup(path: string, file: string, password?: string) {
     `Backed up ${summary(counts)}. ` +
       (password ? "It is encrypted with KAVRI_BACKUP_PASSWORD." : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
   );
+}
+
+/** The newest daily backup in a folder, or the folder if it has none, so the message can name it. */
+function newestIn(folder: string): string {
+  try {
+    const [newest] = filesIn(folder);
+    return newest ? join(folder, newest.name) : folder;
+  } catch {
+    return folder;
+  }
+}
+
+/** Every one is tried, even after one fails. */
+async function checkBackups(path: string, files: string[], password?: string) {
+  for (const file of files) {
+    try {
+      if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server check-backup - < kavri-backup.sqlite");
+      if (file !== "-" && (!existsSync(file) || statSync(file).isDirectory())) throw new BackupError("There is no backup here.");
+      const from = file === "-" ? process.stdin : createReadStream(resolve(file));
+      const { counts, newest } = await tryRestore(path, from, new Date(), password, (copy) => new Store(copy).close());
+      console.error(`${file}: can be restored. It holds ${summary(counts)}.${newest === null ? "" : ` The newest is from ${new Date(newest).toISOString().slice(0, 16).replace("T", " ")} UTC.`}`);
+    } catch (error) {
+      const known = error instanceof BackupError || (error as NodeJS.ErrnoException).code !== undefined;
+      if (!known) throw error;
+      fail(`${file}: ${(error as Error).message}`);
+    }
+  }
 }
 
 async function restoreBackup(path: string, file: string, password?: string) {

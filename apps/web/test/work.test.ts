@@ -9,7 +9,9 @@ import {
   labelFor,
   mondayText,
   NOTHING,
+  rateAt,
   readyForReview,
+  relink,
   reviewOver,
   timeBy,
   weekRange,
@@ -42,13 +44,16 @@ const project = (id: string, needsReview: boolean, clientId: string | null = nul
   prefix: id.toUpperCase(),
   repos: [],
   needsReview,
+  membersOnly: false,
+  memberIds: [],
+  rates: [],
   archived: false,
 });
 const catalog: Catalog = {
   ...NOTHING,
   clients: [{ id: "acme", name: "Acme", contact: "", archived: false }],
   projects: [project("work", true, "acme"), project("own", false)],
-  tasks: [{ id: "t", key: "WORK-1", projectId: "work", personId: null, name: "Fix", column: "todo", archived: false }],
+  tasks: [{ id: "t", key: "WORK-1", projectId: "work", personId: null, name: "Fix", column: "todo", issue: null, archived: false }],
 };
 const review = (more: Partial<ProjectReview> = {}): ProjectReview => ({
   personId: "me",
@@ -205,4 +210,23 @@ describe("days and hours", () => {
     const entries = [{ id: "a", personId: "me", key: "app", start: at(20, 23), end: at(21, 2) }];
     expect(timeBy(entries, weekRange("2026-12-21"), (entry) => entry.personId)).toEqual([{ key: "me", time: 2 * HOUR }]);
   });
+});
+
+it("uses the rate that counted at the time", () => {
+  const rates = [{ since: 0, cents: 5000 }, { since: at(20, 0), cents: 8000 }];
+  expect(rateAt({ rates }, at(19, 23))).toBe(5000);
+  expect(rateAt({ rates }, at(20, 0))).toBe(8000);
+  expect(rateAt({ rates: rates.slice(1) }, at(19, 0))).toBe(0);
+  expect(rateAt(undefined, at(20, 0))).toBe(0);
+});
+
+it("changes only the links it was asked to, and keeps task and project agreeing", () => {
+  const { tasks } = catalog;
+  const links = { projectId: "work", taskId: "t", workTypeId: "w" };
+  expect(relink(links, { workTypeId: "" }, tasks)).toEqual({ projectId: "work", taskId: "t" });
+  expect(relink(links, { projectId: "own" }, tasks)).toEqual({ projectId: "own", workTypeId: "w" });
+  expect(relink(links, { projectId: "work" }, tasks)).toEqual(links);
+  expect(relink(links, { projectId: "" }, tasks)).toEqual({ workTypeId: "w" });
+  expect(relink(links, { taskId: "" }, tasks)).toEqual({ projectId: "work", workTypeId: "w" });
+  expect(relink({ projectId: "own" }, { taskId: "t" }, tasks)).toEqual({ projectId: "work", taskId: "t" });
 });

@@ -5,13 +5,18 @@ import {
   cleanEmail,
   hashPassword,
   isEmail,
+  mayManage,
   permissionsOf,
   ROLES,
   Throttle,
   type Role,
 } from "./access.js";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import { Passkeys, siteOf } from "./passkeys.js";
+import { GitHubError, type GitHub } from "./github.js";
+import { CalendarError, calendarUrl, type Calendars } from "./calendar.js";
 import { ApiError, cookie, errorBody, isLocalAddress, readCookie, text } from "./http.js";
-import { MAX_IDLE_MINUTES, SIGN_IN_MS, type Store, type User } from "./store.js";
+import { MAX_IDLE_MINUTES, SIGN_IN_MS, type PersonAction, type Store, type User } from "./store.js";
 import { setupLink } from "./two-factor.js";
 
 const signedIn = [{ signIn: [] }];
@@ -36,6 +41,19 @@ const me = {
     awayMinutes: { type: "integer", description: "This long away from the computer ends it too" },
     keepActivityDays: { type: "integer", nullable: true, description: "Recorded activity older than this is deleted for good. Null keeps it" },
     twoFactor: { type: "boolean", description: "Signing in takes a code too" },
+    needsTwoFactor: { type: "boolean", description: "The server requires it, so nothing else works until it is on" },
+    calendar: {
+      type: "object",
+      nullable: true,
+      description: "The calendar whose meetings are offered for gaps. Its address is never shown again",
+      properties: { host: { type: "string" }, titles: { type: "boolean", description: "Whether names of meetings are shown" } },
+    },
+    github: {
+      type: "object",
+      nullable: true,
+      description: "The GitHub account whose merged pull requests are shown. Its token is never shown again",
+      properties: { login: { type: "string" } },
+    },
     recoveryCodesLeft: { type: "integer" },
   },
 };
@@ -48,6 +66,34 @@ const person = {
     role: { type: "string" },
     status: { type: "string", enum: ["invited", "active", "disabled"] },
     twoFactor: { type: "boolean" },
+    createdAt: time,
+    mayChange: { type: "boolean", description: "Whether you may change this account. Never your own, and only an owner may change owners and admins" },
+  },
+};
+const passkey = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name,
+    site: { type: "string", description: "The web address it works at" },
+    createdAt: time,
+    usedAt: { ...time, nullable: true },
+  },
+};
+/** The browser makes these, and newer ones may add to them. */
+const fromBrowser = { type: "object", required: ["id", "response"], additionalProperties: true, properties: { id: text(2000) }, description: "What the browser answered, as JSON" };
+const forBrowser = { type: "object", additionalProperties: true, description: "Goes to the browser as it is" };
+const personChange = {
+  type: "object",
+  properties: {
+    id: { type: "integer" },
+    at: time,
+    byId: { type: "string" },
+    byName: { type: "string" },
+    personId: { type: "string" },
+    personName: { type: "string", description: "As it was then" },
+    action: { type: "string" },
+    detail: { type: "string", description: "Such as the new role, or the name of a device" },
   },
 };
 const device = {
@@ -57,6 +103,21 @@ const device = {
     name,
     createdAt: time,
     lastSeenAt: { ...time, nullable: true, description: "Null until it first connects" },
+  },
+};
+/** Only for the person it belongs to, since it tells when they work. */
+const ownDevice = {
+  type: "object",
+  properties: {
+    ...device.properties,
+    lastRecordedAt: { ...time, nullable: true, description: "Null if it recorded nothing in the last two months" },
+    agent: {
+      type: "object",
+      nullable: true,
+      description: "Set for an AI agent",
+      properties: { id: { type: "string" }, forPerson: { type: "boolean" }, expiresAt: time },
+    },
+    regular: { type: "boolean", description: "It recorded on at least 4 days of the two weeks before that" },
   },
 };
 const body = (properties: Record<string, object>, optional: string[] = []) => ({
@@ -71,17 +132,28 @@ interface Options {
   store: Store;
   now: () => number;
   requireCaller: (api: FastifyInstance) => void;
+  calendars: Calendars;
+  github: GitHub;
 }
 
 /** Accounts, devices, and people. */
-export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller }: Options) {
+export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github }: Options) {
   const throttle = new Throttle();
+  const passkeys = new Passkeys(store);
+  const needSite = (request: FastifyRequest) => {
+    const site = siteOf(request);
+    if (!site) throw new ApiError(400, "no_passkeys_here", "Passkeys need Kavri to be opened over HTTPS, at a name and not a number.");
+    return site;
+  };
   const describe = (user: User) => ({
     ...user,
     permissions: permissionsOf(user.role),
     idleMinutes: store.limit("idle_times", user.id),
     awayMinutes: store.limit("away_limits", user.id),
     keepActivityDays: store.keepActivityDays(user.id),
+    needsTwoFactor: !user.twoFactor && store.settings().requireTwoFactor,
+    calendar: store.calendarName(user.id),
+    github: ((login) => (login === undefined ? null : { login }))(store.github(user.id)?.login),
     recoveryCodesLeft: store.recoveryCodesLeft(user.id),
   });
 
@@ -197,6 +269,31 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     },
   );
 
+  api.post(
+    "/auth/passkey/options",
+    { schema: { summary: "Start signing in with a passkey", response: { 200: forBrowser, "4xx": errorBody } } },
+    (request) => passkeys.toSignIn(needSite(request), now()),
+  );
+
+  api.post<{ Body: { credential: AuthenticationResponseJSON } }>(
+    "/auth/passkey",
+    {
+      schema: {
+        summary: "Sign in with a passkey, without a password or code",
+        description: "The device has to check the person, by fingerprint, face, or PIN, so this counts as two factors.",
+        body: body({ credential: fromBrowser }),
+        response: { 200: me, "4xx": errorBody },
+      },
+    },
+    async (request, reply) => {
+      const id = await passkeys.signIn(request.body.credential, needSite(request), now());
+      const user = id === undefined ? undefined : store.user(id);
+      if (!user) throw new ApiError(401, "wrong_passkey", "That passkey did not work. It may have been removed. Sign in with your password.");
+      if (user.status !== "active") throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
+      return begin(request, reply, user);
+    },
+  );
+
   api.post<{ Body: { token: string } }>(
     "/auth/link",
     {
@@ -246,7 +343,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
 
     own.post(
       "/auth/sign-out",
-      { schema: { summary: "Sign out this browser", security: signedIn, response: { 200: body({}), "4xx": errorBody } } },
+      { config: { beforeTwoFactor: true }, schema: { summary: "Sign out this browser", security: signedIn, response: { 200: body({}), "4xx": errorBody } } },
       (request, reply) => {
         store.signOut(request.caller.signIn!);
         reply.header("set-cookie", cookie(request, "", 0));
@@ -308,9 +405,68 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
     );
 
+    own.get(
+      "/me/passkeys",
+      { schema: { summary: "Your passkeys", security: signedIn, response: { 200: list("passkeys", passkey), "4xx": errorBody } } },
+      (request) => ({ passkeys: store.passkeysOf(userId(request)) }),
+    );
+
+    own.post<{ Body: { password: string; code?: string } }>(
+      "/me/passkeys/options",
+      {
+        schema: {
+          summary: "Start adding a passkey",
+          security: signedIn,
+          body: body({ password: oldPassword, code }, ["code"]),
+          response: { 200: forBrowser, "4xx": errorBody },
+        },
+      },
+      async (request) => {
+        const site = needSite(request);
+        // Someone at an open browser must not be able to give themselves a way back in.
+        const user = await confirmPassword(request, request.body.password);
+        checkCode(user, request.body.code);
+        return passkeys.toAdd(user, site, now());
+      },
+    );
+
+    own.post<{ Body: { name: string; credential: RegistrationResponseJSON } }>(
+      "/me/passkeys",
+      {
+        schema: {
+          summary: "Add the passkey that the browser made",
+          security: signedIn,
+          body: body({ name, credential: fromBrowser }),
+          response: { 200: passkey, "4xx": errorBody },
+        },
+      },
+      async (request) => {
+        const added = await passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now());
+        if (!added) throw new ApiError(400, "bad_passkey", "That passkey could not be added. Start again.");
+        return added;
+      },
+    );
+
+    own.delete<{ Params: { id: string } }>(
+      "/me/passkeys/:id",
+      {
+        schema: {
+          summary: "Remove a passkey",
+          security: signedIn,
+          params: { type: "object", required: ["id"], properties: { id: text(2000) } },
+          response: { 200: body({}), "4xx": errorBody },
+        },
+      },
+      (request) => {
+        if (!store.removePasskey(userId(request), request.params.id)) throw new ApiError(404, "not_found", "You have no such passkey.");
+        return {};
+      },
+    );
+
     own.post<{ Body: { password: string } }>(
       "/me/two-factor",
       {
+        config: { beforeTwoFactor: true },
         schema: {
           summary: "Start setting up an authenticator app. Nothing changes until a code from it is confirmed",
           security: signedIn,
@@ -332,6 +488,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     own.post<{ Body: { code: string } }>(
       "/me/two-factor/confirm",
       {
+        config: { beforeTwoFactor: true },
         schema: {
           summary: "Turn on two-factor sign-in with the first code, and sign out everywhere else",
           security: signedIn,
@@ -378,29 +535,141 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
       async (request) => {
         const user = await confirmPassword(request, request.body.password);
+        if (store.settings().requireTwoFactor) throw new ApiError(409, "two_factor_required", "This server requires two-factor sign-in, so it cannot be turned off.");
         checkCode(user, request.body.code);
         store.removeAuthenticator(user.id);
         return {};
       },
     );
 
-    own.get(
-      "/devices",
-      { schema: { summary: "Your devices", security: signedIn, response: { 200: list("devices", device), "4xx": errorBody } } },
-      (request) => ({ devices: store.devicesOf(userId(request)).filter((item) => item.revokedAt === null) }),
+    own.put<{ Body: { url?: string; titles?: boolean } }>(
+      "/me/calendar",
+      {
+        schema: {
+          summary: "Offer meetings from your calendar for gaps. They never become time by themselves",
+          description:
+            "The server reads the calendar when a day is opened, and keeps none of it. Its address must be public and start with https://.",
+          security: signedIn,
+          body: {
+            ...body(
+              {
+                url: { ...text(2000), description: "The secret address in iCal format. Leave it out to change only the rest" },
+                titles: { type: "boolean", description: "Show the names of meetings to you. Off unless turned on, and never saved" },
+              },
+              ["url", "titles"],
+            ),
+            minProperties: 1,
+          },
+          response: { 200: me, "4xx": errorBody },
+        },
+      },
+      async (request) => {
+        const person = userId(request);
+        const old = store.calendar(person);
+        const bad = new ApiError(400, "bad_calendar", new CalendarError().message);
+        const url = request.body.url === undefined ? old?.url : calendarUrl(request.body.url);
+        if (url === undefined) throw bad;
+        if (url !== old?.url) {
+          // Each try makes the server ask another one, so they are limited.
+          if (!throttle.allow(`calendar:${person}`, now())) throw new ApiError(429, "too_many_tries", "Too many tries. Wait 15 minutes, then try again.");
+          calendars.forget(person);
+          try {
+            await calendars.meetings(person, url, { from: now(), to: now() + 1, timeZone: "UTC" }, now());
+          } catch {
+            calendars.forget(person);
+            throw bad;
+          }
+        }
+        store.setCalendar(person, { url, titles: request.body.titles ?? old?.titles ?? false });
+        return describe(store.user(person)!);
+      },
+    );
+    own.put<{ Body: { token: string } }>(
+      "/me/github",
+      {
+        schema: {
+          summary: "Show your merged pull requests beside your time, and look up issues for tasks",
+          description: "Give it a fine-grained token that can only read issues and pull requests. The server asks GitHub when a day is opened, and keeps none of the answer.",
+          security: signedIn,
+          body: body({ token: { ...text(500), pattern: "^[A-Za-z0-9_]+$" } }),
+          response: { 200: me, "4xx": errorBody },
+        },
+      },
+      async (request) => {
+        const person = userId(request);
+        const { token } = request.body;
+        if (!throttle.allow(`github:${person}`, now())) throw new ApiError(429, "too_many_tries", "Too many tries. Wait 15 minutes, then try again.");
+        try {
+          store.setGithub(person, { token, login: await github.login(token) });
+        } catch (error) {
+          if (error instanceof GitHubError) throw new ApiError(400, "bad_github", error.message);
+          throw error;
+        }
+        github.forget(person);
+        return describe(store.user(person)!);
+      },
+    );
+    own.delete(
+      "/me/github",
+      { schema: { summary: "Forget your GitHub token", security: signedIn, response: { 200: me, "4xx": errorBody } } },
+      (request) => {
+        github.forget(userId(request));
+        store.removeGithub(userId(request));
+        return describe(store.user(userId(request))!);
+      },
+    );
+    own.delete(
+      "/me/calendar",
+      { schema: { summary: "Forget your calendar's address", security: signedIn, response: { 200: me, "4xx": errorBody } } },
+      (request) => {
+        calendars.forget(userId(request));
+        store.removeCalendar(userId(request));
+        return describe(store.user(userId(request))!);
+      },
     );
 
-    own.post<{ Body: { name: string } }>(
+    own.get(
+      "/devices",
+      { schema: { summary: "Your devices", security: signedIn, response: { 200: list("devices", ownDevice), "4xx": errorBody } } },
+      (request) => {
+        const recording = store.recordingOf(userId(request), now());
+        return {
+          devices: store
+            .devicesOf(userId(request))
+            .filter((item) => item.revokedAt === null)
+            .map((item) => ({ lastRecordedAt: null, regular: false, ...item, ...recording.get(item.id) })),
+        };
+      },
+    );
+
+    own.post<{ Body: { name: string; agent?: { forPerson: boolean; days: number } } }>(
       "/devices",
       {
         schema: {
           summary: "Add a device. Its token is shown only once",
           security: signedIn,
-          body: body({ name }),
-          response: { 200: body({ device, token: { type: "string" } }), "4xx": errorBody },
+          body: body(
+            {
+              name,
+              agent: {
+                ...body({
+                  forPerson: { type: "boolean", description: "It may also start and stop your own timer, and add notes as you" },
+                  days: { type: "integer", minimum: 1, maximum: 366, description: "Its token stops working after this many days" },
+                }),
+                description: "For an AI agent. Its time is kept under the name of the device, apart from yours",
+              },
+            },
+            ["agent"],
+          ),
+          response: { 200: body({ device: ownDevice, token: { type: "string" } }), "4xx": errorBody },
         },
       },
-      (request) => store.createDevice(request.body.name.trim(), userId(request)),
+      (request) => {
+        const { agent } = request.body;
+        const name = request.body.name.trim();
+        const added = store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null);
+        return { ...added, device: { lastRecordedAt: null, regular: false, ...added.device } };
+      },
     );
 
     own.put<{ Params: { id: string }; Body: { name: string } }>(
@@ -439,16 +708,42 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     await own.register(async (people) => {
       people.addHook("onRequest", async (request) => {
         if (!permissionsOf(request.caller.role).includes("people.manage")) {
-          throw new ApiError(403, "not_allowed", "Only an owner can manage people.");
+          throw new ApiError(403, "not_allowed", "Only an owner or admin can manage people.");
         }
       });
-      const role = { type: "string", enum: ROLES };
+      const role = { type: "string", enum: ROLES, description: "Only an owner can make someone an owner or admin" };
       const invited = body({ person, link: { type: "string", description: "Goes after '#join=' in the web address" } });
+      const shown = (request: FastifyRequest, user: User) => ({ ...user, mayChange: user.id !== userId(request) && mayManage(request.caller.role, user.role) });
+
+      /** Everything that changes someone's account goes through here. */
+      const target = (request: FastifyRequest, id: string): User => {
+        const user = store.user(id) ?? noPerson();
+        if (id === userId(request)) throw new ApiError(409, "yourself", "Use My profile for your own account. Only another owner can do the rest.");
+        if (!mayManage(request.caller.role, user.role)) throw new ApiError(403, "not_allowed", "Only an owner can change owners and admins.");
+        return user;
+      };
+      const mayGive = (request: FastifyRequest, wanted: Role) => {
+        if (!mayManage(request.caller.role, wanted)) throw new ApiError(403, "not_allowed", "Only an owner can make someone an owner or admin.");
+      };
+      const note = (request: FastifyRequest, user: Pick<User, "id" | "name">, action: PersonAction, detail = "") =>
+        store.notePersonChange(userId(request), user, action, detail, now());
 
       people.get(
         "/people",
         { schema: { summary: "Everyone with an account", security: signedIn, response: { 200: list("people", person), "4xx": errorBody } } },
-        () => ({ people: store.users() }),
+        (request) => ({ people: store.users().map((user) => shown(request, user)) }),
+      );
+
+      people.get(
+        "/people/changes",
+        {
+          schema: {
+            summary: "Who changed which account, the newest 100",
+            security: signedIn,
+            response: { 200: list("changes", personChange), "4xx": errorBody },
+          },
+        },
+        () => ({ changes: store.peopleChanges() }),
       );
 
       people.post<{ Body: { name: string; email: string; role: Role } }>(
@@ -462,31 +757,145 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
           },
         },
         (request) => {
+          mayGive(request, request.body.role);
           checkEmail(request.body.email);
-          const user = store.createUser({ ...request.body, name: request.body.name.trim() }, now());
-          if (!user) throw new ApiError(409, "email_taken", "Someone already has that email.");
-          return { person: user, link: store.createPasswordLink(user.id, now()) };
+          const user = store.createUser({ ...request.body, name: request.body.name.trim() }, now()) ?? emailTaken();
+          note(request, user, "added", user.role);
+          return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
         },
       );
 
-      people.put<{ Params: { id: string }; Body: { role?: Role; disabled?: boolean } }>(
+      people.get<{ Params: { id: string } }>(
         "/people/:id",
         {
           schema: {
-            summary: "Change someone's role, or turn their account off or on",
+            summary: "One account, with its devices and what was changed about it",
+            description: "Never says when a device was used, since that would tell when its person works.",
             security: signedIn,
             params: idParams,
-            body: body({ role, disabled: { type: "boolean" } }, ["role", "disabled"]),
+            response: {
+              200: body({
+                person,
+                devices: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name, createdAt: time } } },
+                changes: { type: "array", items: personChange },
+              }),
+              "4xx": errorBody,
+            },
+          },
+        },
+        (request) => {
+          const user = store.user(request.params.id) ?? noPerson();
+          return {
+            person: shown(request, user),
+            devices: store.devicesOf(user.id).filter(({ revokedAt }) => revokedAt === null),
+            changes: store.peopleChanges(user.id),
+          };
+        },
+      );
+
+      people.put<{ Params: { id: string }; Body: { name?: string; email?: string; role?: Role; disabled?: boolean } }>(
+        "/people/:id",
+        {
+          schema: {
+            summary: "Change someone's name, email, or role, or turn their account off or on",
+            security: signedIn,
+            params: idParams,
+            body: { ...body({ name, email, role, disabled: { type: "boolean" } }, ["name", "email", "role", "disabled"]), minProperties: 1 },
             response: { 200: person, "4xx": errorBody },
           },
         },
         (request) => {
-          const { id } = request.params;
-          if (id === userId(request)) throw new ApiError(409, "yourself", "Ask another owner to change your own account.");
-          const result = store.changeUser(id, request.body, now());
+          const { email, role, disabled } = request.body;
+          const before = target(request, request.params.id);
+          if (role) mayGive(request, role);
+          if (email !== undefined) checkEmail(email);
+          const name = request.body.name?.trim();
+          const result = store.changeUser(before.id, { ...request.body, ...(name && { name }) }, now());
           if (result === "missing") noPerson();
+          if (result === "email_taken") emailTaken();
           if (result === "last_owner") throw new ApiError(409, "last_owner", "The server needs at least one owner.");
-          return store.user(id);
+          const after = store.user(before.id)!;
+          if (after.name !== before.name) note(request, after, "name", before.name);
+          if (after.email !== before.email) note(request, after, "email");
+          if (after.role !== before.role) note(request, after, "role", after.role);
+          if (disabled !== undefined && disabled !== (before.status === "disabled")) note(request, after, disabled ? "off" : "on");
+          return shown(request, after);
+        },
+      );
+
+      people.delete<{ Params: { id: string } }>(
+        "/people/:id",
+        {
+          schema: {
+            summary: "Delete someone who never joined. Turn off the account of anyone else, which keeps their time",
+            security: signedIn,
+            params: idParams,
+            response: { 200: body({}), "4xx": errorBody },
+          },
+        },
+        (request) => {
+          const user = target(request, request.params.id);
+          if (store.deleteInvited(user.id) === "in_use") {
+            throw new ApiError(409, "in_use", "Only someone who never joined can be deleted. Turn the account off instead, which keeps its time.");
+          }
+          note(request, user, "deleted");
+          return {};
+        },
+      );
+
+      people.put<{ Params: { id: string }; Body: { projectIds: string[] } }>(
+        "/people/:id/projects",
+        {
+          schema: {
+            summary: "Choose which projects someone is a member of, among those kept to their members",
+            security: signedIn,
+            params: idParams,
+            body: body({ projectIds: { type: "array", maxItems: 1000, items: text(100) } }),
+            response: { 200: body({}), "4xx": errorBody },
+          },
+        },
+        (request) => {
+          const user = target(request, request.params.id);
+          store.work.setProjectsOf(user.id, request.body.projectIds);
+          note(request, user, "projects");
+          return {};
+        },
+      );
+
+      people.delete<{ Params: { id: string; deviceId: string } }>(
+        "/people/:id/devices/:deviceId",
+        {
+          schema: {
+            summary: "Stop one of someone's devices from connecting, such as a lost laptop. Time it recorded stays",
+            security: signedIn,
+            params: { type: "object", required: ["id", "deviceId"], properties: { id: text(100), deviceId: text(100) } },
+            response: { 200: body({}), "4xx": errorBody },
+          },
+        },
+        (request) => {
+          const user = target(request, request.params.id);
+          const found = store.devicesOf(user.id).find(({ id }) => id === request.params.deviceId);
+          if (!found || !store.revokeDevice(found.id, user.id)) throw new ApiError(404, "no_device", "They have no device like that. It may already be removed.");
+          note(request, user, "device_removed", found.name);
+          return {};
+        },
+      );
+
+      people.post<{ Params: { id: string } }>(
+        "/people/:id/sign-out",
+        {
+          schema: {
+            summary: "Sign someone out of every browser. Their devices keep recording",
+            security: signedIn,
+            params: idParams,
+            response: { 200: body({}), "4xx": errorBody },
+          },
+        },
+        (request) => {
+          const user = target(request, request.params.id);
+          store.signOutEverywhere(user.id);
+          note(request, user, "signed_out");
+          return {};
         },
       );
 
@@ -501,11 +910,9 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
           },
         },
         (request) => {
-          const { id } = request.params;
-          if (id === userId(request)) throw new ApiError(409, "yourself", "Turn off your own in My profile.");
-          if (!store.user(id)) noPerson();
-          store.removeAuthenticator(id);
-          return store.user(id);
+          const user = target(request, request.params.id);
+          if (store.removeAuthenticator(user.id)) note(request, user, "two_factor_off");
+          return shown(request, store.user(user.id)!);
         },
       );
 
@@ -520,13 +927,18 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
           },
         },
         (request) => {
-          const user = store.user(request.params.id) ?? noPerson();
+          const user = target(request, request.params.id);
           if (user.status === "disabled") throw new ApiError(409, "account_off", "Turn the account on first.");
-          return { person: user, link: store.createPasswordLink(user.id, now()) };
+          note(request, user, "link");
+          return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
         },
       );
     });
   });
+}
+
+function emailTaken(): never {
+  throw new ApiError(409, "email_taken", "Someone already has that email.");
 }
 
 function checkEmail(value: string) {

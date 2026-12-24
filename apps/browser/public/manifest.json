@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Kavri",
+  "version": "0.1.0",
+  "description": "Records time on the sites you choose, and sends it to your own Kavri server.",
+  "minimum_chrome_version": "123",
+  "incognito": "not_allowed",
+  "permissions": ["activeTab", "alarms", "idle", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_title": "Kavri", "default_popup": "popup.html", "default_icon": { "16": "icon-16.png", "32": "icon-32.png" } },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" }
+}

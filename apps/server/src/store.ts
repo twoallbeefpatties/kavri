@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Mark, type NewEvent, type NewMark, type PresenceMark, type TimeEntry, type WorkContext } from "@kavri/core";
+import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Links, type Mark, type NewEvent, type NewMark, type PresenceMark, type Stop, type TimeEntry, type WorkContext } from "@kavri/core";
 import { cleanEmail, type Role } from "./access.js";
 import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
@@ -22,6 +22,24 @@ export interface Device {
   createdAt: number;
   lastSeenAt: number | null;
   revokedAt: number | null;
+  /** Set for an AI agent, which can do less than a person's own device. */
+  agent: { id: string; forPerson: boolean; expiresAt: number } | null;
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  /** The web address it works at. */
+  site: string;
+  createdAt: number;
+  usedAt: number | null;
+}
+
+export interface ServerSettings {
+  /** Three letters, such as USD. Rates are in it, and changing it does not convert them. */
+  currency: string;
+  /** Everyone has to turn on two-factor before they can use the web app. */
+  requireTwoFactor: boolean;
 }
 
 export interface User {
@@ -34,6 +52,21 @@ export interface User {
   /** Signing in takes a code from their phone too. */
   twoFactor: boolean;
   createdAt: number;
+}
+
+/** Something an owner or admin did to someone's account. */
+export type PersonAction =
+  | "added" | "name" | "email" | "role" | "off" | "on" | "link" | "two_factor_off" | "signed_out" | "device_removed" | "projects" | "deleted";
+export interface PersonChange {
+  id: number;
+  at: number;
+  byId: string;
+  byName: string;
+  personId: string;
+  personName: string;
+  action: PersonAction;
+  /** Such as the new role, or the name of a device. Never an email. */
+  detail: string;
 }
 
 /** Each entry runs once, in order. Add new ones at the end; never edit an old one. */
@@ -313,6 +346,89 @@ export const migrations = [
    ALTER TABLE marks_new RENAME TO marks;
    CREATE INDEX marks_at ON marks(at);
    CREATE INDEX marks_target ON marks(target) WHERE target IS NOT NULL;`,
+  // Access, rates, and calendars. A rate of 0 means none, and one with since = 0 counts for all time before the next.
+  `CREATE TABLE settings (
+     name TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   ) STRICT;
+   ALTER TABLE projects ADD COLUMN members_only INTEGER NOT NULL DEFAULT 0 CHECK (members_only IN (0, 1));
+   CREATE TABLE project_members (
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     user_id TEXT NOT NULL REFERENCES users(id),
+     PRIMARY KEY (project_id, user_id)
+   ) STRICT;
+   CREATE INDEX project_members_user ON project_members(user_id);
+   CREATE TABLE project_rates (
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     since INTEGER NOT NULL,
+     cents INTEGER NOT NULL CHECK (cents >= 0),
+     PRIMARY KEY (project_id, since)
+   ) STRICT;
+   ALTER TABLE work_types ADD COLUMN billable INTEGER NOT NULL DEFAULT 1 CHECK (billable IN (0, 1));
+   CREATE TABLE calendars (
+     user_id TEXT PRIMARY KEY REFERENCES users(id),
+     url TEXT NOT NULL,
+     titles INTEGER NOT NULL DEFAULT 0 CHECK (titles IN (0, 1))
+   ) STRICT;`,
+  // Who changed which account. It holds names as they were, so it still reads right after someone is deleted.
+  `CREATE TABLE people_changes (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     by_id TEXT NOT NULL,
+     by_name TEXT NOT NULL,
+     person_id TEXT NOT NULL,
+     person_name TEXT NOT NULL,
+     action TEXT NOT NULL,
+     detail TEXT NOT NULL DEFAULT ''
+   ) STRICT;
+   CREATE INDEX people_changes_person ON people_changes(person_id);`,
+  // Allowing "closed" means copying the table again. The reason says why a pause ended a session.
+  `CREATE TABLE marks_new (
+     device_id TEXT NOT NULL REFERENCES devices(id),
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note', 'pause', 'commit', 'away', 'back', 'edit', 'remove', 'restore', 'closed')),
+     at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL,
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT,
+     branch TEXT,
+     text TEXT,
+     task_id TEXT REFERENCES tasks(id),
+     target TEXT,
+     reason TEXT,
+     PRIMARY KEY (device_id, id)
+   ) STRICT;
+   INSERT INTO marks_new (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target)
+     SELECT device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target
+     FROM marks ORDER BY rowid;
+   DROP TABLE marks;
+   ALTER TABLE marks_new RENAME TO marks;
+   CREATE INDEX marks_at ON marks(at);
+   CREATE INDEX marks_target ON marks(target) WHERE target IS NOT NULL;`,
+  // A token for an AI agent: whose name its time is under, whether it may use the person's timer, and when it ends.
+  `ALTER TABLE devices ADD COLUMN agent_id TEXT;
+   ALTER TABLE devices ADD COLUMN for_person INTEGER NOT NULL DEFAULT 0 CHECK (for_person IN (0, 1));
+   ALTER TABLE devices ADD COLUMN expires_at INTEGER;`,
+  // A task's issue is kept as owner/repo#12. Each person has their own GitHub token, so they see only what GitHub shows them.
+  `ALTER TABLE tasks ADD COLUMN issue TEXT;
+   CREATE TABLE github_accounts (
+     user_id TEXT PRIMARY KEY REFERENCES users(id),
+     token TEXT NOT NULL,
+     login TEXT NOT NULL
+   ) STRICT;`,
+  // Only the public half of a passkey is here, so it cannot be used to sign in. The site is the web address it works at.
+  `CREATE TABLE passkeys (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id),
+     public_key BLOB NOT NULL,
+     counter INTEGER NOT NULL,
+     site TEXT NOT NULL,
+     name TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     used_at INTEGER
+   ) STRICT;
+   CREATE INDEX passkeys_user ON passkeys(user_id);`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -344,6 +460,62 @@ export class Store {
 
   close() {
     this.#db.close();
+  }
+
+  // --- Settings of the whole server
+
+  settings(): ServerSettings {
+    const saved = new Map(this.#db.prepare("SELECT name, value FROM settings").all().map(({ name, value }) => [String(name), String(value)]));
+    return { currency: saved.get("currency") ?? "USD", requireTwoFactor: saved.get("requireTwoFactor") === "true" };
+  }
+
+  changeSettings(changes: Partial<ServerSettings>) {
+    const save = this.#db.prepare("INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value");
+    this.#transaction(() => {
+      for (const [name, value] of Object.entries(changes)) if (value !== undefined) save.run(name, String(value));
+    });
+  }
+
+  // --- Calendars
+
+  /** The address is as good as a password for the calendar, so only its host is ever shown. */
+  calendar(person: string): { url: string; titles: boolean } | undefined {
+    const row = this.#db.prepare("SELECT url, titles FROM calendars WHERE user_id = ?").get(person);
+    return row && { url: String(row.url), titles: row.titles === 1 };
+  }
+
+  /** What may be shown of it. */
+  calendarName(person: string): { host: string; titles: boolean } | null {
+    const calendar = this.calendar(person);
+    return calendar ? { host: new URL(calendar.url).host, titles: calendar.titles } : null;
+  }
+
+  setCalendar(person: string, { url, titles }: { url: string; titles: boolean }) {
+    this.#db
+      .prepare("INSERT INTO calendars (user_id, url, titles) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET url = excluded.url, titles = excluded.titles")
+      .run(person, url, titles ? 1 : 0);
+  }
+
+  removeCalendar(person: string) {
+    this.#db.prepare("DELETE FROM calendars WHERE user_id = ?").run(person);
+  }
+
+  // --- GitHub
+
+  /** The token is never shown again. */
+  github(person: string): { token: string; login: string } | undefined {
+    const row = this.#db.prepare("SELECT token, login FROM github_accounts WHERE user_id = ?").get(person);
+    return row && { token: String(row.token), login: String(row.login) };
+  }
+
+  setGithub(person: string, { token, login }: { token: string; login: string }) {
+    this.#db
+      .prepare("INSERT INTO github_accounts (user_id, token, login) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, login = excluded.login")
+      .run(person, token, login);
+  }
+
+  removeGithub(person: string) {
+    this.#db.prepare("DELETE FROM github_accounts WHERE user_id = ?").run(person);
   }
 
   // --- People
@@ -434,12 +606,68 @@ export class Store {
     return typeof days === "number" ? days : null;
   }
 
-  /** Turning an account off ends its sign-ins and stops its devices, and keeps its time. */
-  changeUser(id: string, changes: { role?: Role; disabled?: boolean }, now: number): "changed" | "missing" | "last_owner" {
-    const before = this.user(id);
-    if (!before) return "missing";
+  /** The newest first. Left out, `person` means everyone. */
+  peopleChanges(person?: string, limit = 100): PersonChange[] {
+    return this.#db
+      .prepare(`SELECT * FROM people_changes ${person === undefined ? "" : "WHERE person_id = ?"} ORDER BY id DESC LIMIT ?`)
+      .all(...(person === undefined ? [] : [person]), limit)
+      .map((row) => ({
+        id: Number(row.id),
+        at: Number(row.at),
+        byId: String(row.by_id),
+        byName: String(row.by_name),
+        personId: String(row.person_id),
+        personName: String(row.person_name),
+        action: String(row.action) as PersonAction,
+        detail: String(row.detail),
+      }));
+  }
+
+  notePersonChange(by: string, person: Pick<User, "id" | "name">, action: PersonAction, detail: string, now: number) {
+    this.#db
+      .prepare("INSERT INTO people_changes (at, by_id, by_name, person_id, person_name, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(now, by, this.user(by)?.name ?? "", person.id, person.name, action, detail);
+  }
+
+  /** Ends every sign-in in a browser, and any password link. Devices keep recording. */
+  signOutEverywhere(id: string) {
+    this.#transaction(() => this.#signOutEverywhere(id));
+  }
+
+  /** Only for someone who never joined and has nothing recorded. Anyone else's account is turned off instead. */
+  deleteInvited(id: string): "deleted" | "missing" | "in_use" {
+    const user = this.user(id);
+    if (!user) return "missing";
+    if (user.status !== "invited") return "in_use";
     try {
       this.#transaction(() => {
+        for (const table of ["sign_ins", "password_links", "project_members", "plans"]) this.#db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
+        this.#db.prepare("UPDATE tasks SET user_id = NULL WHERE user_id = ?").run(id);
+        this.#db.prepare("DELETE FROM devices WHERE user_id = ? AND kind = 'web'").run(id);
+        this.#db.prepare("DELETE FROM users WHERE id = ?").run(id);
+      });
+      return "deleted";
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed")) return "in_use";
+      throw error;
+    }
+  }
+
+  /** Turning an account off ends its sign-ins and stops its devices, and keeps its time. */
+  changeUser(
+    id: string,
+    changes: { name?: string; email?: string; role?: Role; disabled?: boolean },
+    now: number,
+  ): "changed" | "missing" | "last_owner" | "email_taken" {
+    const before = this.user(id);
+    if (!before) return "missing";
+    const email = changes.email && cleanEmail(changes.email);
+    const other = email && this.userByEmail(email);
+    if (other && other.id !== id) return "email_taken";
+    try {
+      this.#transaction(() => {
+        if (changes.name) this.renameUser(id, changes.name);
+        if (email) this.#db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, id);
         if (changes.role) this.#db.prepare("UPDATE users SET role = ? WHERE id = ?").run(changes.role, id);
         if (changes.disabled !== undefined) {
           this.#db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(changes.disabled ? now : null, id);
@@ -499,9 +727,39 @@ export class Store {
   usePasswordLink(token: string, passwordHash: string, now: number): User | undefined {
     return this.#transaction(() => {
       const user = this.userForLink(token, now);
-      if (user) this.#setPassword(user.id, passwordHash);
+      if (user) {
+        this.#setPassword(user.id, passwordHash);
+        // A link is also how someone gets their account back, so nothing that another person may have added stays.
+        this.#db.prepare("DELETE FROM passkeys WHERE user_id = ?").run(user.id);
+      }
       return user;
     });
+  }
+
+  // --- Passkeys
+
+  passkeysOf(userId: string): Passkey[] {
+    return this.#db.prepare("SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at, id").all(userId).map(toPasskey);
+  }
+
+  passkey(id: string): (Passkey & { person: string; publicKey: Uint8Array<ArrayBuffer>; counter: number }) | undefined {
+    const row = this.#db.prepare("SELECT * FROM passkeys WHERE id = ?").get(id);
+    return row && { ...toPasskey(row), person: String(row.user_id), publicKey: new Uint8Array(row.public_key as Uint8Array), counter: Number(row.counter) };
+  }
+
+  addPasskey(userId: string, key: { id: string; publicKey: Uint8Array; counter: number; site: string; name: string }, now: number): Passkey {
+    this.#db
+      .prepare("INSERT INTO passkeys (id, user_id, public_key, counter, site, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(key.id, userId, key.publicKey, key.counter, key.site, key.name, now);
+    return { id: key.id, name: key.name, site: key.site, createdAt: now, usedAt: null };
+  }
+
+  usedPasskey(id: string, counter: number, now: number) {
+    this.#db.prepare("UPDATE passkeys SET counter = ?, used_at = ? WHERE id = ?").run(counter, now, id);
+  }
+
+  removePasskey(userId: string, id: string): boolean {
+    return this.#db.prepare("DELETE FROM passkeys WHERE id = ? AND user_id = ?").run(id, userId).changes > 0;
   }
 
   // --- Signing in
@@ -521,11 +779,12 @@ export class Store {
   }
 
   /** `renewed` is true about once a day, when the browser should be told to keep its cookie longer. */
-  callerForSignIn(token: string, now: number): { caller: Caller; renewed: boolean } | undefined {
+  callerForSignIn(token: string, now: number): { caller: Caller; renewed: boolean; twoFactor: boolean } | undefined {
     const key = hash(token);
     const row = this.#db
       .prepare(
-        `SELECT users.id, users.role, sign_ins.used_at, devices.id AS device_id FROM sign_ins
+        `SELECT users.id, users.role, sign_ins.used_at, devices.id AS device_id,
+           EXISTS (SELECT 1 FROM authenticators WHERE authenticators.user_id = users.id AND confirmed_at IS NOT NULL) AS two_factor FROM sign_ins
          JOIN users ON users.id = sign_ins.user_id
          JOIN devices ON devices.user_id = users.id AND devices.kind = 'web'
          WHERE sign_ins.token_hash = ? AND sign_ins.used_at > ? AND users.disabled_at IS NULL`,
@@ -537,6 +796,7 @@ export class Store {
     return {
       caller: { userId: String(row.id), role: row.role as Role, deviceId: String(row.device_id), signIn: key },
       renewed,
+      twoFactor: row.two_factor === 1,
     };
   }
 
@@ -609,13 +869,30 @@ export class Store {
   // --- Devices
 
   /** The token is returned once. Only its hash is stored. */
-  createDevice(name: string, person: Person = null): { device: Device; token: string } {
+  createDevice(name: string, person: Person = null, agent: Device["agent"] = null): { device: Device; token: string } {
     const token = newToken("kavri");
-    const device: Device = { id: randomUUID(), name, createdAt: Date.now(), lastSeenAt: null, revokedAt: null };
+    const device: Device = { id: randomUUID(), name, createdAt: Date.now(), lastSeenAt: null, revokedAt: null, agent };
     this.#db
-      .prepare("INSERT INTO devices (id, name, token_hash, created_at, user_id) VALUES (?, ?, ?, ?, ?)")
-      .run(device.id, name, hash(token), device.createdAt, person);
+      .prepare("INSERT INTO devices (id, name, token_hash, created_at, user_id, agent_id, for_person, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(device.id, name, hash(token), device.createdAt, person, agent?.id ?? null, agent?.forPerson ? 1 : 0, agent?.expiresAt ?? null);
     return { device, token };
+  }
+
+  /**
+   * When each device last recorded something, and whether it did so on most days before. One that recorded nothing in
+   * two months is missing. This tells when someone works, so only ever show it to them.
+   */
+  recordingOf(person: Person, now: number): Map<string, { lastRecordedAt: number; regular: boolean }> {
+    const rows = this.#db
+      .prepare(
+        `WITH recorded AS (
+           SELECT device_id, at FROM events WHERE at >= ?1 AND at <= ?2
+           UNION ALL SELECT device_id, at FROM marks WHERE kind IN ('start', 'stop', 'note') AND at >= ?1 AND at <= ?2),
+         latest AS (SELECT device_id, MAX(at) AS last FROM recorded WHERE device_id IN (SELECT id FROM devices WHERE user_id IS ?3) GROUP BY device_id)
+         SELECT device_id, last, COUNT(DISTINCT at / ${DAY}) AS days FROM recorded JOIN latest USING (device_id) WHERE at > last - ${14 * DAY} GROUP BY device_id`,
+      )
+      .all(now - 60 * DAY, now, person);
+    return new Map(rows.map(({ device_id, last, days }) => [String(device_id), { lastRecordedAt: Number(last), regular: Number(days) >= 4 }]));
   }
 
   devicesOf(person: Person): Device[] {
@@ -657,19 +934,21 @@ export class Store {
   callerForDevice(token: string, now: number): Caller | undefined {
     const row = this.#db
       .prepare(
-        `SELECT devices.id, devices.user_id, devices.last_seen_at, users.role FROM devices
+        `SELECT devices.*, users.role FROM devices
          LEFT JOIN users ON users.id = devices.user_id
-         WHERE token_hash = ? AND revoked_at IS NULL AND users.disabled_at IS NULL`,
+         WHERE token_hash = ? AND revoked_at IS NULL AND users.disabled_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
       )
-      .get(hash(token));
+      .get(hash(token), now);
     if (!row) return undefined;
     if (Number(row.last_seen_at ?? 0) < now - MINUTE) {
       this.#db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, String(row.id));
     }
+    const { agent } = toDevice(row);
     return {
       deviceId: String(row.id),
       userId: row.user_id === null ? null : String(row.user_id),
       role: row.role === null ? null : (row.role as Role),
+      ...(agent && { agent }),
     };
   }
 
@@ -721,8 +1000,8 @@ export class Store {
   /** Saves all or none, like addEvents. `alone` is false inside `together`. */
   addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number, alone = true): number {
     const insert = this.#db.prepare(
-      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target, reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
     );
     const save = () => {
       let added = 0;
@@ -740,6 +1019,7 @@ export class Store {
           "text" in mark ? mark.text : null,
           mark.kind === "start" ? (mark.taskId ?? null) : null,
           "target" in mark ? mark.target : null,
+          mark.kind === "pause" ? (mark.reason ?? null) : null,
         );
         added += Number(result.changes);
       }
@@ -757,11 +1037,26 @@ export class Store {
     return this.#marks(person, "marks.kind = 'pause' AND at >= ? AND at <= ?", from, to);
   }
 
+  /** When recording stopped, and why. */
+  stopsBetween(person: Person, from: number, to: number): (Stop & { receivedAt: number })[] {
+    return this.#marks(person, "marks.kind IN ('pause', 'closed') AND marks.agent_id IS NULL AND at >= ? AND at <= ?", from, to).map((mark) => ({
+      at: mark.at,
+      why: mark.kind === "closed" ? "closed" : mark.kind === "pause" ? (mark.reason ?? "off") : "off",
+      receivedAt: mark.receivedAt ?? mark.at,
+    }));
+  }
+
   /** When devices saw their last input before a break, and when it came back. */
   presenceBetween(person: Person, from: number, to: number): PresenceMark[] {
     return this.#marks(person, "marks.kind IN ('away', 'back') AND at >= ? AND at <= ?", from, to).filter(
       (mark): mark is Mark & { kind: "away" | "back" } => mark.kind === "away" || mark.kind === "back",
     );
+  }
+
+  /** Names that this person recorded time under. */
+  keysBetween(person: Person, from: number, to: number): Set<string> {
+    const rows = this.#db.prepare(`SELECT DISTINCT context_key AS name FROM events WHERE at >= ? AND at <= ? AND ${OWN_DEVICE}`).all(from, to, person);
+    return new Set(rows.map(({ name }) => String(name)));
   }
 
   deviceNames(person: Person): Map<string, string> {
@@ -848,7 +1143,8 @@ export class Store {
         if (row.kind === "note") return { ...shared, kind: "note", text: String(row.text) };
         if (row.kind === "edit") return { ...shared, kind: "edit", target: String(row.target), text: String(row.text) };
         if (row.kind === "remove" || row.kind === "restore") return { ...shared, kind: row.kind, target: String(row.target) };
-        return { ...shared, kind: row.kind as "stop" | "pause" | "away" | "back" };
+        if (row.kind === "pause") return { ...shared, kind: "pause", ...(row.reason !== null && { reason: row.reason as "paused" | "manual" | "skipped" }) };
+        return { ...shared, kind: row.kind as "stop" | "away" | "back" | "closed" };
       });
   }
 
@@ -889,7 +1185,7 @@ export class Store {
   }
 
   deletePauses(person: Person, from: number, to: number) {
-    this.#db.prepare(`DELETE FROM marks WHERE kind IN ('pause', 'away', 'back') AND at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person);
+    this.#db.prepare(`DELETE FROM marks WHERE kind IN ('pause', 'away', 'back', 'closed') AND at >= ? AND at <= ? AND ${OWN_DEVICE}`).run(from, to, person);
   }
 
   countRecorded(person: Person, from: number, to: number, actor?: Actor): { activity: number; notes: number; commits: number } {
@@ -934,7 +1230,7 @@ export class Store {
     const all = Number.MAX_SAFE_INTEGER;
     const { id, email, name, role, createdAt } = this.user(person)!;
     return {
-      person: { id, email, name, role, createdAt, ...this.work.hours(person)[0], idleTimes: this.limits("idle_times", person), awayLimits: this.limits("away_limits", person), keepActivityDays: this.keepActivityDays(person) },
+      person: { id, email, name, role, createdAt, ...this.work.hours(person)[0], idleTimes: this.limits("idle_times", person), awayLimits: this.limits("away_limits", person), keepActivityDays: this.keepActivityDays(person), calendar: this.calendarName(person) },
       devices: this.#db.prepare("SELECT * FROM devices WHERE user_id = ? ORDER BY created_at, id").all(person).map(toDevice),
       entries: this.entriesBetween(person, 0, all),
       activity: this.eventsBetween(person, 0, all),
@@ -943,10 +1239,7 @@ export class Store {
       reviews: this.work.reviews({ id: person, reviewer: false }, "", "9"),
       plans: this.work.plans(person, "", "9"),
       timeOff: this.work.timeOff(person),
-      clients: this.work.clients(),
-      projects: this.work.projects(),
-      tasks: this.work.tasks(),
-      workTypes: this.work.workTypes(),
+      ...this.work.catalog(person),
     };
   }
 
@@ -976,6 +1269,26 @@ export class Store {
   /** Removes many entries, apart from those in a week submitted for review. Returns how many went. */
   removeEntries(person: Person, ids: readonly string[]): number {
     return this.#transaction(() => ids.filter((id) => this.#removeEntry(person, id) === "removed").length);
+  }
+
+  /**
+   * Gives many entries new links, and leaves everything else about them alone. Links must be settled first.
+   * Choosing what time is for is a decision, so it is no longer only recorded time, unless this puts back what it was.
+   */
+  linkEntries(person: Person, changes: readonly ({ id: string; automatic?: boolean } & Links)[], now: number): { id: string; reason: "locked" | "missing" }[] {
+    const save = this.#db.prepare(
+      "UPDATE entries SET project_id = ?, task_id = ?, work_type_id = ?, automatic = ?, updated_at = ? WHERE id = ? AND user_id IS ?",
+    );
+    return this.#transaction(() =>
+      changes.flatMap(({ id, projectId, taskId, workTypeId, automatic = false }): { id: string; reason: "locked" | "missing" }[] => {
+        const entry = this.entry(person, id);
+        if (!entry || entry.status === "deleted") return [{ id, reason: "missing" }];
+        const into = entry.actor.type === "agent" ? undefined : { start: entry.start, ...(projectId && { projectId }) };
+        if (this.work.isLocked(person, into, [id])) return [{ id, reason: "locked" }];
+        save.run(projectId ?? null, taskId ?? null, workTypeId ?? null, automatic ? 1 : 0, now, id, person);
+        return [];
+      }),
+    );
   }
 
   /** `keep` leaves entries alone that were accepted by themselves too. */
@@ -1166,8 +1479,17 @@ function toDevice(row: Record<string, unknown>): Device {
     createdAt: Number(row.created_at),
     lastSeenAt: row.last_seen_at === null ? null : Number(row.last_seen_at),
     revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
+    agent: row.agent_id === null ? null : { id: String(row.agent_id), forPerson: row.for_person === 1, expiresAt: Number(row.expires_at) },
   };
 }
+
+const toPasskey = (row: Record<string, unknown>): Passkey => ({
+  id: String(row.id),
+  name: String(row.name),
+  site: String(row.site),
+  createdAt: Number(row.created_at),
+  usedAt: row.used_at === null ? null : Number(row.used_at),
+});
 
 const newToken = (prefix: string) => `${prefix}_${randomBytes(32).toString("base64url")}`;
 

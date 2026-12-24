@@ -47,4 +47,14 @@ describe("a gap", () => {
     expect(gapKind(range(10, 40), [], [at(40)])).toBe("present");
     expect(gapKind(range(0, 300), [], [at(300)])).toBeUndefined();
   });
+  it("says why recording stopped, before anything else it could have been", () => {
+    const paused = { at: at(10), why: "paused" as const };
+    const closed = { at: at(9), why: "closed" as const };
+    expect(gapKind(range(10, 40), [range(10, 40)], [], [paused])).toBe("paused");
+    expect(gapKind(range(10, 10), [], [], [paused])).toBe("paused");
+    expect(gapKind(range(11, 40), [], [], [paused])).toBeUndefined();
+    expect(gapKind(range(10, 40), [], [at(40)], [closed])).toBe("closed");
+    // How long someone was away tells more than that the editor was closed too.
+    expect(gapKind(range(10, 40), [range(10, 40)], [], [closed])).toEqual({ away: 30 * MIN });
+  });
 });

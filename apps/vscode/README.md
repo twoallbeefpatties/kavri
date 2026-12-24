@@ -55,7 +55,7 @@ In automatic mode, one small record a minute while the window has focus and you 
 
 Commits send the first line of the message, the commit ID, and the time, repo, and branch. Only your own are sent, only ones made while time is being recorded in this window, and never from a repo you skip. A commit is shown beside your time and never counts as time.
 
-Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped, so the session ends there.
+Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped and which of these it was, so the session ends there. When VS Code opens again, it sends when it was last open, to explain the gap.
 
 To notice breaks, it asks your computer once a minute how long ago it was last used, in any app. That is one number: it never learns which app, key, or window. When you leave for 2 minutes or more, and when you come back, it sends the time. It only does this within 2 hours of recorded work.
 

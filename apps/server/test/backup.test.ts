@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable, Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backUp, restore, useOldName } from "../src/backup.js";
+import { backUp, restore, tryRestore, useOldName } from "../src/backup.js";
 import { Daily, type DailyOptions } from "../src/daily.js";
 import { migrations, Store } from "../src/store.js";
 
@@ -55,13 +55,26 @@ it("sends the same backup to a stream", async () => {
   expect(devices(saved)).toEqual(["before"]);
 });
 
+it("tries a backup without touching the database, and leaves nothing behind", async () => {
+  await backUp(live, saved, "a long password");
+  const before = readdirSync(folder).sort();
+  const upgrade = (path: string) => new Store(path).close();
+  expect(await tryRestore(live, from(saved), NOW, "a long password", upgrade)).toEqual({ counts: { users: 0, devices: 1, events: 1, marks: 0, entries: 0 }, newest: 1 });
+  await expect(tryRestore(live, from(saved), NOW, "another password", upgrade)).rejects.toThrow("not that backup's password");
+  writeFileSync(saved, readFileSync(saved).subarray(0, 5000));
+  await expect(tryRestore(live, from(saved), NOW, "a long password", upgrade)).rejects.toThrow("damaged");
+  expect(readdirSync(folder).sort()).toEqual(before);
+  expect(store.listDevices()).toHaveLength(1);
+});
+
 it("leaves out sign-ins and password links", async () => {
   const user = store.createUser({ name: "Zach", email: "z@example.com", role: "owner", passwordHash: "x" }, 1)!;
   store.signIn(user.id, 1);
   store.createPasswordLink(user.id, 1);
+  store.setGithub(user.id, { token: "secret", login: "z" });
   await backUp(live, saved);
   const copy = new DatabaseSync(saved);
-  for (const table of ["sign_ins", "password_links"]) expect(copy.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+  for (const table of ["sign_ins", "password_links", "github_accounts"]) expect(copy.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
   copy.close();
 });
 
@@ -187,6 +200,42 @@ describe("every day", () => {
     rmSync(backups);
     await job.run();
     expect(job.status()).toMatchObject({ count: 1, encrypted: true, failed: false });
+    expect(store.eventsBetween(user.id, 0, 10)).toHaveLength(0);
+  });
+
+  it("copies each one to a second folder, catches up, and restores from the copy alone", async () => {
+    const copies = join(folder, "elsewhere");
+    const job = daily({ copyTo: copies, password: SECRET });
+    // Its disk is not there yet. It must not be made up.
+    await job.run();
+    expect(existsSync(copies)).toBe(false);
+    expect(job.status()).toMatchObject({ count: 1, failed: false, copy: { last: null, failed: true } });
+    mkdirSync(copies);
+    writeFileSync(join(copies, "notes.txt"), "mine");
+    writeFileSync(join(copies, "kavri-2026-01-01.backup.part"), "half");
+    for (let i = 0; i < 4; i++) {
+      now += DAY;
+      await job.run();
+    }
+    expect(job.status()).toMatchObject({ failed: false, copy: { failed: false, sameDisk: true } });
+    expect(job.status().copy!.last).toBeGreaterThan(0);
+    expect(readdirSync(copies).sort()).toEqual(["kavri-2026-01-07.backup", "kavri-2026-01-08.backup", "kavri-2026-01-09.backup", "notes.txt"]);
+    // The first computer is gone.
+    rmSync(backups, { recursive: true });
+    const elsewhere = join(folder, "new.sqlite");
+    await restore(elsewhere, from(join(copies, "kavri-2026-01-09.backup")), NOW, SECRET);
+    expect(devices(elsewhere)).toEqual(["before"]);
+  });
+
+  it("deletes nothing on a day that the copy failed", async () => {
+    const user = store.createUser({ name: "Z", email: "z@x", role: "owner", passwordHash: "x" }, 1)!;
+    store.setKeepActivityDays(user.id, 7);
+    const copies = join(folder, "elsewhere");
+    const job = daily({ copyTo: copies });
+    await job.run();
+    expect(store.eventsBetween(user.id, 0, 10)).toHaveLength(1);
+    mkdirSync(copies);
+    await job.run();
     expect(store.eventsBetween(user.id, 0, 10)).toHaveLength(0);
   });
 

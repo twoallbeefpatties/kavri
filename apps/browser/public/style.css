@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  --button: #2cc5a7;
+  --ink: light-dark(#187060, #2cc5a7);
+  --page: light-dark(#ffffff, #1a1b1a);
+  --raised: light-dark(#fdfcfa, #262726);
+  --line: light-dark(#e3e1de, #3a3c3a);
+  --edge: light-dark(#c4c3c0, #5a5c5a);
+  --text: light-dark(#1d1e1c, #ecebe8);
+  --muted: light-dark(#63645f, #a8a9a3);
+  --problem: light-dark(#b42318, #fda29b);
+  font: 15px/1.45 system-ui, sans-serif;
+  color: var(--text);
+  background: var(--page);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+h1 { font-size: 1.2rem; font-weight: 600; margin: 0 0 1rem; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.35rem; }
+p { margin: 0.25rem 0; }
+.muted { color: var(--muted); }
+.problem { color: var(--problem); }
+button, input, select { font: inherit; color: inherit; }
+button, select, input {
+  min-height: 2.15rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--page);
+}
+button { font-weight: 500; cursor: pointer; white-space: nowrap; }
+button.primary { background: var(--button); border-color: var(--button); color: #000000; }
+button:disabled { opacity: 0.6; cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.settings { max-width: 44rem; margin: 0 auto; padding: 2rem 1.25rem; }
+.card { margin: 0 0 1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+label { display: block; margin: 0.75rem 0; }
+label input, label select { display: block; width: 100%; max-width: 26rem; margin-top: 0.25rem; }
+ul { list-style: none; margin: 0.75rem 0; padding: 0; }
+li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+li span { min-width: 0; overflow-wrap: anywhere; }
+li small { display: block; color: var(--muted); }
+
+.popup { width: 20rem; padding: 1rem; }
+.popup #state { font-weight: 600; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }

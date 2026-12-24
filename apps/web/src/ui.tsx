@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { SignedOutError } from "./api.js";
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
 
 /** Runs one change at a time and keeps what went wrong next to the form that caused it. */
 export function useAction(onSignedOut?: (error: unknown) => void) {

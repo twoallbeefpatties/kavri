@@ -8,9 +8,9 @@ const at = (day: number, hour: number, minute = 0, month = 2) => new Date(2026, 
 const catalog: Catalog = {
   ...NOTHING,
   clients: [{ id: "c", name: "Harbor Dental", contact: "", archived: false }],
-  projects: [{ id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: [], needsReview: false, archived: false }],
-  tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing", archived: false }],
-  workTypes: [{ id: "w", name: "Design", archived: false }],
+  projects: [{ id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: [], needsReview: false, membersOnly: false, memberIds: [], rates: [], archived: false }],
+  tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing", issue: null, archived: false }],
+  workTypes: [{ id: "w", name: "Design", billable: true, archived: false }],
 };
 const plan = (file: CsvFile, more: Partial<Parameters<typeof planImport>[1]> = {}) =>
   planImport(file, {

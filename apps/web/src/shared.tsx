@@ -18,6 +18,8 @@ export interface Shared {
   /** Loads everything again. */
   refresh: () => Promise<void>;
   onFail: (error: unknown) => void;
+  /** Says what a change did, with a way back if there is one. */
+  tell: (text: string, undo?: () => Promise<unknown>) => void;
   startTimer: (context: WorkContext, taskId?: string) => void;
 }
 const SharedContext = createContext<Shared | undefined>(undefined);

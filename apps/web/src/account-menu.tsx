@@ -3,6 +3,7 @@ import type { Me } from "./api.js";
 import { initialsOf } from "./format.js";
 import { useDismiss } from "./ui.js";
 import type { Place } from "./use-look.js";
+import { roleName } from "./work.js";
 
 const LINKS = { profile: "My profile", reports: "My time report", devices: "Devices" } as const;
 
@@ -12,7 +13,7 @@ export function AccountMenu({ me, place, onSignOut }: { me: Me; place: Place; on
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, box, close);
-  const role = me.role === "owner" ? "Owner" : "User";
+  const role = roleName(me.role);
   const face = (
     <span className="avatar" aria-hidden="true">
       {initialsOf(me.name)}

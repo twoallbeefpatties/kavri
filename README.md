@@ -30,7 +30,13 @@ To use another port, put `KAVRI_PORT=<port>` in a file called `.env` next to `co
 
 ### People
 
-Owners add people under **Team**, and send each one a link to choose a password. Kavri does not send email. Everyone has their own time and devices. The app shows no one else's, with one exception: owners see time that someone submits on a project that needs review. Whoever runs the server can still read its database file.
+| Role | Can |
+| --- | --- |
+| User | Track their own time |
+| Admin | Also manage users, clients, projects, rates, and plans, review time, and decide on time off |
+| Owner | Also manage admins and other owners, backups, and server settings |
+
+Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. **What was changed** lists who did what. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
 
 ### Back up and restore
 
@@ -57,15 +63,27 @@ KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
 KAVRI_BACKUP_FOLDER=./backups
 # How many days to keep. 0 turns them off.
 KAVRI_BACKUP_KEEP=14
+# A second folder that each backup is copied to. It only helps on another disk or computer.
+KAVRI_BACKUP_COPY=/mnt/nas/kavri
 ```
 
-Copy that folder to another computer or disk too. A backup next to the database does not help if the disk fails.
+**Without `KAVRI_BACKUP_PASSWORD`, anyone who gets hold of a backup can read all of it.** Set one before copies leave the server. Backups made before you set it stay readable until they are replaced.
+
+A backup next to the database does not help if the disk fails, which is what `KAVRI_BACKUP_COPY` is for. Connect the other disk or network share on the server first, make a folder on it that user 1000 can write to, and give its path. Kavri does not sign in to other computers itself. If a copy cannot be made, **Settings** says so, it is tried again every hour, and nothing old is deleted for good until it works. To send backups to cloud storage, point a tool such as rclone at either folder.
 
 You can also make one at any time. The server can keep running:
 
 ```sh
 docker compose run --rm -T kavri backup - > "kavri-$(date +%F).backup"
 ```
+
+To make sure that a backup works, before you need it:
+
+```sh
+docker compose run --rm kavri check-backup
+```
+
+It restores the newest daily backup, and its copy if there is one, into a temporary place, says what they hold, and deletes that again. The server can keep running. Give it a file, or `-`, to check another one.
 
 A backup holds everyone's time, password hashes, and two-factor keys, so keep it private if it is not encrypted. It leaves out sign-ins.
 
@@ -85,11 +103,17 @@ To keep a copy of only your own data, use **Settings → Download all your data*
 
 Turn it on in **My profile**. Signing in then takes your password and a code from an authenticator app. Save the recovery codes, since each one gets you in once without your phone. Devices keep using their own tokens.
 
-If you lose both, an owner can turn it off for you under **Team**, or on the server:
+Owners can require it of everyone, in **Settings → Server**. People without it then have to set it up before they can do anything else there. Their devices keep recording.
+
+If you lose both, an owner or admin can turn it off for you under **Team**, or on the server:
 
 ```sh
 docker compose run --rm kavri user two-factor-off you@example.com
 ```
+
+### Passkeys
+
+**My profile → Passkeys** lets you sign in with your fingerprint, face, or screen lock, with no password or code. It needs an `https://` address with a name, or `localhost`, and each passkey works only at the address where you added it. Your password keeps working. Setting a new password from a link removes your passkeys.
 
 ### Deleting for good
 
@@ -108,7 +132,7 @@ Backups made earlier still hold what you delete until they are replaced, 14 days
 - You see what will be added before anything is saved, and can undo it right after.
 - Lines at the same time as an entry you already have are left out. Importing the same file again adds nothing.
 - Harvest exports usually have hours but no start times. Those lines go one after another from 9:00, so the lengths are right but the times are made up.
-- Projects are matched by name. An owner can add the missing ones in the same step.
+- Projects are matched by name. An owner or admin can add the missing ones in the same step.
 
 ### Behind Traefik
 
@@ -120,6 +144,8 @@ KAVRI_DOMAIN=kavri.example.com
 TRAEFIK_NETWORK=t3_proxy
 # Encrypts every backup. See Backups above.
 KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
+# Copies every backup to another disk or computer. See Backups above.
+KAVRI_BACKUP_COPY=/mnt/nas/kavri
 # Stay on one release instead of the latest.
 # KAVRI_VERSION=0.1.0
 ```
@@ -131,9 +157,9 @@ docker compose pull && docker compose up --detach
 ```
 
 - On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
-- Give VS Code and the CLI the same `https://` address.
+- Give VS Code, the browser extension, and the CLI the same `https://` address.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
-- A Traefik login page in front (forward auth or basic auth) also blocks VS Code and the CLI, which only send a device token. An `ipAllowList` does not.
+- A Traefik login page in front (forward auth or basic auth) also blocks VS Code, the browser extension, and the CLI, which only send a device token. An `ipAllowList` does not.
 
 ### Release an image
 
@@ -164,23 +190,43 @@ npm run server
 | `GET /v1/timer-tasks` | Returns the tasks a timer can be started for |
 | `PUT /v1/repos` | Says which first commit a repo has, so the same repo under two names can be noticed |
 | `GET /v1/review?from=&to=` | Returns recorded time and entries, after accepting what is over and needs no review |
-| `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time |
+| `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time. Web sign-in only, like the ones below |
 | `DELETE /v1/entries/:id` | Undoes a decision |
 | `POST /v1/entries/import` | Adds up to 500 entries, and never changes one that is there. Safe to repeat |
 | `POST /v1/entries/remove` | Undoes up to 500 decisions |
-| `POST /v1/entries/:id/erase` | Deletes an entry for good, with what was recorded in it. Web sign-in only |
-| `POST /v1/erase` | Deletes everything of yours in a time range for good, or counts it with `preview`. Web sign-in only |
+| `POST /v1/entries/links` | Changes the project, task, or work type of up to 500 entries |
+| `GET /v1/meetings?from=&to=&timeZone=` | Returns meetings from your calendar |
+| `POST /v1/entries/:id/erase` | Deletes an entry for good, with what was recorded in it |
+| `POST /v1/erase` | Deletes everything of yours in a time range for good, or counts it with `preview` |
 
 The docs also cover sign-in, devices, people, clients, projects, tasks, plans, time off, and review. "Try it out" there changes your real data.
 
 Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>` from a device, or a signed-in browser.
 
 - The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`.
-- A device token reads and changes only its own person's time. It cannot manage devices, people, projects, or tasks.
+- An AI agent's token ends by itself, adds only timers and notes, and reads the last 35 days. See [AI agents](#ai-agents).
+- A device token adds activity, timers, and notes for its own person, and reads only the last two days. It cannot change or delete time, or manage devices, people, projects, or tasks.
 
 ## Record from VS Code
 
 See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and connect it.
+
+## Record from your browser
+
+For reviews and research outside VS Code. It records only the sites you add. See [apps/browser/README.md](apps/browser/README.md) to install it.
+
+## AI agents
+
+An AI agent can answer questions about your time, and track its own. In **Devices**, choose **Add device** and then **An AI agent**. The page shows the command for Claude Code. Any other agent that takes MCP servers can run `kavri mcp`, with `KAVRI_URL` and `KAVRI_TOKEN` set. The `kavri` command has to be installed there: see [Timers and notes](#timers-and-notes).
+
+- It reads your time from the last 35 days, and sends it to whoever runs the agent's model.
+- Its timers and notes are agent time, never added to yours. It can use your timer only if you allow that when you add it.
+- It cannot change or delete anything, and its token ends after the days you choose.
+- Two sessions of one agent share a timer. Add a device for each to keep them apart.
+
+## GitHub
+
+**Settings → GitHub** takes a token of yours that can read issues and pull requests. The ones you merged then show in Day, between your time, and a task can point to an issue or pull request. A branch that GitHub makes from an issue, such as `12-fix-totals`, is matched to the task for it. Nothing from GitHub ever becomes time. Without a token, tasks can still have links.
 
 ## Timesheet
 
@@ -190,10 +236,15 @@ See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and 
 - **Edit** changes the repo, branch, times, project, task, or work type, and accepts it. Recorded time you cut off is deleted, and Day lists it under Deleted.
 - **Split**, in Day, cuts time in two and lets you say what the second part was for.
 - A gap between sessions has buttons to count it as the work before or after it, or as something else. Your git commits from VS Code show between them, to help you remember.
+- A gap, or a row that begins right after another, says why when that is known: you were away, paused, or closed VS Code.
+- If a device that recorded on most days sends nothing for 2 weekdays, the timesheet says so.
+- From Monday, last week is shown in short above the timesheet, until you read it or put it away.
 - **⋯** beside a note edits or deletes it, and beside a commit deletes it. This only takes it off the timesheet. Deleting its time for good removes it from the database.
 - **Long: check this** marks 5 hours or more recorded without a break, in case you were not there the whole time. It counts either way. **Edit** or **Split** it, or choose **Time is right** under ⋯.
+- Meetings from your calendar are offered in Day, where you have no time. Add its secret iCal address in **Settings → Calendar**. A meeting counts only once you click it, and its name shows only if you turn that on.
 - **Add time** enters time by hand. It takes the place of anything recorded then, but never of time you entered, changed, or accepted yourself.
 - **Start timer** and **Stop timer** work on the same timer as VS Code and the CLI.
+- **Join with the one above**, under ⋯, makes one entry of two that touch and are for the same work, such as after recording was turned off for a moment.
 - **Merge**, in Day, joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
 - **Undo** takes back your last change. In Day, it also takes back any decision, so the time is as it was recorded.
@@ -202,23 +253,25 @@ Agent time has its own section and total.
 
 ## Reports
 
-**Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
+**Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Every entry** can be searched, and the ones you select can be given a project, task, or work type together. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
 
 ## Projects and tasks
 
 All of this is optional, and time never needs a project. Hide pages you do not use in **Customize**.
 
-- **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners add clients and projects.
+- **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners and admins add clients and projects.
 - **Probably the same repo** appears on the Projects page when one repo has several names, such as `local/app` before it moved to GitHub and `github.com/you/app` after. Put them in one project, or keep them apart. Nothing is combined until you choose, since a fork looks the same. Time from before devices sent this, or from a folder that no longer exists, has to be added to the project by hand.
+- **Rates** say what an hour on a project is worth, and Reports then shows amounts. A new rate counts from today, or for all time if you choose. Work types can be marked as not billable. Only owners and admins see rates, and the currency is in **Settings → Server**.
+- **Members** are the people who can see a project. Everyone can, unless an owner or admin limits it.
 - **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, links its time to the task. You can also start a timer from a task, or choose one in **Edit**.
 - **Dashboards** compares accepted time by project, client, work type, and person.
 - **Forecast** plans hours for each person and project by week. **Time off** lowers the hours they have free.
 
 ### Review
 
-A project can need review. It is off unless an owner turns it on when editing the project, so time you record for yourself never needs an OK, not even your own.
+A project can need review. It is off unless an owner or admin turns it on when editing the project, so time you record for yourself never needs an OK, not even your own.
 
-When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. Owners see only that time, never the rest of the week or the activity behind it.
+When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner or admin then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. They see only that time, never the rest of the week or the activity behind it.
 
 ## Look
 
@@ -275,12 +328,12 @@ The defaults are in `packages/core/src/sessions.ts`.
 ```sh
 npm install
 npm run check   # build, types, and tests
-npx playwright install chromium --only-shell && npm run test:browser   # the pages, in a browser
+npx playwright install chromium && npm run test:browser   # the pages, in a browser
 ```
 
 ## Next
 
-Two weeks of real use, to check that automatic sessions can be trusted.
+Real use, to see whether automatic sessions can be trusted.
 
 The full plan is in `docs/spec.md`. Notes for Claude Code are in `CLAUDE.md`.
 

@@ -1,9 +1,7 @@
-import { awayPeriods, buildSessions, gapKind, isClockAhead, type ActivityEvent, type Mark, type NewMark } from "@kavri/core";
+import { awayPeriods, buildSessions, gapKind, isClockAhead, Tracker, type ActivityEvent, type Mark, type NewMark, type TrackerState } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { LastInput, LOOK_AGAIN_MS, SLEPT_MS } from "../src/idle-clock.js";
 import { HEARTBEAT_MS, Recorder } from "../src/recorder.js";
-import type { State } from "../src/shared-state.js";
-import { Tracker } from "../src/tracker.js";
 
 /** The table under "When time counts" in the spec, run through the real recorder, tracker, and session rules. */
 
@@ -31,19 +29,19 @@ interface Window {
 function run(windows: Window[]) {
   const events: ActivityEvent[] = [];
   const marks: Mark[] = [];
-  const states = new Map<string, State>();
+  const states = new Map<string, TrackerState>();
   let id = 0;
   let real = T0;
 
   const running = windows.map((window, index) => {
     const { plan, progress, computer = `c${index}`, ahead = 0, blind = false, stands = false, key = "app" } = window;
     const now = () => real + ahead * MIN;
-    const first: State = {
+    const first: TrackerState = {
       paused: false, recording: true, lastActive: 0, activeSince: 0, remindedAt: 0, lastInput: 0, lookedAt: 0, watchedSince: 0, away: false,
-    } as unknown as State;
+    } as unknown as TrackerState;
     const state = {
       read: () => states.get(computer) ?? first,
-      update: (change: Partial<State>) => void states.set(computer, { ...(states.get(computer) ?? first), ...change }),
+      update: (change: Partial<TrackerState>) => void states.set(computer, { ...(states.get(computer) ?? first), ...change }),
     };
     const save = (mark: NewMark) => marks.push({ ...mark, receivedAt: real });
     const tracker = new Tracker({ state, save, newId: () => `m${id++}`, now, timeZone: () => "UTC", reportsAway: () => true });

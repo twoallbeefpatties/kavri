@@ -1,5 +1,7 @@
-import { defaultSessionOptions, SHORT_SILENCE_MS, WATCH_MS, type NewMark, type Timer, type WorkContext } from "@kavri/core";
-import type { State } from "./shared-state.js";
+import { SHORT_SILENCE_MS, WATCH_MS } from "./presence.js";
+import { defaultSessionOptions } from "./sessions.js";
+import type { NewMark, Timer } from "./timers.js";
+import type { WorkContext } from "./types.js";
 
 const MINUTE = 60_000;
 /** A longer break than this starts a new stretch of work, for the reminder to start a timer. */
@@ -9,19 +11,61 @@ const HOLE_MS = 2.5 * MINUTE;
 /** Away for this long while a timer runs is worth asking about, unless the person chose another idle time. */
 const AWAY_MINUTES = defaultSessionOptions.idleTimeoutMs / MINUTE;
 
+/** What a tracker remembers. On one device, every VS Code window has to agree on it. */
+export interface TrackerState {
+  paused: boolean;
+  /** Activity was saved since recording was last paused, so there is a session to end. */
+  recording: boolean;
+  /** The person's timer as far as this device knows. The server's answer replaces it. */
+  running?: Timer | undefined;
+  /** When a timer last stopped here, or manual mode began. */
+  freeSince: number;
+  /** When the person last came back from a break, and when they were last seen working. */
+  activeSince: number;
+  lastActive: number;
+  /** When this computer last had input, when that was last looked up, and since when it was looked up without a hole. */
+  lastInput: number;
+  lookedAt: number;
+  watchedSince: number;
+  /** The server was told that nobody has been here since `lastInput`. */
+  away: boolean;
+  /** A long break while a timer ran, until the person was asked about it. */
+  lastBreak?: { from: number; to: number } | undefined;
+  /** When the reminder to start a timer was last shown. */
+  remindedAt: number;
+}
+
+export const newTrackerState: Readonly<TrackerState> = {
+  paused: false,
+  recording: false,
+  freeSince: 0,
+  activeSince: 0,
+  lastActive: 0,
+  lastInput: 0,
+  lookedAt: 0,
+  watchedSince: 0,
+  away: false,
+  remindedAt: 0,
+};
+
 export interface TrackerOptions {
-  state: { read(): State; update(change: Partial<State>): void };
+  state: { read(): TrackerState; update(change: Partial<TrackerState>): void };
   save: (mark: NewMark) => void;
   newId: () => string;
   /** The person's idle time, once known. */
   idleMinutes?: () => number | undefined;
   /** Whether the server knows about being away. An older one would refuse it. */
   reportsAway?: () => boolean;
+  /** Whether the server takes the reason that recording stopped. */
+  reportsStops?: () => boolean;
+  /** Whether to say that VS Code was closed. A browser does not, since work goes on without it. */
+  reportsClosed?: () => boolean;
   now?: () => number;
   timeZone?: () => string;
 }
 
-type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "pause" | "away" | "back" } | { kind: "note"; text: string };
+type StopWhy = "paused" | "manual" | "skipped";
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "away" | "back" | "closed" } | { kind: "pause"; reason?: StopWhy } | { kind: "note"; text: string };
 
 /** Timers, pauses, and how long the person has been working or away. */
 export class Tracker {
@@ -31,6 +75,8 @@ export class Tracker {
     this.#options = {
       idleMinutes: () => undefined,
       reportsAway: () => false,
+      reportsStops: () => false,
+      reportsClosed: options.reportsStops ?? (() => false),
       now: Date.now,
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...options,
@@ -63,7 +109,7 @@ export class Tracker {
   }
 
   pause() {
-    this.endSession();
+    this.endSession("paused");
     this.#update({ paused: true });
   }
 
@@ -73,7 +119,7 @@ export class Tracker {
 
   /** Automatic recording was turned off, so earlier work is not a reason to remind anyone. */
   becameManual() {
-    this.endSession();
+    this.endSession("manual");
     this.#update({ paused: false, freeSince: this.#options.now() });
   }
 
@@ -83,9 +129,9 @@ export class Tracker {
   }
 
   /** Without this, the server would carry a session across any break shorter than its idle time. */
-  endSession() {
+  endSession(reason: StopWhy) {
     if (!this.#state.recording) return;
-    this.#mark(this.#options.now(), { kind: "pause" });
+    this.#mark(this.#options.now(), { kind: "pause", ...(this.#options.reportsStops() && { reason }) });
     this.#update({ recording: false });
   }
 
@@ -112,6 +158,7 @@ export class Tracker {
     const now = this.#options.now();
     const { lastInput, lookedAt, away } = this.#state;
     if (first && now - lookedAt > HOLE_MS) {
+      if (lookedAt > 0 && this.#options.reportsClosed()) this.#report("closed", lookedAt);
       this.#update({ ...this.#breakBefore(input), lastInput: input, lookedAt: now, watchedSince: now, away: false });
       return;
     }
@@ -131,7 +178,7 @@ export class Tracker {
     return running && running.start < lastBreak.from ? lastBreak : undefined;
   }
 
-  #breakBefore(at: number): Partial<State> {
+  #breakBefore(at: number): Partial<TrackerState> {
     const { lastActive, lastInput, running } = this.#state;
     const from = Math.max(lastActive, lastInput);
     const long = at - from >= (this.#options.idleMinutes() ?? AWAY_MINUTES) * MINUTE;
@@ -139,7 +186,7 @@ export class Tracker {
   }
 
   /** Only soon after recorded activity. The rest of the day is not the server's business. */
-  #report(kind: "away" | "back", at: number) {
+  #report(kind: "away" | "back" | "closed", at: number) {
     const { recording, lastActive } = this.#state;
     if (recording && at - lastActive <= WATCH_MS && this.#options.reportsAway()) this.#mark(at, { kind });
   }
@@ -174,7 +221,7 @@ export class Tracker {
     return this.#options.state.read();
   }
 
-  #update(change: Partial<State>) {
+  #update(change: Partial<TrackerState>) {
     this.#options.state.update(change);
   }
 

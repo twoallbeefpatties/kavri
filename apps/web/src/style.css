@@ -82,7 +82,10 @@ aside {
   border-radius: 8px;
   background: var(--side);
 }
-main { min-width: 0; padding: 1rem 1.75rem 6rem; }
+/* On a very wide screen a line of time would be too long to follow, so the page stays in the middle. */
+main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; }
+/* A week by the hour gets clearer with more room. */
+@media (min-width: 90rem) { main:has(.calendar) { padding-inline: 1.75rem; } }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.5rem 0.5rem 1rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-size: 1.25rem; font-weight: 700; }
 
@@ -238,6 +241,9 @@ kbd { display: inline-block; min-width: 1.6rem; padding: 0 0.35rem; border: 1px 
 .stack { display: flex; gap: 2px; height: 0.9rem; }
 .stack span { min-width: 2px; }
 .stack span:last-child { border-radius: 0 4px 4px 0; }
+.pick { display: flex; align-items: flex-start; gap: 0.75rem; }
+.pick input { flex: none; margin-top: 0.2rem; }
+.pick > span { min-width: 0; }
 .day-row th, .day-row td { padding-block: 0.4rem; background: var(--raised); color: var(--muted); font-weight: 500; }
 
 .options { display: grid; gap: 1.25rem; min-width: 0; }
@@ -342,9 +348,12 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
 
 .items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+/* A day reads as a timeline: when, what, what to do with it, and how long. */
+.items { --when: 10rem; }
 .item {
   display: grid;
-  grid-template-columns: 1.25rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 1.25rem var(--when) minmax(0, 1fr) auto auto;
+  grid-template-areas: "check when label actions duration";
   align-items: center;
   gap: 0.25rem 0.75rem;
   min-height: 3.1rem;
@@ -352,19 +361,21 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
   border-bottom: 1px solid var(--line);
 }
 .times, .duration { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.duration { grid-column: 4; grid-row: 1; min-width: 6.5rem; font-size: 1.1rem; font-weight: 600; text-align: right; }
+.item > :first-child { grid-area: check; }
+.when { grid-area: when; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+.label { grid-area: label; }
+.duration { grid-area: duration; min-width: 6.5rem; font-size: 1.1rem; font-weight: 600; text-align: right; }
 .duration .done { display: block; padding: 0; font-size: 0.8rem; font-weight: 400; }
 .item.deleted .done { color: inherit; }
 .label { min-width: 0; overflow-wrap: anywhere; }
 .key { font-weight: 600; }
 .part { display: block; color: var(--muted); font-size: 0.87rem; font-variant-numeric: tabular-nums; }
-.actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
+.actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
 .done { color: var(--good); padding-inline: 0.45rem; white-space: nowrap; }
 .item.deleted { color: var(--muted); }
 /* Time that may have run on with nobody there. */
 .long { font-weight: 600; }
 .duration .long, .what .long { display: block; color: var(--problem); font-size: 0.8rem; }
-.note .more { float: right; }
 .note .more .icon { min-height: 1.6rem; width: 1.8rem; border-color: transparent; background: none; color: var(--muted); }
 .more { position: relative; }
 .more-menu {
@@ -387,9 +398,15 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .notice-line .link { min-height: 0; }
 .notice-line + p { margin-top: 0.35rem; }
 .aside { color: var(--muted); font-size: 0.87rem; padding: 0.3rem 0 0.3rem 2rem; border-bottom: 1px solid var(--line); }
-.note { color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
-.note .times { color: var(--muted); margin-right: 0.5rem; }
+.note { display: grid; grid-template-columns: var(--when) minmax(0, 1fr) auto; align-items: baseline; gap: 0 0.75rem; color: var(--text); }
+.note .times { color: var(--muted); }
+.note .said { overflow-wrap: anywhere; white-space: pre-line; }
+/* Notes and commits belong to the time above them, so no line comes between. */
+.item:has(+ .note), .note:has(+ .note) { border-bottom: 0; }
+.item + .note { padding-top: 0; }
 .gap { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; }
+/* With the space after it, as wide as the times above. */
+.gap > .times { flex: 0 0 calc(var(--when) - 0.25rem); }
 .gap .link { min-height: 1.75rem; }
 .commit { font-family: ui-monospace, monospace; color: var(--muted); }
 .written textarea { display: block; width: 100%; margin-block: 1rem 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--page); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; }
@@ -440,6 +457,8 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 0.5rem; }
 
 /* At the bottom, clear of the page's heading and its buttons. */
 .message { position: fixed; z-index: 4; inset: auto 0 1.25rem; display: flex; justify-content: center; pointer-events: none; }
+/* Above the bar for selected time, never on its buttons. */
+body:has(.merge) .message { bottom: 5rem; }
 .message p {
   display: flex;
   align-items: center;
@@ -488,6 +507,8 @@ dialog button { min-height: 2.3rem; }
 
 .fields { display: grid; gap: 0.9rem; max-width: 24rem; margin-top: 0.75rem; }
 .fields label { display: grid; gap: 0.35rem; font-weight: 500; }
+.fields .check { display: flex; align-items: flex-start; gap: 0.6rem; }
+.fields .check input { flex: none; margin-top: 0.15rem; }
 .fields > button { justify-self: start; }
 /* Help under a field reads as one size everywhere. */
 .fields > p.muted, .card > h2 + p.muted { font-size: 0.87rem; }
@@ -497,11 +518,22 @@ dialog button { min-height: 2.3rem; }
 .copy { display: flex; gap: 0.5rem; }
 .copy input { flex: 1; font-family: ui-monospace, monospace; font-size: 0.87rem; }
 .row-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
+/* --- People */
+.roles { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 1rem; margin: 1.25rem 0 0; color: var(--muted); font-size: 0.87rem; }
+.roles dt { font-weight: 600; }
+.roles dd { margin: 0; }
+.plain-list, .changes { list-style: none; margin: 0; padding: 0; }
+.plain-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.plain-list li:first-child { border-top: 0; }
+.changes li { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 1rem; padding: 0.3rem 0; font-size: 0.93rem; overflow-wrap: anywhere; }
+
 .sub { display: block; color: var(--muted); font-size: 0.87rem; font-weight: 400; }
 .line { display: block; }
 .off-row > * { color: var(--muted); }
 /* Columns of words, which a table names with `textColumns`. */
 .text-2 tr > :nth-child(2), .text-3 tr > :nth-child(3), .text-4 tr > :nth-child(4), .text-5 tr > :nth-child(5) { padding-left: 1.25rem; text-align: left; }
+/* A day's name takes the first columns, so its second cell is not the second column. */
+.report .day-row > td { padding-left: 0; text-align: right; }
 .badge { display: inline-block; padding: 0.05rem 0.55rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--raised); font-size: 0.87rem; }
 .badge.good { border-color: currentColor; background: none; color: var(--good); }
 .badge.bad { border-color: currentColor; background: none; color: var(--problem); }
@@ -624,9 +656,12 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
 }
 
 @media (max-width: 64rem) {
-  .item { grid-template-columns: 1.25rem minmax(0, 1fr) auto; }
-  .duration { grid-column: 3; min-width: 0; }
-  .actions { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: wrap; }
+  .item { grid-template-columns: 1.25rem minmax(0, 1fr) auto; grid-template-areas: "check when duration" "check label duration" ". actions actions"; }
+  .item > :first-child { align-self: start; margin-top: 0.2rem; }
+  .duration { min-width: 0; align-self: start; }
+  .actions { justify-content: flex-start; flex-wrap: wrap; }
+  .note { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .gap > .times { flex: none; }
 }
 
 @media (max-width: 44rem) {
@@ -680,6 +715,7 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .cards .row-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 0.3rem; }
   .more-menu { right: auto; left: 0; }
   .note .more-menu { right: 0; left: auto; }
+  .changes li { grid-template-columns: minmax(0, 1fr); }
   .stepper span { font-size: 0.93rem; }
   /* The timer stays in reach of a thumb, so its form is always open. */
   .timer { position: fixed; z-index: 1; inset: auto 0 0; padding: 0.6rem 1rem max(0.75rem, env(safe-area-inset-bottom)); background: var(--side); border-top: 1px solid var(--line); }
@@ -691,7 +727,9 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .timer.running { display: flex; align-items: center; gap: 0.75rem; }
   .timer.running .pill { height: 2.75rem; }
   .timer.running .what { flex: 1; min-width: 0; padding: 0; }
-  .merge { z-index: 2; }
+  /* The bar for selected time takes the timer's place. */
+  body:has(.merge) .timer { display: none; }
+  body:has(.merge) .message { bottom: 9rem; }
   .parts { grid-template-columns: minmax(0, 1fr); }
   .part-names { flex-direction: row; border: 0; border-bottom: 1px solid var(--line); }
 }

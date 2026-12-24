@@ -1,10 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { permissionsOf } from "./access.js";
 import type { BackupStatus } from "./daily.js";
+import type { FastifyBaseLogger } from "fastify";
+import { issueUrl, parseIssue } from "@kavri/core";
+import type { Calendars } from "./calendar.js";
+import { GitHubError, type GitHub } from "./github.js";
 import { ApiError, errorBody, text } from "./http.js";
 import { erase, eraseEntry } from "./retention.js";
-import type { Store } from "./store.js";
+import type { ServerSettings, Store } from "./store.js";
 
+const DAY = 86_400_000;
 const signedIn = [{ signIn: [] }];
 const count = { type: "integer" };
 const flag = { type: "boolean" };
@@ -26,10 +31,18 @@ interface Options {
   now: () => number;
   requireCaller: (api: FastifyInstance) => void;
   backups?: (() => BackupStatus) | undefined;
+  calendars: Calendars;
+  github: GitHub;
 }
 
-/** Deleting for good, and how backups are doing. Devices can do neither. */
-export async function addDataRoutes(api: FastifyInstance, { store, now, requireCaller, backups }: Options) {
+const MAX_MEETING_DAYS = 31;
+const settings = {
+  currency: { type: "string", pattern: "^[A-Z]{3}$", description: "What rates are in, such as USD. Changing it does not convert them" },
+  requireTwoFactor: { ...flag, description: "Everyone has to turn on two-factor before they can use the web app. Devices are not affected" },
+};
+
+/** Deleting for good, meetings, and what an owner sees and sets for the whole server. Devices can do none of it. */
+export async function addDataRoutes(api: FastifyInstance, { store, now, requireCaller, backups, calendars, github }: Options) {
   await api.register(async (own) => {
     requireCaller(own);
     own.addHook("onRequest", async (request) => {
@@ -81,6 +94,152 @@ export async function addDataRoutes(api: FastifyInstance, { store, now, requireC
       },
     );
 
+    own.get<{ Querystring: { from: number; to: number } }>(
+      "/github/merged",
+      {
+        schema: {
+          summary: "Your pull requests that were merged in a time range, to show beside your time. Empty without GitHub",
+          description: "Only from repos you recorded time in within a month before. Never saved, never counted as time, and only kept in memory for a few minutes.",
+          security: signedIn,
+          querystring: { type: "object", required: ["from", "to"], additionalProperties: false, properties: { from: time, to: time } },
+          response: {
+            200: {
+              type: "object",
+              properties: {
+                pulls: {
+                  type: "array",
+                  items: { type: "object", properties: { issue: { type: "string", description: "Such as owner/repo#12" }, key: { type: "string" }, at: time, title: { type: "string" }, url: { type: "string" } } },
+                },
+                failed: { ...flag, description: "GitHub could not be asked" },
+              },
+            },
+            "4xx": errorBody,
+          },
+        },
+      },
+      async (request) => {
+        const { from, to } = request.query;
+        if (to <= from || to - from > MAX_MEETING_DAYS * DAY) throw new ApiError(400, "invalid_range", `'to' must be later than 'from', by ${MAX_MEETING_DAYS} days at most`);
+        const account = store.github(me(request));
+        if (!account) return { pulls: [], failed: false };
+        try {
+          const pulls = await github.merged(me(request), account.token, { from, to }, now());
+          // Work in a repo that is not recorded should not show up here either.
+          const known = new Set([...store.keysBetween(me(request), from - 30 * DAY, to)].map((key) => key.toLowerCase()));
+          return { pulls: pulls.filter(({ key }) => known.has(key.toLowerCase())).map((pull) => ({ ...pull, url: issueUrl(pull.issue) })), failed: false };
+        } catch (error) {
+          if (!(error instanceof GitHubError)) throw error;
+          return { pulls: [], failed: true };
+        }
+      },
+    );
+
+    own.get<{ Querystring: { issue: string } }>(
+      "/github/issue",
+      {
+        schema: {
+          summary: "The title of an issue or pull request, for naming a task after it",
+          security: signedIn,
+          querystring: { type: "object", required: ["issue"], additionalProperties: false, properties: { issue: { ...text(500), description: "Its address, or owner/repo#12" } } },
+          response: { 200: { type: "object", properties: { issue: { type: "string" }, title: { type: "string" } } }, "4xx": errorBody },
+        },
+      },
+      async (request) => {
+        const issue = parseIssue(request.query.issue);
+        if (!issue) throw new ApiError(400, "bad_issue", "Give the address of an issue on GitHub, or owner/repo#12.");
+        const account = store.github(me(request));
+        if (!account) throw new ApiError(409, "no_github", "Add a GitHub token in Settings first.");
+        try {
+          return { issue, title: await github.title(issue, account.token) };
+        } catch (error) {
+          if (error instanceof GitHubError) throw new ApiError(error.why === "missing" ? 404 : 409, "github_failed", error.message);
+          throw error;
+        }
+      },
+    );
+
+    own.get<{ Querystring: { from: number; to: number; timeZone: string } }>(
+      "/meetings",
+      {
+        schema: {
+          summary: "Meetings in your calendar, to offer for gaps. Empty without a calendar",
+          description: "Never saved, only kept in memory for a few minutes. All-day events, and ones that leave you free, are left out.",
+          security: signedIn,
+          querystring: {
+            type: "object",
+            required: ["from", "to", "timeZone"],
+            additionalProperties: false,
+            properties: { from: time, to: time, timeZone: { ...text(100), description: "For a calendar that does not say, such as America/Chicago" } },
+          },
+          response: {
+            200: {
+              type: "object",
+              properties: {
+                meetings: {
+                  type: "array",
+                  items: { type: "object", properties: { start: time, end: time, title: { type: "string", description: "Only if you turned names on" } } },
+                },
+                failed: { ...flag, description: "The calendar could not be read" },
+              },
+            },
+            "4xx": errorBody,
+          },
+        },
+      },
+      async (request) => {
+        const { from, to, timeZone } = request.query;
+        if (to <= from || to - from > MAX_MEETING_DAYS * 86_400_000) {
+          throw new ApiError(400, "invalid_range", `'to' must be later than 'from', by ${MAX_MEETING_DAYS} days at most`);
+        }
+        try {
+          new Intl.DateTimeFormat("en", { timeZone });
+        } catch {
+          throw new ApiError(400, "invalid_time_zone", "That time zone is not known.");
+        }
+        const calendar = store.calendar(me(request));
+        if (!calendar) return { meetings: [], failed: false };
+        try {
+          const meetings = await calendars.meetings(me(request), calendar.url, { from, to, timeZone }, now());
+          return { meetings: meetings.map(({ start, end, title }) => ({ start, end, ...(calendar.titles && title && { title }) })), failed: false };
+        } catch {
+          // The reason could hold the address, which works like a password.
+          (request.log as FastifyBaseLogger).warn("A calendar could not be read");
+          return { meetings: [], failed: true };
+        }
+      },
+    );
+
+    const managing = (request: FastifyRequest) => {
+      if (!permissionsOf(request.caller.role).includes("server.manage")) throw new ApiError(403, "not_allowed", "Only an owner can change the server.");
+    };
+    own.get(
+      "/settings",
+      { schema: { summary: "Settings of the whole server", security: signedIn, response: { 200: { type: "object", properties: settings }, "4xx": errorBody } } },
+      (request) => {
+        managing(request);
+        return store.settings();
+      },
+    );
+    own.put<{ Body: Partial<ServerSettings> }>(
+      "/settings",
+      {
+        schema: {
+          summary: "Change settings of the whole server",
+          security: signedIn,
+          body: { type: "object", minProperties: 1, additionalProperties: false, properties: settings },
+          response: { 200: { type: "object", properties: settings }, "4xx": errorBody },
+        },
+      },
+      (request) => {
+        managing(request);
+        if (request.body.requireTwoFactor && !store.user(me(request))!.twoFactor) {
+          throw new ApiError(409, "two_factor_first", "Turn on two-factor for yourself first, in My profile.");
+        }
+        store.changeSettings(request.body);
+        return store.settings();
+      },
+    );
+
     own.get(
       "/backups",
       {
@@ -97,6 +256,16 @@ export async function addDataRoutes(api: FastifyInstance, { store, now, requireC
                 count,
                 last: { ...count, nullable: true, description: "When the newest one was made" },
                 failed: { ...flag, description: "The newest try did not work" },
+                copy: {
+                  type: "object",
+                  nullable: true,
+                  description: "The second folder that each backup is copied to. Null when none is set",
+                  properties: {
+                    last: { ...count, nullable: true, description: "When the newest one there was finished" },
+                    failed: { ...flag, description: "The newest try did not work" },
+                    sameDisk: { ...flag, description: "It seems to be on the same disk as the backups, so it would be lost with them" },
+                  },
+                },
               },
             },
             "4xx": errorBody,
@@ -107,7 +276,7 @@ export async function addDataRoutes(api: FastifyInstance, { store, now, requireC
         if (!permissionsOf(request.caller.role).includes("server.manage")) {
           throw new ApiError(403, "not_allowed", "Only an owner can see backups.");
         }
-        return backups?.() ?? { on: false, encrypted: false, keep: 0, count: 0, last: null, failed: false };
+        return backups?.() ?? { on: false, encrypted: false, keep: 0, count: 0, last: null, failed: false, copy: null };
       },
     );
   });

@@ -2,6 +2,7 @@ import {
   formatDuration,
   gapKind,
   isLong,
+  isRecorded,
   isWaiting,
   shortKey,
   total,
@@ -9,6 +10,8 @@ import {
   type Item,
   type Note,
   type Range,
+  type Stop,
+  type StopReason,
   type TimeEntry,
   type Timer,
   type WorkContext,
@@ -16,9 +19,10 @@ import {
 import { useCallback, useRef, useState } from "react";
 import { useDismiss } from "./ui.js";
 import type { ProjectReview } from "./work.js";
-import { gapChoices, linesOf, type Line } from "./day.js";
+import { gapChoices, joins, linesOf, openMeetings, type Line, type OpenMeeting } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
 import { LinkText } from "./links.js";
+import { useLoad, useShared } from "./shared.js";
 import { Elapsed, PlayIcon, StopIcon } from "./timer.js";
 
 export interface DayListProps {
@@ -32,6 +36,7 @@ export interface DayListProps {
   /** When nobody was at the computer, and when someone was seen coming back. */
   away: readonly Range[];
   returns: readonly number[];
+  stops: readonly Stop[];
   running: readonly Timer[];
   selected: ReadonlySet<string>;
   /** The review that time is part of, which keeps it from changing. */
@@ -40,9 +45,12 @@ export interface DayListProps {
   onSelect: (id: string, on: boolean) => void;
   onEdit: (item: Item) => void;
   onSplit: (item: Item) => void;
+  /** Makes one entry of two that touch. */
+  onJoin: (before: Item, after: Item) => void;
   /** Counts a gap as more of the same work as an item beside it. */
   onFill: (gap: Range, like: Item) => void;
   onAdd: (gap: Range) => void;
+  onMeeting: (meeting: Range) => void;
   onDecide: (item: Item, status: TimeEntry["status"]) => void;
   onAcceptAll: (drafts: readonly Item[]) => void;
   onUndo: (entry: TimeEntry) => void;
@@ -63,15 +71,55 @@ export function DayList(props: DayListProps) {
   const agentDrafts = agents.filter(isWaiting);
   const myNotes = notes.filter((note) => note.actor.type === "person");
   const agentNotes = notes.filter((note) => note.actor.type === "agent");
+  const { me, now } = useShared();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const calendar = useLoad(`meetings:${me.calendar?.host}:${me.calendar?.titles}:${day.start}`, async (api) => (me.calendar ? api.meetings(day, zone) : undefined));
+  const merged = useLoad(`pulls:${me.github?.login}:${day.start}`, async (api) => (me.github ? api.mergedPulls(day) : undefined));
+  const pulls = merged?.pulls ?? [];
+  const own = items.filter((item) => item.actor.type === "person");
+  const inDay = (calendar?.meetings ?? []).filter(({ start }) => start >= day.start);
+  const meetings = openMeetings(inDay, [...own, ...live], now);
   const timer = running.find((item) => item.actor.type === "person" && live.length > 0);
 
-  const row = (item: Item) => <Row key={item.id} item={item} {...props} />;
-  const line = (entry: Line) => {
+  const row = (item: Item) => <Row key={item.id} item={item} above={undefined} {...props} />;
+  /** `after` is the repo or label of the time above, which a commit there need not repeat. */
+  const line = (entry: Line, after?: string) => {
     if (entry.type === "item") return row(entry.item);
     if (entry.type === "gap") {
       return (
         <li key={`gap-${entry.id}`} className="aside gap">
-          <Gap before={entry.before} after={entry.after} {...props} />
+          <Gap before={entry.before} after={entry.after} meetings={entry.meetings} {...props} />
+        </li>
+      );
+    }
+    if (entry.type === "meeting") {
+      const { start, end, title } = entry.meeting;
+      const times = timesOf(entry.meeting);
+      return (
+        <li key={`meeting-${start}`} className="aside gap">
+          <span className="times">{times}</span>
+          <span>Meeting{title && `, ${title}`}</span>
+          <button className="link" disabled={props.busy} onClick={() => props.onMeeting({ start, end })} aria-label={`Count ${times} as a meeting`}>
+            Count as meeting
+          </button>
+          <button className="link" disabled={props.busy} onClick={() => props.onAdd({ start, end })} aria-label={`Count ${times} as something else`}>
+            Something else
+          </button>
+        </li>
+      );
+    }
+    if (entry.type === "pull") {
+      const { issue, at, key, title, url } = entry.pull;
+      return (
+        <li key={`pull-${issue}`} className="aside note">
+          <span className="times">{clock.format(at)}</span>
+          <span className="said">
+            Merged{" "}
+            <a href={url} target="_blank" rel="noreferrer">
+              {key === after ? issue.slice(issue.indexOf("#")) : issue}
+            </a>{" "}
+            {title}
+          </span>
         </li>
       );
     }
@@ -79,16 +127,22 @@ export function DayList(props: DayListProps) {
       const { id, at, context, subject } = entry.commit;
       return (
         <li key={`commit-${id}`} className="aside note">
-          <span className="times">{clock.format(at)}</span> <span className="commit">{id.slice(0, 7)}</span> {subject}
-          <span className="muted"> in {shortKey(context.key)}</span>
+          <span className="times">{clock.format(at)}</span>
+          <span className="said">
+            <span className="commit">{id.slice(0, 7)}</span> {subject}
+            {context.key !== after && <span className="muted"> in {shortKey(context.key)}</span>}
+          </span>
           <MoreMenu name={subject} busy={props.busy} choices={[{ text: "Delete", danger: true, run: () => props.onRemoveNoted(entry.commit) }]} />
         </li>
       );
     }
     return (
       <li key={entry.note.id} className="aside note">
-        <span className="times">{clock.format(entry.note.at)}</span> {entry.note.text}
-        {entry.note.actor.type === "agent" && <span className="muted"> by {entry.note.actor.id}</span>}
+        <span className="times">{clock.format(entry.note.at)}</span>
+        <span className="said">
+          {entry.note.text}
+          {entry.note.actor.type === "agent" && <span className="muted"> by {entry.note.actor.id}</span>}
+        </span>
         <MoreMenu
           name={`note at ${clock.format(entry.note.at)}`}
           busy={props.busy}
@@ -99,6 +153,15 @@ export function DayList(props: DayListProps) {
         />
       </li>
     );
+  };
+  const list = (lines: Line[]) => {
+    let before: Item | undefined;
+    return lines.map((entry) => {
+      if (entry.type !== "item") return line(entry, before?.context.key);
+      const above = before;
+      before = entry.item;
+      return <Row key={entry.item.id} item={entry.item} above={above} {...props} />;
+    });
   };
 
   return (
@@ -119,12 +182,22 @@ export function DayList(props: DayListProps) {
         </div>
       )}
 
-      {mine.length + myNotes.length + commits.length > 0 && (
+      {mine.length + myNotes.length + commits.length + meetings.length + pulls.length > 0 && (
         <ol className="items" aria-label="Your time">
-          {linesOf(mine, myNotes, commits).map(line)}
+          {list(linesOf(mine, myNotes, commits, meetings, pulls))}
         </ol>
       )}
-      {mine.length + myNotes.length + commits.length + live.length === 0 && <p className="empty">You have no time on this day.</p>}
+      {calendar?.failed && (
+        <p className="muted footnote">
+          Your calendar could not be read, so meetings are not shown. Check it in <a href="#settings/calendar">Settings</a>.
+        </p>
+      )}
+      {merged?.failed && (
+        <p className="muted footnote">
+          GitHub could not be asked for merged pull requests. Check it in <a href="#settings/github">Settings</a>.
+        </p>
+      )}
+      {mine.length + myNotes.length + commits.length + pulls.length + live.length === 0 && <p className="empty">You have no time on this day.</p>}
       {mine.length + live.length > 0 && (
         <p className="day-total">
           Day total <strong>{formatDuration(total([...mine, ...live], day))}</strong>
@@ -153,10 +226,8 @@ export function DayList(props: DayListProps) {
               ),
           )}
           <ol className="items" aria-label="Agent time">
-            {linesOf(agents, agentNotes)
-              // Agents can overlap each other, so gaps between them mean nothing.
-              .filter((item) => item.type !== "gap")
-              .map(line)}
+            {/* Agents can overlap each other, so gaps between them mean nothing. */}
+            {list(linesOf(agents, agentNotes).filter((item) => item.type !== "gap"))}
           </ol>
         </section>
       )}
@@ -171,19 +242,36 @@ export function DayList(props: DayListProps) {
   );
 }
 
-function Gap({ before, after, away, returns, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item }) {
+const STOPPED: Record<StopReason, string> = {
+  paused: "recording was paused",
+  manual: "switched to timers only",
+  skipped: "in a repo that is not recorded",
+  closed: "VS Code was closed",
+  off: "recording was turned off",
+};
+
+function Gap({ before, after, meetings, onMeeting, away, returns, stops, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item; meetings: OpenMeeting[] }) {
   const gap = { start: before.end, end: after.start };
   const length = formatDuration(gap.end - gap.start);
-  const kind = gapKind(gap, away, returns);
-  const why = kind === "present" ? "at the computer, in other apps" : kind && (formatDuration(kind.away) === length ? "away" : `away for ${formatDuration(kind.away)}`);
+  const kind = gapKind(gap, away, returns, stops);
+  const why =
+    typeof kind === "string"
+      ? kind === "present"
+        ? "at the computer, in other apps"
+        : STOPPED[kind]
+      : kind && (formatDuration(kind.away) === length ? "away" : `away for ${formatDuration(kind.away)}`);
   // Time in a submitted week cannot be added to.
   const choices = gapChoices(before, after).filter((item) => !reviewOf(item));
   const same = choices.length === 2 && choices[0]!.context.key === choices[1]!.context.key;
   return (
     <>
-      <span>
-        {length} gap{why && <span className="muted">, {why}</span>}
-      </span>
+      <span className="times">{length} gap</span>
+      {why && <span>{why}</span>}
+      {meetings.map((meeting) => (
+        <button key={meeting.start} className="link" disabled={busy} onClick={() => onMeeting({ start: meeting.start, end: meeting.end })}>
+          Count {timesOf(meeting)} as meeting{meeting.title && `, ${meeting.title}`}
+        </button>
+      ))}
       {choices.map((item) => {
         const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
         return (
@@ -257,7 +345,7 @@ function MoreMenu({ name, busy, choices }: { name: string; busy: boolean; choice
 /** Shorter time than this is not worth cutting in two. */
 const MIN_SPLIT_MS = 2 * 60_000;
 
-function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps & { item: Item }) {
+function Row({ item, above, day, tones, stops, busy, selected, reviewOf, ...on }: DayListProps & { item: Item; above: Item | undefined }) {
   const times = timesOf(item);
   const name = `${shortKey(item.context.key)}, ${times}`;
   const review = reviewOf(item);
@@ -266,6 +354,13 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
   const inDay = Math.min(item.end, day.end) - Math.max(item.start, day.start);
   const recorded = item.status === "draft" || item.automatic === true;
   const long = !review && isLong(item);
+  const details = [item.context.branch, item.actor.type === "agent" && `by ${item.actor.id}`, item.status === "draft" && item.source === "timer" && "from a timer"]
+    .filter(Boolean)
+    .join(", ");
+  // Two rows of the same work with no gap to show would otherwise look like a mistake.
+  const cut = above && joins(above, item) && isRecorded(above) && isRecorded(item) ? gapKind({ start: above.end, end: item.start }, [], [], stops) : undefined;
+  const linked = Boolean(item.projectId || item.taskId || item.workTypeId);
+  const canJoin = above && !review && !reviewOf(above) && joins(above, item);
   const canSplit = !review && item.end - item.start >= MIN_SPLIT_MS;
   // Said once under the time, so the buttons beside it are only things to do.
   const state =
@@ -293,22 +388,23 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
           aria-label={`Select ${name}`}
         />
       )}
+      {/* Times come first and line up with those of notes and commits, so a day reads from top to bottom. */}
+      <span className="when">
+        {times}
+        {crossesMidnight && <span className="part">{formatDuration(inDay)} on this day</span>}
+      </span>
       <span className="label">
         <span className="key">
           <span className={`dot tone-${tones.get(item.context.key) ?? 0}`} />
           {shortKey(item.context.key)}
         </span>
-        <span className="part">
-          {times}
-          {item.context.branch && `, ${item.context.branch}`}
-          {item.actor.type === "agent" && `, by ${item.actor.id}`}
-          {item.status === "draft" && item.source === "timer" && ", from a timer"}
-          {crossesMidnight && `. Crosses midnight, ${formatDuration(inDay)} on this day`}
-        </span>
-        {(item.projectId || item.taskId || item.workTypeId) && (
+        {typeof cut === "string" && cut !== "present" && <span className="part">New row: {STOPPED[cut]}</span>}
+        {(details || linked) && (
           <span className="part">
-            {isWaiting(item) && "Suggested: "}
-            <LinkText links={item} />
+            {details}
+            {details && linked && " · "}
+            {linked && isWaiting(item) && "Suggested: "}
+            {linked && <LinkText links={item} />}
           </span>
         )}
       </span>
@@ -363,6 +459,7 @@ function Row({ item, day, tones, busy, selected, reviewOf, ...on }: DayListProps
               busy={busy}
               choices={[
                 ...(canSplit && !long ? [{ text: "Split", run: () => on.onSplit(item) }] : []),
+                ...(canJoin ? [{ text: "Join with the one above", run: () => on.onJoin(above, item) }] : []),
                 ...(long && !isWaiting(item) ? [{ text: "Time is right", run: () => on.onDecide(item, "accepted") }] : []),
                 ...(recorded
                   ? [{ text: "Delete", danger: true, run: () => on.onDecide(item, "deleted") }]

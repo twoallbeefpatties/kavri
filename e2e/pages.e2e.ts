@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, MONDAY, test } from "./server.js";
 
-const PAGES = ["timesheet", `timesheet/${MONDAY}`, "timeoff", "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "devices", "settings", "profile"];
+const PAGES = ["timesheet", `timesheet/${MONDAY}`, "timeoff", "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "devices", "settings", "profile"];
 const SIZES = {
   desktop: { viewport: { width: 1300, height: 900 }, colorScheme: "light" },
   phone: { viewport: { width: 390, height: 844 }, colorScheme: "light" },
@@ -12,8 +12,8 @@ for (const [name, size] of Object.entries(SIZES)) {
   test.describe(name, () => {
     test.use(size);
     for (const hash of PAGES) {
-      test(`${hash} opens and does not scroll sideways`, async ({ page, open }) => {
-        await open(hash);
+      test(`${hash} opens and does not scroll sideways`, async ({ page, server, open }) => {
+        await open(hash.replace("/sam", `/${server.sam}`));
         const { wide, room } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, room: document.documentElement.clientWidth }));
         expect(wide).toBeLessThanOrEqual(room);
       });
@@ -46,4 +46,17 @@ test.describe("dialogs open and close", () => {
       await expect(dialog).toHaveCount(0);
     });
   }
+});
+
+test("an AI agent gets its own token, which says what it may do", async ({ page, open, server }) => {
+  await open("devices");
+  await page.getByRole("button", { name: "Add device" }).first().click();
+  const dialog = page.locator("dialog");
+  await dialog.getByLabel(/^For/).selectOption("agent");
+  await dialog.getByLabel("Name").fill("claude");
+  await dialog.getByRole("button", { name: "Add device" }).click();
+  await expect(dialog.getByLabel("Command for Claude Code")).toHaveValue(/^claude mcp add kavri --env KAVRI_URL=.* -- kavri mcp$/);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("row", { name: /claude/ })).toContainText("AI agent, until Apr 7, 2026");
+  expect(server.store.devicesOf(server.me).at(-1)?.agent).toMatchObject({ id: "claude", forPerson: false });
 });

@@ -1,39 +1,40 @@
-# What is missing, and in what order
+# What was missing, and what was built
 
-Written on Dec 24, 2026, after the web app was polished and before the two-week trial. It lists what Kavri still lacks, what each item would take, and what has to be decided first. Items 1 to 3 are built, and the rest waits for the trial. `docs/spec.md` stays the source of truth: where an item needs a rule or a link to change, the spec changes first.
+Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polished. Items 1 to 17 are built. The two-week trial they waited for was dropped the same day, by Zach. `docs/spec.md` stays the source of truth.
 
-## Order
+| # | Item | Status |
+| --- | --- | --- |
+| 0 | Release what is built, and update the hosted server | To do |
+| 1 | Warn about time that ran too long | Built |
+| 2 | Edit and delete notes, tidy commits | Built |
+| 3 | Browser tests in the repo | Built |
+| 4 | Backups that leave the machine | Built |
+| 5 | Find entries and change many at once | Built |
+| 6 | Access limits | Built |
+| 7 | Recording outside VS Code | Calendar and browser extension built. The desktop app stays in phase 3 |
+| 8 | Rates and billable time | Built, without invoices |
+| 9 | Managing people, and the Admin role | Built |
+| 10 | Say why a session ended | Built |
+| 11 | Say when recording stopped working | Built |
+| 12 | Test that a backup can be restored | Built |
+| 13 | Weekly summary | Built |
+| 14 | MCP server for AI agents | Built. Tried with Claude Code only as far as connecting |
+| 15 | GitHub issues and pull requests | Built. Not tried with a real GitHub account |
+| 16 | Browser extension | Built. Not tried in daily use |
+| 17 | Passkeys | Built. Not tried with a real fingerprint reader or behind Traefik |
 
-| # | Item | When | Size | Needs a decision first |
-| --- | --- | --- | --- | --- |
-| 0 | Release what is built and run the trial | Now | Small | No |
-| 1 | Warn about time that ran too long | **Built** | Small | Settled |
-| 2 | Edit and delete notes, tidy commits | **Built** | Medium | Settled |
-| 3 | Browser tests in the repo | **Built** | Medium | No |
-| 4 | Backups that leave the machine | v1, after the trial | Medium | Yes: where the copy goes |
-| 5 | Find entries and change many at once | v1, after the trial | Medium | No |
-| 6 | Access limits | v1 and phase 2 | Large | Yes: what a device token may do |
-| 7 | Recording outside VS Code | Phase 2 and 3 | Large | Yes: a calendar feed is not in the spec |
-| 8 | Rates and billable time | Not planned | Medium | Yes: the spec leaves it out |
+Left out on purpose: invoices, the Reporting role, workspaces, sharing levels, and phone apps. They are for teams or clients that Kavri does not have.
 
-Items 1 and 2 come first because they affect whether the trial's numbers can be trusted. Items 4 to 8 are v1 or later, and the project's own rule holds them until the trial passes.
+## 0. Release
 
-## 0. Release what is built and run the trial
-
-The riskiest assumption is still untested: that automatic sessions are accurate enough to trust. Recorded time is now accepted by itself (decided Dec 24, 2026), so the trial is the only check on it.
-
-- Commit the work in the tree, publish v0.1.2, and update the hosted server.
-- Use it for two weeks and look over each day, as the spec's decision table asks.
-- Check the four boxes in the spec's "Prototype" section at the end.
-
-**Done when** the two-week check is filled in, pass or fail.
+Commit the work in the tree, publish a release, and update the hosted server. The copy of each backup also needs the new `deploy/compose.yaml` there.
 
 ## 1. Warn about time that ran too long
 
 **Status: built.** Recorded time of 5 hours or more without a break says "Long: check this" in the day list and "Long" in the calendar, as do a running timer and its browser tab. Edit and Split are beside it, and "Time is right" in its menu settles it.
 
 - Long time is still accepted by itself. Zach had already decided that only a project that needs review asks a person to accept anything.
-- The limit is `LONG_MS` in `packages/core/src/review.ts`. Look at it again with the trial's data.
+- The limit is `LONG_MS` in `packages/core/src/review.ts`. Look at it again after some real use.
 - It only looks at single stretches. Time that ran on while the branch changed is several stretches, and is not pointed out.
 
 ## 2. Edit and delete notes, tidy commits
@@ -51,89 +52,53 @@ It covers every page at desktop, phone, and dark sizes, most dialogs, and on the
 
 ## 4. Backups that leave the machine
 
-**Problem.** Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and they sit beside the database. One lost disk loses both.
+`KAVRI_BACKUP_COPY` names a second folder, which the host connects from another disk or computer. Each daily backup is copied there, read back, and compared. Settings shows the last copy, and says when the folder is on the same disk as the backups.
 
-**Proposal.**
-
-- After each daily backup, copy it to a second place and record whether that worked.
-- The Backups card in Settings shows the last copy and whether it worked, as it does for the backup itself.
-- The README says plainly that a backup without a password is readable, and how to set one.
-
-**Rules to keep.**
-
-- The web app only shows whether backups work. It never reads or downloads one.
-- `backup.ts` must not open the database through `Store`.
-- Old activity is never deleted on a day the backup failed. Decide whether a failed copy counts as a failed backup.
-
-**Decide first.** Where the copy goes: a second folder that the host mounts from elsewhere, or a tool such as rclone run by the server. A folder is simpler and keeps credentials out of Kavri.
-
-**Done when** a restore from the copy alone, on another machine, brings back everyone's time.
+- A folder, not a tool such as rclone, so that Kavri holds no sign-in for another computer.
+- A failed copy counts as a failed backup: nothing old is deleted that day.
+- Not tried yet: restoring from the copy on another machine. The tests do it on one.
 
 ## 5. Find entries and change many at once
 
-**Problem.** Entries are fixed one at a time. Moving a month of time to another project, or finding every entry on a branch, is not possible.
-
-**Proposal.**
-
-- The "Every entry" tab in Reports gets filters (repo or label, branch, project, task, work type, text in the label) and checkboxes.
-- Selected entries can be given a project, task, or work type together, with one Undo for the lot.
-
-**Rules to keep.**
-
-- Submitted time is locked: check `isLocked` or `lockedOn` and say which entries were skipped.
-- Save links through `work.settle`. Changing a link is not a correction.
-- A task sets the project of its time.
-
-**Done when** fifty entries move to another project in one action, one Undo puts them back, and entries in a submitted week are skipped with a message.
+"Every entry" in Reports finds entries by words, project, or work type. The chosen ones can be given a project, task, or work type together, with one undo. Entries in a submitted week are left out, and the page says how many.
 
 ## 6. Access limits
 
-**Problem.** Three known gaps: a device token can read and change all of its person's time, everyone signed in sees every client, project, task, and person, and an owner cannot require two-factor.
-
-**Proposal, in this order.**
-
-1. Device tokens that can only add: events, marks, and `GET /v1/timer-tasks`. Reading and changing time needs the web sign-in.
-2. Owners can require two-factor of everyone.
-3. Project members, so names are seen only by people on the project. This is the largest piece and belongs with sharing in phase 2.
-
-**Rules to keep.**
-
-- Check permissions with `permissionsOf`, not role names. `VISIBLE` in `work.ts` stays the only place that decides what an owner sees.
-- Any new way to sign in or set a password calls `checkCode`.
-- A start whose task is gone is still saved. Never refuse recorded time over a link.
-
-**Decide first.** Whether the CLI and the VS Code sidebar may keep reading time. Both show today's time now, so an add-only token would take that away or need a second, narrower read.
-
-**Done when** each step has tests with two people, and a stolen device token cannot read or change earlier time.
+- Device tokens only add, and read the last two days, so the sidebar and the CLI work as before.
+- Owners can require two-factor sign-in of everyone.
+- A project can be limited to its members. Others do not see it, its tasks, or its client.
 
 ## 7. Recording outside VS Code
 
-**Problem.** Meetings, calls, reading, terminal work, and other editors look like being away. Each has to be added by hand, and each counts as a correction.
-
-**What the spec already plans.** A browser extension in phase 2 and a desktop app with idle detection across apps in phase 3. Those stay where they are.
-
-**New idea, not in the spec.** A read-only calendar feed. A meeting that falls in a gap is offered as a way to fill it ("Count as meeting"), next to the choices the day list already gives for a gap. It is never turned into time by itself.
-
-**Rules to keep.**
-
-- A meeting's title is like a window title: off by default, and never sent anywhere else.
-- Being away is still decided by the devices. A calendar entry does not prove the person was there.
-
-**Decide first.** Whether a calendar feed belongs in Kavri at all, and in which phase. The spec changes before any code.
-
-**Done when**, if it is accepted, a gap that matches a meeting can be filled in one click, and with the feed off nothing about the calendar is stored.
+Each person can add the secret address of a calendar. Meetings that are over are offered in the Day view, where there is no time yet. They never count by themselves, and their names are off by default.
 
 ## 8. Rates and billable time
 
-**Problem.** Clients, projects, and reports exist, but nothing says what time is worth.
+Projects have an hourly rate with a history, work types are billable or not, and Reports and the export show amounts. Only owners and admins see rates. There are no invoices.
 
-**Where the spec stands.** Invoices, expenses, and estimates are not planned. Billable rates are left out of v1 and "could return as a freelance pack".
+## 9. Managing people
 
-**If it is ever wanted, the smallest useful piece.** An hourly rate on a project, a billable switch on a work type, and an amount column in Reports and the export. No invoices.
+Admins manage users, projects, and reviews. Owners also manage admins and the server. Each person has a page under Team for their details, sign-in, projects, and devices, and what was changed is listed with who did it.
 
-**Decide first.** Whether Kavri is for client work at all. Until then this stays out.
+## 10 to 13. Trust in what is recorded
 
-## What this does to the trial
+- A gap, or a row that starts for no visible reason, says why: paused, timers only, a skipped repo, VS Code closed, or away.
+- The timesheet says when a device that recorded on most days has been quiet for 2 weekdays. Only its own person sees that.
+- `check-backup` restores the newest backup, and its copy, into a temporary place.
+- From Monday the timesheet shows last week in short, with a link to it as text.
 
-- Items 1 to 3 do not change how time is recorded, or what counts as needing a correction.
-- Everything else waits for the result.
+## 14. AI agents
+
+`kavri mcp` lets an agent read the time, use timers, and add notes, with a token of its own that ends by itself. What it records is agent time. `docs/spec.md` has the rules.
+
+## 15. GitHub
+
+A task can point to an issue or pull request, and merged pull requests show beside the day. Both use a token that each person adds for themselves.
+
+## 16. Browser extension
+
+`apps/browser` records the sites a person adds, by repo or by the site's name. To try in real use: whether breaks come out right, mainly on Linux, where the browser may not know when the computer was last used.
+
+## 17. Passkeys
+
+People can sign in with a fingerprint, face, or screen lock, beside their password.

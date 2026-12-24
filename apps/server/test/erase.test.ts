@@ -68,8 +68,10 @@ it("takes a changed note's words along, though the change was made later", async
   await mark(zach, "note", 25, { text: "first words" });
   await mark(zach, "note", 90, { text: "kept" });
   const { notes } = await web(zach, "GET", `/review?from=${T0}&to=${T0 + DAY}`);
-  await mark(zach, "edit", 5000, { target: notes[0].id, text: "secret edit" });
-  await mark(zach, "edit", 30, { target: notes[1].id, text: "kept edit" });
+  const edit = (minute: number, target: string, text: string) =>
+    web(zach, "POST", "/marks", { marks: [{ id: `edit${minute}`, kind: "edit", at: T0 + minute * MIN, timeZone: "UTC", actor: person, target, text }] });
+  await edit(5000, notes[0].id, "secret edit");
+  await edit(30, notes[1].id, "kept edit");
   expect((await erase(zach, 0, 61)).notes).toBe(1);
   for (const path of ["db.sqlite", "db.sqlite-wal"].map((name) => join(folder, name))) {
     if (existsSync(path)) expect(readFileSync(path).includes("secret edit")).toBe(false);

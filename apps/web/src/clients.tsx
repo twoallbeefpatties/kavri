@@ -6,7 +6,9 @@ import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useL
 import { TaskForm, TaskTable } from "./tasks.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
 import { keyFrom } from "./week.js";
-import { choicesOf, find, mondayText, nameOf, timeBy, timeIn, type Client, type Project } from "./work.js";
+import { choicesOf, find, mondayText, nameOf, rateAt, timeBy, timeIn, type Client, type Project } from "./work.js";
+import { dayRange } from "@kavri/core";
+import { moneyText } from "./format.js";
 
 /** Active or archived, for the lists of clients and projects. */
 function Listing<Item extends { id: string; archived: boolean }>(props: {
@@ -259,15 +261,26 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
 }
 
 function ProjectForm({ project, repos: given = [], onClose }: { project?: Project; repos?: string[]; onClose: () => void }) {
-  const { api, catalog } = useShared();
+  const { api, catalog, now } = useShared();
   const form = useChange();
   const [repos, setRepos] = useState(project?.repos ?? given);
+  // Owners and admins see every project, so there is nothing to choose for them.
+  const others = catalog.people.filter(({ id, active, manages }) => !manages && (active || project?.memberIds.includes(id)));
+  const [membersOnly, setMembersOnly] = useState(project?.membersOnly ?? false);
+  const [members, setMembers] = useState<ReadonlySet<string>>(new Set(project?.membersOnly ? project.memberIds : others.map(({ id }) => id)));
+  const cents = rateAt(project, now);
+  const [rate, setRate] = useState(cents ? String(cents / 100) : "");
+  const newCents = Math.round(Number(rate) * 100);
   return (
     <Dialog title={project ? "Edit project" : "Add project"} onClose={onClose}>
       <form
         onSubmit={(event) => {
           const field = fieldsOf(event);
-          const fields = { name: field("name"), clientId: field("client") || null, repos, needsReview: field("review") === "on" };
+          const fields = { name: field("name"), clientId: field("client") || null, repos, needsReview: field("review") === "on",
+            ...(others.length > 0 && { membersOnly, memberIds: membersOnly ? [...members] : [] }),
+            // The first rate counts for all time, since there is nothing for it to change.
+            ...(newCents !== cents && { rate: { since: field("since") === "today" ? dayRange(new Date(now)).start : 0, cents: newCents } }),
+          };
           const prefix = field("prefix");
           form.change(
             () =>
@@ -312,12 +325,60 @@ function ProjectForm({ project, repos: given = [], onClose }: { project?: Projec
           </label>
         )}
         <RepoField repos={repos} onChange={setRepos} />
+        <div className="pair">
+          <label>
+            Hourly rate ({catalog.currency})
+            <input type="number" min="0" max="1000000" step="0.01" inputMode="decimal" value={rate} placeholder="None" onChange={(event) => setRate(event.target.value)} />
+          </label>
+          {cents > 0 && newCents !== cents && (
+            <label>
+              Counts for
+              <select name="since" defaultValue="today">
+                <option value="today">Time from today on</option>
+                <option value="all">All time here</option>
+              </select>
+            </label>
+          )}
+        </div>
+        {others.length > 0 && (
+          <div className="repos">
+            <label>
+              Who can see it
+              <select value={membersOnly ? "members" : "everyone"} onChange={(event) => setMembersOnly(event.target.value === "members")}>
+                <option value="everyone">Everyone on this server</option>
+                <option value="members">Owners, admins, and people you choose</option>
+              </select>
+            </label>
+            {membersOnly &&
+              others.map(({ id, name }) => (
+                <label key={id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={members.has(id)}
+                    onChange={(event) => {
+                      const next = new Set(members);
+                      if (event.target.checked) next.add(id);
+                      else next.delete(id);
+                      setMembers(next);
+                    }}
+                  />
+                  <span>{name}</span>
+                </label>
+              ))}
+            {membersOnly && (
+              <p className="muted">
+                Others do not see its name, tasks, or client, and time they record in its repos does not join it. Someone you
+                take off still sees what their own time was for.
+              </p>
+            )}
+          </div>
+        )}
         <label className="check">
           <input type="checkbox" name="review" defaultChecked={project?.needsReview} />
           <span>
             Time needs review
             <span className="sub">
-              People accept and submit each week of their time here, and an owner looks it over. Left off, recorded time
+              People accept and submit each week of their time here, and an owner or admin looks it over. Left off, recorded time
               counts by itself.
             </span>
           </span>
@@ -354,7 +415,7 @@ function SameRepos({ matches, onMake }: { matches: readonly RepoMatch[]; onMake:
                 {project && (
                   <span className="sub">
                     Matches a repo in <To to={`projects/${project.id}`}>{project.name}</To>
-                    {!manages && ". Ask an owner to add it there"}
+                    {!manages && ". Ask an owner or admin to add it there"}
                   </span>
                 )}
               </th>
@@ -460,7 +521,9 @@ function ProjectDetails({ project }: { project: Project }) {
       <p className="muted">
         Client: {client ? <To to={`clients/${client.id}`}>{client.name}</To> : "none"} · Repos and labels:{" "}
         {project.repos.map(shortKey).join(", ") || "none"} · {formatDuration(timeIn(own, range))} in the last 30 days
+        {rateAt(project, now) > 0 && ` · ${moneyText(rateAt(project, now), catalog.currency)} an hour`}
         {project.needsReview && " · Time needs review"}
+        {project.membersOnly && " · Only its members see it"}
         {project.archived && " · Archived"}
       </p>
       <div className="section-head">

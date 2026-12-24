@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Kavri settings</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="settings">
+    <h1>Kavri in this browser</h1>
+
+    <section class="card">
+      <h2>Server</h2>
+      <div id="connected" hidden>
+        <p>Connected to <strong id="server"></strong></p>
+        <button id="disconnect">Disconnect</button>
+      </div>
+      <form id="connect" hidden>
+        <p class="muted">In Kavri, open Devices and choose Add device to get a token for this browser.</p>
+        <label>Address <input name="url" type="text" inputmode="url" placeholder="https://kavri.example.com" autocomplete="off" required /></label>
+        <label>Device token <input name="token" type="password" autocomplete="off" required /></label>
+        <button class="primary">Connect</button>
+      </form>
+      <p id="server-problem" class="problem" role="alert" hidden></p>
+    </section>
+
+    <section class="card">
+      <h2>Sites to record</h2>
+      <p class="muted">Only these are recorded, while they are in front and you are using the computer. Your browser asks you to allow each one, and Kavri cannot see any other.</p>
+      <ul id="sites"></ul>
+      <form id="add">
+        <label>Site <input name="site" type="text" inputmode="url" placeholder="github.com/acme" autocomplete="off" required /></label>
+        <p class="muted">Add an owner or a repo after the site to record only that part of it.</p>
+        <label>Record
+          <select name="repos">
+            <option value="repo">The repo a page is in, such as github.com/acme/app</option>
+            <option value="site">Only the site’s name</option>
+          </select>
+        </label>
+        <button class="primary">Add site</button>
+      </form>
+      <p id="site-problem" class="problem" role="alert" hidden></p>
+    </section>
+
+    <section class="card">
+      <h2>What is sent</h2>
+      <p>About once a minute on these sites: the time, your time zone, and the repo or the site’s name. Also when you leave the computer and come back, near that time.</p>
+      <p>Never the page’s full address, its title, or anything on it. Private windows are never recorded.</p>
+    </section>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

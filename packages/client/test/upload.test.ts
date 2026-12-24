@@ -35,7 +35,7 @@ beforeEach(async () => {
   queue = new DiskQueue<NewEvent>(folder);
   await queue.open();
   store = new Store(":memory:");
-  app = await buildApp({ store });
+  app = await buildApp({ store, now: () => T0 + 3_600_000 });
   const url = await app.listen({ host: "127.0.0.1", port: 0 });
   connection = { url, token: store.createDevice("laptop").token };
 });

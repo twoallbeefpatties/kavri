@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { labelOf, readSite, suggestSite, type Site } from "../src/sites.js";
+
+const github: Site = { host: "github.com", path: "", repos: true };
+const docs: Site = { host: "docs.example.com", path: "", repos: false };
+
+describe("labels", () => {
+  it.each([
+    ["https://github.com/Acme/Site/pull/12/files?w=1#diff", "github.com/acme/site"],
+    ["https://github.com/acme/site", "github.com/acme/site"],
+    ["https://docs.example.com/secret/plan?token=abc#part", "docs.example.com"],
+  ])("records %s as %s", (address, label) => {
+    expect(labelOf(address, [github, docs])).toBe(label);
+  });
+
+  it.each([
+    undefined,
+    "",
+    "https://github.com/",
+    "https://github.com/pulls",
+    "https://github.com/settings/profile",
+    "https://github.com/orgs/acme/people",
+    "https://gist.github.com/acme/123",
+    "https://github.com.example.net/acme/site",
+    "https://example.com/?next=https://github.com/acme/site",
+    "https://me:secret@github.com/acme/site",
+    "chrome://settings",
+    "file:///home/me/github.com/acme/site",
+  ])("leaves out %s", (address) => {
+    expect(labelOf(address, [github, docs])).toBeUndefined();
+  });
+
+  it("stays inside the part of a site that was chosen", () => {
+    const acme = { ...github, path: "/Acme" };
+    expect(labelOf("https://github.com/acme/site/pulls", [acme])).toBe("github.com/acme/site");
+    expect(labelOf("https://github.com/acme-other/site", [acme])).toBeUndefined();
+    expect(labelOf("https://github.com/me/app", [acme])).toBeUndefined();
+  });
+
+  it("lets the narrowest choice decide", () => {
+    const wiki = { host: "docs.example.com", path: "/wiki", repos: false };
+    expect(labelOf("https://docs.example.com/wiki/page", [docs, wiki])).toBe("docs.example.com/wiki");
+    expect(labelOf("https://docs.example.com/other", [docs, wiki])).toBe("docs.example.com");
+  });
+
+  it("finds a GitLab project in groups of any depth, and does not take a group for one", () => {
+    const own = { host: "gitlab.example.com", path: "", repos: true };
+    expect(labelOf("https://gitlab.example.com/a/b/app/-/merge_requests/1", [own])).toBe("gitlab.example.com/a/b/app");
+    expect(labelOf("https://gitlab.example.com/a/b", [own])).toBeUndefined();
+    expect(labelOf("https://gitlab.example.com/-/profile", [own])).toBeUndefined();
+  });
+});
+
+describe("choosing a site", () => {
+  it("reads what people type or paste", () => {
+    expect(readSite(" GitHub.com/acme/ ")).toEqual({ host: "github.com", path: "/acme", origin: "https://github.com/*" });
+    expect(readSite("http://localhost:4170")).toEqual({ host: "localhost", path: "", origin: "http://localhost/*" });
+  });
+
+  it("refuses what is not one website", () => {
+    for (const text of ["", "*.com", "https://*/", "javascript:alert(1)", "ftp://example.com", "https://a:b@example.com"]) {
+      expect(readSite(text), text).toBeUndefined();
+    }
+  });
+
+  it("suggests the owner of a repo, and only the name of any other site", () => {
+    expect(suggestSite("https://github.com/acme/site/pull/3")).toBe("github.com/acme");
+    expect(suggestSite("https://github.com/notifications")).toBe("github.com");
+    expect(suggestSite("https://docs.example.com/a/b")).toBe("docs.example.com");
+    expect(suggestSite("chrome://settings")).toBeUndefined();
+  });
+});

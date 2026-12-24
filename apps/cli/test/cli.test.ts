@@ -243,8 +243,8 @@ describe("tasks", () => {
   let taskId: string;
   beforeEach(() => {
     const projectId = store.work.addProject({ name: "Booking site", repos: ["github.com/o/booking"] }, now);
-    taskId = store.work.addTask({ name: "Reminders", projectId, column: "doing" }, now);
-    store.work.addTask({ name: "Old", projectId, column: "done" }, now);
+    taskId = store.work.addTask(null, { name: "Reminders", projectId, column: "doing" }, now);
+    store.work.addTask(null, { name: "Old", projectId, column: "done" }, now);
   });
 
   it("lists open tasks and starts a timer for one", async () => {

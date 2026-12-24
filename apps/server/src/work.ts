@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { keyInBranch, type Links, type TimerTask, type WorkContext } from "@kavri/core";
+import { issueInBranch, keyInBranch, type Links, type TimerTask, type WorkContext } from "@kavri/core";
+import { permissionsOf, type Role } from "./access.js";
 import { ApiError } from "./http.js";
 
 export const COLUMNS = ["todo", "doing", "review", "done"] as const;
@@ -21,7 +22,29 @@ export interface Project {
   repos: string[];
   /** Whether time on it is submitted for someone to look over. Off unless someone turns it on. */
   needsReview: boolean;
+  /** Only its members and people who manage projects see it. Off, everyone does. */
+  membersOnly: boolean;
+  /** Empty unless it is for members only. */
+  memberIds: string[];
+  /** What an hour is worth, oldest first. Each counts from its moment until the next. Empty for people who may not see it. */
+  rates: Rate[];
   archived: boolean;
+}
+/** A cents of 0 means that time from then on has no rate. */
+export interface Rate {
+  since: number;
+  cents: number;
+}
+export interface ProjectChanges {
+  name?: string;
+  clientId?: string | null;
+  repos?: string[];
+  needsReview?: boolean;
+  membersOnly?: boolean;
+  memberIds?: string[];
+  /** Takes the place of every rate from that moment on. */
+  rate?: Rate;
+  archived?: boolean;
 }
 export interface Task {
   id: string;
@@ -31,11 +54,15 @@ export interface Task {
   personId: string | null;
   name: string;
   column: Column;
+  /** An issue on GitHub, such as `owner/repo#12`. */
+  issue: string | null;
   archived: boolean;
 }
 export interface WorkType {
   id: string;
   name: string;
+  /** Whether time of this kind is worth its project's rate. Time without a work type is. */
+  billable: boolean;
   archived: boolean;
 }
 /** One person's time on one project in one week, given to someone else to look over. */
@@ -87,6 +114,14 @@ const VISIBLE = `entries.status = 'accepted' AND (entries.user_id = ? OR (? = 1 
 
 type Row = Record<string, SQLInputValue>;
 
+/** What someone who does not manage projects may see. */
+interface Access {
+  /** Projects they are on, with everything in them. */
+  on: ReadonlySet<string>;
+  /** What their own time is linked to. It stays visible to them when they are no longer on the project. */
+  had: { projects: ReadonlySet<string>; tasks: ReadonlySet<string> };
+}
+
 /** Clients, projects, tasks, plans, time off, and reviews: everything that time links to. */
 export class Work {
   readonly #db: DatabaseSync;
@@ -114,6 +149,16 @@ export class Work {
       const id = String(row.project_id);
       repos.set(id, [...(repos.get(id) ?? []), String(row.context_key)]);
     }
+    const members = new Map<string, string[]>();
+    for (const row of this.#all("SELECT * FROM project_members ORDER BY user_id")) {
+      const id = String(row.project_id);
+      members.set(id, [...(members.get(id) ?? []), String(row.user_id)]);
+    }
+    const rates = new Map<string, Rate[]>();
+    for (const row of this.#all("SELECT * FROM project_rates ORDER BY since")) {
+      const id = String(row.project_id);
+      rates.set(id, [...(rates.get(id) ?? []), { since: Number(row.since), cents: Number(row.cents) }]);
+    }
     return this.#all("SELECT * FROM projects ORDER BY name COLLATE NOCASE, id").map((row) => ({
       id: String(row.id),
       clientId: textOrNull(row.client_id),
@@ -121,6 +166,9 @@ export class Work {
       prefix: String(row.prefix),
       repos: repos.get(String(row.id)) ?? [],
       needsReview: row.needs_review === 1,
+      membersOnly: row.members_only === 1,
+      memberIds: members.get(String(row.id)) ?? [],
+      rates: rates.get(String(row.id)) ?? [],
       archived: row.archived_at !== null,
     }));
   }
@@ -129,8 +177,75 @@ export class Work {
     return this.#all("SELECT * FROM work_types ORDER BY name COLLATE NOCASE, id").map((row) => ({
       id: String(row.id),
       name: String(row.name),
+      billable: row.billable === 1,
       archived: row.archived_at !== null,
     }));
+  }
+
+  // --- Who may see what
+
+  /** Undefined for whoever sees everything: people who manage projects, and data from before the first account. */
+  #access(person: string | null): Access | undefined {
+    if (person === null || this.#manages(person)) return undefined;
+    const ids = (sql: string) => new Set(this.#all(sql, person).map(({ id }) => String(id)));
+    return {
+      on: ids("SELECT id FROM projects WHERE members_only = 0 OR id IN (SELECT project_id FROM project_members WHERE user_id = ?)"),
+      had: {
+        projects: ids("SELECT DISTINCT project_id AS id FROM entries WHERE user_id = ? AND project_id IS NOT NULL"),
+        tasks: ids("SELECT DISTINCT task_id AS id FROM entries WHERE user_id = ? AND task_id IS NOT NULL"),
+      },
+    };
+  }
+
+  #manages(person: string): boolean {
+    const role = this.#get("SELECT role FROM users WHERE id = ?", person)?.role;
+    return role !== undefined && permissionsOf(role as Role).includes("projects.manage");
+  }
+
+  /** Everything time can link to that this person may see. This decides it for the page, the export, and devices. */
+  catalog(person: string | null): { clients: Client[]; projects: Project[]; tasks: Task[]; workTypes: WorkType[] } {
+    const all = { clients: this.clients(), projects: this.projects(), tasks: this.tasks(), workTypes: this.workTypes() };
+    const access = this.#access(person);
+    if (!access) return all;
+    const { on, had } = access;
+    // Rates are between the people who manage projects and their clients.
+    const projects = all.projects
+      .filter(({ id }) => on.has(id) || had.projects.has(id))
+      .map((project) => ({ ...project, rates: [], ...(!on.has(project.id) && { repos: [], memberIds: [] }) }));
+    const clients = new Set(projects.map(({ clientId }) => clientId));
+    return {
+      clients: all.clients.filter(({ id }) => clients.has(id)),
+      projects,
+      tasks: all.tasks.filter(({ id, projectId }) => on.has(projectId) || had.tasks.has(id)),
+      workTypes: all.workTypes,
+    };
+  }
+
+  /** The people whose names someone may see: everyone on a project with them, and whoever reviews or manages. */
+  sees(person: string): (other: { id: string; role: Role }) => boolean {
+    const access = this.#access(person);
+    if (!access) return () => true;
+    const projects = this.projects().filter(({ id }) => access.on.has(id));
+    // A project that is open to everyone has everyone on it.
+    if (projects.some(({ membersOnly }) => !membersOnly)) return () => true;
+    const known = new Set([person, ...projects.flatMap(({ memberIds }) => memberIds)]);
+    return ({ id, role }) => known.has(id) || permissionsOf(role).length > 0;
+  }
+
+  /** Whether they are on a project, so that they may put time and tasks there. */
+  isOn(person: string | null, projectId: string): boolean {
+    return this.#access(person)?.on.has(projectId) ?? true;
+  }
+
+  /** Something out of sight answers just like something that is gone. */
+  #needOn(person: string | null, projectId: string) {
+    if (!this.isOn(person, projectId)) missing();
+  }
+
+  /** People get tasks and plans only on projects that they can see. */
+  #needMember(projectId: string, personId: string) {
+    this.#need("users", personId);
+    if (!this.isOn(personId, projectId)) throw new ApiError(409, "not_a_member", "That person is not on this project. Add them to it first.");
   }
 
   addClient({ name, contact = "" }: { name: string; contact?: string }, now: number) {
@@ -147,44 +262,52 @@ export class Work {
     });
   }
 
-  addWorkType(name: string, now: number) {
+  addWorkType({ name, billable = true }: { name: string; billable?: boolean }, now: number) {
     const id = randomUUID();
     this.#unique("There is already a work type with that name.", () =>
-      this.#run("INSERT INTO work_types (id, name, created_at) VALUES (?, ?, ?)", id, name.trim(), now),
+      this.#run("INSERT INTO work_types (id, name, billable, created_at) VALUES (?, ?, ?, ?)", id, name.trim(), billable ? 1 : 0, now),
     );
     return id;
   }
 
-  changeWorkType(id: string, changes: { name?: string; archived?: boolean }, now: number) {
+  changeWorkType(id: string, changes: { name?: string; billable?: boolean; archived?: boolean }, now: number) {
     this.#unique("There is already a work type with that name.", () =>
-      this.#update("work_types", id, { name: changes.name?.trim(), archived_at: archivedAt(changes.archived, now) }),
+      this.#update("work_types", id, {
+        name: changes.name?.trim(),
+        billable: changes.billable === undefined ? undefined : changes.billable ? 1 : 0,
+        archived_at: archivedAt(changes.archived, now),
+      }),
     );
   }
 
-  addProject(fields: { name: string; clientId?: string | null; prefix?: string; repos?: string[]; needsReview?: boolean }, now: number) {
+  addProject(fields: Omit<ProjectChanges, "archived"> & { name: string; prefix?: string }, now: number) {
     const id = randomUUID();
     return this.#transaction(() => {
       if (fields.clientId) this.#need("clients", fields.clientId);
       const prefix = fields.prefix?.toUpperCase() ?? this.#freePrefix(fields.name);
       this.#unique("Another project's task keys already start with that.", () =>
         this.#run(
-          "INSERT INTO projects (id, client_id, name, prefix, needs_review, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO projects (id, client_id, name, prefix, needs_review, members_only, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
           id,
           fields.clientId ?? null,
           fields.name.trim(),
           prefix,
           fields.needsReview ? 1 : 0,
+          fields.membersOnly ? 1 : 0,
           now,
         ),
       );
+      // Members come first, since time for its repos joins it only from people who are on it.
+      this.#setMembers(id, fields.memberIds ?? []);
       this.#setRepos(id, fields.repos ?? []);
+      if (fields.rate) this.#setRate(id, fields.rate);
       return id;
     });
   }
 
   changeProject(
     id: string,
-    changes: { name?: string; clientId?: string | null; repos?: string[]; needsReview?: boolean; archived?: boolean },
+    changes: ProjectChanges,
     now: number,
   ) {
     this.#transaction(() => {
@@ -193,6 +316,7 @@ export class Work {
         name: changes.name?.trim(),
         client_id: changes.clientId,
         needs_review: changes.needsReview === undefined ? undefined : changes.needsReview ? 1 : 0,
+        members_only: changes.membersOnly === undefined ? undefined : changes.membersOnly ? 1 : 0,
         archived_at: archivedAt(changes.archived, now),
       });
       // Time that was still waiting is no one else's business now. What was already reviewed stays as it was.
@@ -207,11 +331,37 @@ export class Work {
           id,
         );
       }
+      if (changes.memberIds) this.#setMembers(id, changes.memberIds);
       if (changes.repos) this.#setRepos(id, changes.repos);
+      if (changes.rate) this.#setRate(id, changes.rate);
     });
   }
 
-  /** Time already accepted for a new repo joins the project, unless it has one, or that week on the project was submitted. */
+  #setMembers(projectId: string, people: readonly string[]) {
+    for (const person of people) this.#need("users", person);
+    this.#run("DELETE FROM project_members WHERE project_id = ?", projectId);
+    for (const person of new Set(people)) this.#run("INSERT INTO project_members (project_id, user_id) VALUES (?, ?)", projectId, person);
+  }
+
+  /** Puts someone on these projects and takes them off the rest. Only projects kept to their members have any. */
+  setProjectsOf(person: string, projectIds: readonly string[]) {
+    this.#transaction(() => {
+      this.#need("users", person);
+      for (const id of projectIds) this.#need("projects", id);
+      this.#run("DELETE FROM project_members WHERE user_id = ? AND project_id IN (SELECT id FROM projects WHERE members_only = 1)", person);
+      for (const id of new Set(projectIds)) {
+        const { changes } = this.#run("INSERT INTO project_members (project_id, user_id) SELECT id, ? FROM projects WHERE id = ? AND members_only = 1", person, id);
+        if (changes === 0) throw new ApiError(409, "open_project", "Everyone can already see one of these projects. Keep it to its members first.");
+      }
+    });
+  }
+
+  #setRate(projectId: string, { since, cents }: Rate) {
+    this.#run("DELETE FROM project_rates WHERE project_id = ? AND since >= ?", projectId, since);
+    this.#run("INSERT INTO project_rates (project_id, since, cents) VALUES (?, ?, ?)", projectId, since, cents);
+  }
+
+  /** Time already accepted for a new repo joins the project, unless it has one, its person is not on the project, or that week on it was submitted. */
   #setRepos(projectId: string, repos: readonly string[]) {
     const wanted = new Set(repos);
     for (const key of wanted) {
@@ -225,13 +375,17 @@ export class Work {
     for (const { context_key: key } of this.#all("SELECT context_key FROM repo_rules WHERE project_id = ?", projectId)) {
       if (!wanted.delete(String(key))) this.#run("DELETE FROM repo_rules WHERE context_key = ?", key!);
     }
+    const people = this.#all("SELECT id FROM users")
+      .map(({ id }) => String(id))
+      .filter((id) => this.isOn(id, projectId));
     for (const key of wanted) {
       this.#run("INSERT INTO repo_rules (context_key, project_id) VALUES (?, ?)", key, projectId);
       this.#run(
         `UPDATE entries SET project_id = ? WHERE context_key = ? AND project_id IS NULL AND status = 'accepted'
-         AND NOT ${lockedOn("?")}`,
+         AND user_id IN (SELECT value FROM json_each(?)) AND NOT ${lockedOn("?")}`,
         projectId,
         key,
+        JSON.stringify(people),
         projectId,
       );
     }
@@ -248,9 +402,10 @@ export class Work {
   }
 
   /** Only something that nothing links to can go. Anything else is archived. */
-  remove(table: "clients" | "projects" | "work_types" | "tasks", id: string) {
+  remove(person: string, table: "clients" | "projects" | "work_types" | "tasks", id: string) {
     this.#transaction(() => {
-      this.#need(table, id);
+      const row = this.#need(table, id);
+      if (table === "tasks") this.#needOn(person, String(row.project_id));
       try {
         if (table === "projects") this.#run("DELETE FROM repo_rules WHERE project_id = ?", id);
         this.#run(`DELETE FROM ${table} WHERE id = ?`, id);
@@ -271,22 +426,25 @@ export class Work {
       personId: textOrNull(row.user_id),
       name: String(row.name),
       column: row.board_column as Column,
+      issue: textOrNull(row.issue),
       archived: row.archived_at !== null,
     }));
   }
 
   addTask(
-    { name, projectId, personId = null, column = "todo" }: { name: string; projectId: string; personId?: string | null; column?: Column },
+    person: string | null,
+    { name, projectId, personId = null, column = "todo", issue = null }: { name: string; projectId: string; personId?: string | null; column?: Column; issue?: string | null },
     now: number,
   ) {
     const id = randomUUID();
     return this.#transaction(() => {
       this.#need("projects", projectId);
-      if (personId) this.#need("users", personId);
+      this.#needOn(person, projectId);
+      if (personId) this.#needMember(projectId, personId);
       const project = this.#get("UPDATE projects SET next_task = next_task + 1 WHERE id = ? RETURNING prefix, next_task - 1 AS number", projectId)!;
       this.#run(
-        `INSERT INTO tasks (id, key, project_id, user_id, name, board_column, position, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks), ?)`,
+        `INSERT INTO tasks (id, key, project_id, user_id, name, board_column, position, created_at, issue)
+         VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks), ?, ?)`,
         id,
         `${String(project.prefix)}-${Number(project.number)}`,
         projectId,
@@ -294,6 +452,7 @@ export class Work {
         name.trim(),
         column,
         now,
+        issue,
       );
       return id;
     });
@@ -301,6 +460,7 @@ export class Work {
 
   /** `before` is the task to put it in front of, or null for the end of the column. */
   changeTask(
+    person: string,
     id: string,
     changes: {
       name?: string;
@@ -308,15 +468,20 @@ export class Work {
       personId?: string | null;
       archived?: boolean;
       column?: Column;
+      issue?: string | null;
       before?: string | null;
     },
     now: number,
   ) {
     this.#transaction(() => {
       const task = this.#need("tasks", id);
-      if (changes.personId) this.#need("users", changes.personId);
-      if (changes.projectId !== undefined && changes.projectId !== task.project_id) {
+      this.#needOn(person, String(task.project_id));
+      const moves = changes.projectId !== undefined && changes.projectId !== task.project_id;
+      const personId = changes.personId === undefined ? textOrNull(task.user_id) : changes.personId;
+      if (personId && (moves || personId !== task.user_id)) this.#needMember(changes.projectId ?? String(task.project_id), personId);
+      if (moves && changes.projectId !== undefined) {
         this.#need("projects", changes.projectId);
+        this.#needOn(person, changes.projectId);
         if (this.#get(`SELECT 1 FROM entries WHERE task_id = ? AND (${LOCKED} OR ${lockedOn("?")}) LIMIT 1`, id, changes.projectId)) {
           throw new ApiError(409, "time_locked", "Some of this task's time falls in a week that was submitted for review, so it cannot change project.");
         }
@@ -327,6 +492,7 @@ export class Work {
         project_id: changes.projectId,
         user_id: changes.personId,
         board_column: changes.column,
+        issue: changes.issue,
         archived_at: archivedAt(changes.archived, now),
       });
       const moved = changes.column !== undefined && changes.column !== task.board_column;
@@ -340,39 +506,57 @@ export class Work {
 
   // --- Linking time
 
-  /** Works out what drafts are probably for, from a timer's task, the branch, or the repo. */
-  suggester(): (context: WorkContext, taskId?: string) => Links {
-    const tasks = this.tasks();
+  /** Works out what a person's drafts are probably for, from a timer's task, the branch, or the repo. Only projects they are on count. */
+  suggester(person: string | null): (context: WorkContext, taskId?: string) => Links {
+    const access = this.#access(person);
+    const isOn = (projectId: string) => access?.on.has(projectId) ?? true;
+    const tasks = this.tasks().filter((task) => isOn(task.projectId));
     const open = new Map(tasks.filter((task) => !task.archived).map((task) => [task.key, task]));
-    const rules = new Map(this.projects().flatMap((project) => project.repos.map((repo) => [repo, project.id] as const)));
+    const issues = new Map([...open.values()].flatMap((task) => (task.issue ? [[task.issue.toLowerCase(), task] as const] : [])));
+    const rules = new Map(this.projects().filter(({ id }) => isOn(id)).flatMap((project) => project.repos.map((repo) => [repo, project.id] as const)));
     return (context, taskId) => {
       const key = taskId === undefined ? keyInBranch(context.branch, open.keys()) : undefined;
-      const task = taskId === undefined ? key && open.get(key) : tasks.find(({ id }) => id === taskId);
+      const task = taskId === undefined ? (key ? open.get(key) : issues.get(issueInBranch(context) ?? "")) : tasks.find(({ id }) => id === taskId);
       const projectId = task ? task.projectId : rules.get(context.key);
       return { ...(projectId && { projectId }), ...(task && { taskId: task.id }) };
     };
   }
 
-  /** Checks links and fills in the project from the task. */
-  settle({ projectId, taskId, workTypeId }: Links): Links {
+  /** Returns a check of links that also fills in the project from the task. A person can link time to whatever they may see. */
+  settler(person: string | null): (links: Links) => Links {
+    const access = this.#access(person);
+    return (links) => this.#settle(links, access);
+  }
+
+  settle(person: string | null, links: Links): Links {
+    return this.settler(person)(links);
+  }
+
+  #settle({ projectId, taskId, workTypeId }: Links, access: Access | undefined): Links {
     if (workTypeId !== undefined) this.#need("work_types", workTypeId);
     if (taskId !== undefined) projectId = String(this.#need("tasks", taskId).project_id);
     else if (projectId !== undefined) this.#need("projects", projectId);
+    // Time they already have there can still be edited after they leave the project.
+    const had = taskId !== undefined ? access?.had.tasks.has(taskId) : access?.had.projects.has(projectId ?? "");
+    if (access && projectId !== undefined && !access.on.has(projectId) && !had) missing();
     return { ...(projectId && { projectId }), ...(taskId && { taskId }), ...(workTypeId && { workTypeId }) };
   }
 
   /** Tasks for starting a timer, without anything else about the people or clients. */
   timerTasks(person: string | null): TimerTask[] {
+    const access = this.#access(person);
     const projects = new Map(this.projects().map((project) => [project.id, project]));
-    return this.tasks().flatMap(({ id, key, name, column, projectId, personId, archived }) => {
+    return this.tasks().filter(({ projectId }) => access?.on.has(projectId) ?? true).flatMap(({ id, key, name, column, projectId, personId, archived }) => {
       const project = projects.get(projectId)!;
       if (archived || project.archived) return [];
       return [{ id, key, name, column, projectName: project.name, repos: project.repos, mine: person !== null && personId === person }];
     });
   }
 
-  hasTask(id: string): boolean {
-    return this.#get("SELECT 1 FROM tasks WHERE id = ?", id) !== undefined;
+  /** Whether a timer can be linked to it: it is there, and on a project the person is on. */
+  hasTask(person: string | null, id: string): boolean {
+    const task = this.#get("SELECT project_id FROM tasks WHERE id = ?", id);
+    return task !== undefined && this.isOn(person, String(task.project_id));
   }
 
   /** Whether saving time here, or changing any of these entries, would change time that was submitted for review. */
@@ -539,8 +723,8 @@ export class Work {
 
   setPlan({ personId, projectId, week, hours }: { personId: string; projectId: string; week: string; hours: number }) {
     this.#transaction(() => {
-      this.#need("users", personId);
       this.#need("projects", projectId);
+      if (hours > 0) this.#needMember(projectId, personId);
       if (hours === 0) {
         this.#run("DELETE FROM plans WHERE user_id = ? AND project_id = ? AND week = ?", personId, projectId, week);
         return;

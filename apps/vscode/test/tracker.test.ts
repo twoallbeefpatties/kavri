@@ -1,10 +1,9 @@
-import { buildTimers, type NewMark } from "@kavri/core";
+import { buildTimers, Tracker, type NewMark } from "@kavri/core";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SharedState } from "../src/shared-state.js";
-import { Tracker } from "../src/tracker.js";
 
 const MIN = 60_000;
 const app = { key: "app", branch: "main" };
@@ -76,7 +75,7 @@ describe("pausing", () => {
     tracker.resume();
     tracker.recorded();
     tracker.pause();
-    open().endSession();
+    open().endSession("skipped");
     expect([open().paused, kinds()]).toEqual([true, ["pause"]]);
   });
 
@@ -164,6 +163,47 @@ it("starts over from a damaged file, and keeps the file private", () => {
   tracker.pause();
   expect(open().paused).toBe(true);
   if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+});
+
+describe("saying why recording stopped", () => {
+  let knows: boolean;
+  const start = () =>
+    new Tracker({ state: new SharedState(path), save: (mark) => marks.push(mark), newId: () => `m${marks.length}`, now: () => now, reportsAway: () => true, reportsStops: () => knows });
+  beforeEach(() => {
+    knows = true;
+    tracker = start();
+    tracker.observe(now, true);
+    tracker.recorded();
+    tracker.working();
+  });
+
+  it("gives the reason, but not to a server that would refuse it", () => {
+    tracker.pause();
+    tracker.recorded();
+    tracker.endSession("skipped");
+    tracker.recorded();
+    tracker.becameManual();
+    knows = false;
+    tracker.recorded();
+    tracker.pause();
+    expect(marks.map((mark) => mark.kind === "pause" && mark.reason)).toEqual(["paused", "skipped", "manual", undefined]);
+  });
+
+  it("says when VS Code was last open, once it is open again after a while", () => {
+    const seen = now;
+    now += 20 * MIN;
+    start().observe(now, true);
+    expect(marks).toMatchObject([{ kind: "closed", at: seen }]);
+  });
+
+  it("says nothing about a reload, a second window, or an older server", () => {
+    now += MIN;
+    start().observe(now, true);
+    knows = false;
+    now += 20 * MIN;
+    start().observe(now, true);
+    expect(marks).toEqual([]);
+  });
 });
 
 describe("telling the server about breaks", () => {

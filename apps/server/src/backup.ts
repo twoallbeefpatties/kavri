@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, openSync, readSync, renameSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, mkdtempSync, openSync, readSync, renameSync, rmSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Readable, Writable } from "node:stream";
@@ -14,8 +15,8 @@ const COUNTED = ["users", "devices", "events", "marks", "entries"] as const;
 export type Counts = Record<(typeof COUNTED)[number], number>;
 
 /**
- * Copies the database, which may be in use, into one file or stream. Sign-ins and password links are
- * left out, so a stolen or restored backup cannot bring one back to life. With a password, it is encrypted.
+ * Copies the database, which may be in use, into one file or stream. Sign-ins, password links, and
+ * GitHub tokens are left out, so a stolen or restored backup cannot bring one back to life. With a password, it is encrypted.
  */
 export async function backUp(path: string, to: string | Writable, password?: string): Promise<Counts> {
   if (!existsSync(path)) throw new BackupError(`There is no database at ${path}`);
@@ -31,7 +32,7 @@ export async function backUp(path: string, to: string | Writable, password?: str
     const counts = withDatabase(copy, (db) => {
       // Overwrites what is deleted, so it is not left in the file.
       db.exec("PRAGMA secure_delete = ON");
-      for (const table of ["sign_ins", "password_links"]) if (hasTable(db, table)) db.exec(`DELETE FROM ${table}`);
+      for (const table of ["sign_ins", "password_links", "github_accounts"]) if (hasTable(db, table)) db.exec(`DELETE FROM ${table}`);
       return check(db);
     });
     if (typeof to === "string") {
@@ -55,6 +56,25 @@ export async function backUp(path: string, to: string | Writable, password?: str
   } finally {
     rmSync(copy, { force: true });
   }
+}
+
+/** Copies a finished backup, which may go to a slow or unreliable disk. Never leaves half of one that looks whole. */
+export async function copyBackup(from: string, to: string) {
+  const part = `${to}.part`;
+  try {
+    await copyFile(from, part);
+    flush(part);
+    if ((await digest(part)) !== (await digest(from))) throw new Error(`${to} did not arrive whole`);
+    renameSync(part, to);
+  } finally {
+    rmSync(part, { force: true });
+  }
+}
+
+async function digest(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(path), hash);
+  return hash.digest("hex");
 }
 
 /**
@@ -90,6 +110,29 @@ export async function restore(path: string, from: Readable, now: Date, password?
     return { counts, kept };
   } finally {
     for (const end of ["", "-wal", "-shm", "-journal", ".sealed"]) rmSync(`${incoming}${end}`, { force: true });
+  }
+}
+
+/**
+ * Restores a backup beside the database, brings it up to date, and deletes it again. The real database is never opened.
+ * @param upgrade opens the database at a path as the server would, and closes it
+ */
+export async function tryRestore(path: string, from: Readable, now: Date, password: string | undefined, upgrade: (path: string) => void): Promise<{ counts: Counts; newest: number | null }> {
+  const folder = mkdtempSync(`${path}.check-`);
+  try {
+    const copy = join(folder, "kavri.sqlite");
+    const { counts } = await restore(copy, from, now, password);
+    upgrade(copy);
+    return withDatabase(copy, (db) => {
+      const after = check(db);
+      for (const table of COUNTED) {
+        if (after[table] < counts[table]) throw new BackupError(`Updating that backup lost some of its ${table}. Keep it, and do not restore it with this version.`);
+      }
+      const newest = db.prepare("SELECT MAX(at) AS at FROM (SELECT MAX(at) AS at FROM events UNION ALL SELECT MAX(at) FROM marks UNION ALL SELECT MAX(end_at) FROM entries)").get()?.at;
+      return { counts, newest: newest == null ? null : Number(newest) };
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 }
 

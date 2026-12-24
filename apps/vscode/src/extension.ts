@@ -9,6 +9,7 @@ import {
   openTasks,
   repoContext,
   shortKey,
+  Tracker,
   uploadQueue,
   type NewEvent,
   type NewMark,
@@ -31,13 +32,13 @@ import { readSettings, saveSetting, serverUrl } from "./settings.js";
 import { SettingsPage } from "./settings-page.js";
 import { SharedState } from "./shared-state.js";
 import { Sidebar } from "./sidebar.js";
-import { Tracker } from "./tracker.js";
 import { clock, contextFrom, dayView, nameOf, statusLabel, taskName, type Mode, type Problem, type View } from "./view.js";
 
 const TOKEN_KEY = "deviceToken";
 const TASKS_KEY = "tasks";
 const IDLE_KEY = "idleMinutes";
 const AWAY_KEY = "awayMinutes";
+const STOPS_KEY = "takesStops";
 const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 export async function activate(extension: vscode.ExtensionContext) {
@@ -61,6 +62,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     newId: randomUUID,
     idleMinutes: () => idleMinutes,
     reportsAway: () => awayMinutes !== undefined,
+    reportsStops: () => takesStops,
   });
   // Elsewhere, it would tell about the computer that the extension runs on, not the one in front of the person.
   const here = vscode.env.remoteName === undefined && vscode.env.uiKind === vscode.UIKind.Desktop;
@@ -120,7 +122,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (readSettings().trackingMode === "manual" || tracker.paused) return undefined;
     const context = currentContext();
     if (!context || !isSkipped(context)) return context;
-    tracker.endSession();
+    tracker.endSession("skipped");
     return undefined;
   }
 
@@ -143,6 +145,8 @@ export async function activate(extension: vscode.ExtensionContext) {
   let idleMinutes = extension.globalState.get<number>(IDLE_KEY);
   /** Unknown until a server that understands breaks has answered. */
   let awayMinutes = extension.globalState.get<number>(AWAY_KEY);
+  /** Whether the server takes the reason that recording stopped. An older one refuses it. */
+  let takesStops = extension.globalState.get<boolean>(STOPS_KEY, false);
   /** How far this computer's clock is ahead of the server's. */
   let clockAhead = 0;
   /** When this computer last had input, if it tells. */
@@ -261,6 +265,10 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (review.awayMinutes !== awayMinutes) {
       awayMinutes = review.awayMinutes;
       void extension.globalState.update(AWAY_KEY, awayMinutes);
+    }
+    if ((review.stops !== undefined) !== takesStops) {
+      takesStops = review.stops !== undefined;
+      void extension.globalState.update(STOPS_KEY, takesStops);
     }
     // A mark made since then is not in the answer, so what this device knows is newer.
     if (savingMarks === 0 && markCount === asked && (await marks.counts()).waiting === 0) {

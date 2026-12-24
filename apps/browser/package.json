@@ -1,0 +1,17 @@
+{
+  "name": "@kavri/browser",
+  "version": "0.0.1",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/worker.ts src/popup.ts src/options.ts --bundle --platform=browser --format=esm --target=chrome123 --outdir=dist && node copy.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@kavri/client": "0.0.1",
+    "@kavri/core": "0.0.1",
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2"
+  }
+}

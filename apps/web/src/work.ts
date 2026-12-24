@@ -21,7 +21,17 @@ export interface Project {
   repos: string[];
   /** Time on it is submitted for someone to look over. */
   needsReview: boolean;
+  /** Only these people, owners, and admins see it. */
+  membersOnly: boolean;
+  memberIds: string[];
+  /** What an hour is worth, oldest first. Each counts from its moment until the next. Empty for people who may not see it. */
+  rates: Rate[];
   archived: boolean;
+}
+/** A cents of 0 is no rate. */
+export interface Rate {
+  since: number;
+  cents: number;
 }
 export interface Task {
   id: string;
@@ -30,11 +40,15 @@ export interface Task {
   personId: string | null;
   name: string;
   column: Column;
+  /** An issue on GitHub, such as `owner/repo#12`. */
+  issue: string | null;
   archived: boolean;
 }
 export interface WorkType {
   id: string;
   name: string;
+  /** Whether time of this kind is worth its project's rate. */
+  billable: boolean;
   archived: boolean;
 }
 export interface Catalog {
@@ -42,9 +56,14 @@ export interface Catalog {
   projects: Project[];
   tasks: Task[];
   workTypes: WorkType[];
-  people: { id: string; name: string; active: boolean }[];
+  people: { id: string; name: string; active: boolean; /** Sees every project. */ manages: boolean }[];
+  /** What rates are in, such as USD. */
+  currency: string;
 }
-export const NOTHING: Catalog = { clients: [], projects: [], tasks: [], workTypes: [], people: [] };
+export const NOTHING: Catalog = { clients: [], projects: [], tasks: [], workTypes: [], people: [], currency: "USD" };
+
+const ROLES: Record<string, string> = { owner: "Owner", admin: "Admin", user: "User" };
+export const roleName = (role: string) => ROLES[role] ?? role;
 
 /** Accepted time of one person. */
 export interface SharedEntry extends Links, Range {
@@ -97,6 +116,22 @@ export const choicesOf = <Item extends { id: string; archived: boolean }>(list: 
 
 export function linksOf({ projectId, taskId, workTypeId }: Links): Links {
   return { ...(projectId && { projectId }), ...(taskId && { taskId }), ...(workTypeId && { workTypeId }) };
+}
+
+/** What an hour on a project is worth at a moment, in cents. */
+export const rateAt = (project: Pick<Project, "rates"> | undefined, at: number): number =>
+  project?.rates.filter(({ since }) => since <= at).at(-1)?.cents ?? 0;
+
+/** Links to change on many entries. One that is missing stays as it is, and "" takes it off. */
+export type LinkChange = { [Key in keyof Links]?: string };
+
+/** What an entry is for after a change. A task sets the project, and another project takes the task off. */
+export function relink(links: Links, change: LinkChange, tasks: readonly Task[]): Links {
+  const next = { ...links, ...change };
+  const task = find(tasks, next.taskId);
+  if (change.taskId && task) next.projectId = task.projectId;
+  else if (change.projectId !== undefined && task?.projectId !== change.projectId) next.taskId = "";
+  return linksOf(next);
 }
 
 /** Links time to a task, or to none. Time takes its task's project, so the two always agree. */
