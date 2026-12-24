@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { ActivityEvent, NewEvent } from "@tymora/core";
+import type { ActivityEvent, Actor, NewEvent, TimeEntry, WorkContext } from "@tymora/core";
 
 export interface Device {
   id: string;
@@ -30,6 +30,20 @@ const migrations = [
      PRIMARY KEY (device_id, id)
    ) STRICT;
    CREATE INDEX events_at ON events(at);`,
+  `CREATE TABLE entries (
+     id TEXT PRIMARY KEY,
+     status TEXT NOT NULL CHECK (status IN ('accepted', 'deleted')),
+     start_at INTEGER NOT NULL,
+     end_at INTEGER NOT NULL CHECK (end_at > start_at),
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT NOT NULL,
+     branch TEXT,
+     corrected INTEGER NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX entries_start ON entries(start_at);`,
 ];
 
 export class Store {
@@ -117,12 +131,73 @@ export class Store {
         at: Number(row.at),
         receivedAt: Number(row.received_at),
         timeZone: String(row.time_zone),
-        actor: row.agent_id === null ? { type: "person" } : { type: "agent", id: String(row.agent_id) },
-        context: {
-          key: String(row.context_key),
-          ...(row.branch === null ? {} : { branch: String(row.branch) }),
-        },
+        ...actorAndContext(row),
       }));
+  }
+
+  /** Entries that share any time with the range. */
+  entriesBetween(from: number, to: number): TimeEntry[] {
+    return this.#db
+      .prepare("SELECT * FROM entries WHERE start_at < ? AND end_at > ? ORDER BY start_at, id")
+      .all(to, from)
+      .map((row) => ({
+        id: String(row.id),
+        status: row.status === "deleted" ? "deleted" : "accepted",
+        start: Number(row.start_at),
+        end: Number(row.end_at),
+        timeZone: String(row.time_zone),
+        corrected: row.corrected === 1,
+        ...actorAndContext(row),
+      }));
+  }
+
+  /**
+   * Adds or changes an entry and removes the ones it replaces, all or nothing.
+   * Returns false, changing nothing, if it would count another entry's time twice.
+   */
+  putEntry(entry: TimeEntry, replaces: readonly string[], now: number): boolean {
+    const agentId = entry.actor.type === "agent" ? entry.actor.id : null;
+    const ignored = JSON.stringify([entry.id, ...replaces]);
+    return this.#transaction(() => {
+      const overlap = this.#db
+        .prepare(
+          `SELECT 1 FROM entries WHERE start_at < ? AND end_at > ? AND agent_id IS ?
+           AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+        )
+        .get(entry.end, entry.start, agentId, ignored);
+      if (overlap) return false;
+      this.#db
+        .prepare("DELETE FROM entries WHERE id <> ? AND id IN (SELECT value FROM json_each(?))")
+        .run(entry.id, ignored);
+      this.#db
+        .prepare(
+          `INSERT INTO entries (id, status, start_at, end_at, time_zone, agent_id, context_key, branch,
+                                corrected, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET status = excluded.status, start_at = excluded.start_at,
+             end_at = excluded.end_at, time_zone = excluded.time_zone, agent_id = excluded.agent_id,
+             context_key = excluded.context_key, branch = excluded.branch,
+             corrected = excluded.corrected, updated_at = excluded.updated_at`,
+        )
+        .run(
+          entry.id,
+          entry.status,
+          entry.start,
+          entry.end,
+          entry.timeZone,
+          agentId,
+          entry.context.key,
+          entry.context.branch ?? null,
+          entry.corrected ? 1 : 0,
+          now,
+          now,
+        );
+      return true;
+    });
+  }
+
+  removeEntry(id: string): boolean {
+    return this.#db.prepare("DELETE FROM entries WHERE id = ?").run(id).changes > 0;
   }
 
   #migrate() {
@@ -149,6 +224,16 @@ export class Store {
       throw error;
     }
   }
+}
+
+function actorAndContext(row: Record<string, unknown>): { actor: Actor; context: WorkContext } {
+  return {
+    actor: row.agent_id === null ? { type: "person" } : { type: "agent", id: String(row.agent_id) },
+    context: {
+      key: String(row.context_key),
+      ...(row.branch === null ? {} : { branch: String(row.branch) }),
+    },
+  };
 }
 
 function hash(token: string): string {

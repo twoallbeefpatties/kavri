@@ -1,0 +1,100 @@
+import type { Draft, TimeEntry } from "@tymora/core";
+import { describe, expect, it } from "vitest";
+import { dayRange, decide, formatDuration, itemsOf, mergedEntry, planMerge, total, type Item } from "../src/day.js";
+
+const MIN = 60_000;
+const id = () => "new";
+const base = (start: number, end: number, key: string) => ({
+  id: `${key}${start}`,
+  actor: { type: "person" as const },
+  context: { key, branch: "main" },
+  start: start * MIN,
+  end: end * MIN,
+  timeZone: "UTC",
+});
+const draft = (start: number, end: number, key = "app", extra: Partial<Draft> = {}): Item => ({
+  status: "draft",
+  ...base(start, end, key),
+  ...extra,
+});
+const entry = (start: number, end: number, key = "app", extra: Partial<TimeEntry> = {}): TimeEntry => ({
+  status: "accepted",
+  corrected: false,
+  ...base(start, end, key),
+  ...extra,
+});
+const agent = { actor: { type: "agent" as const, id: "builder" } };
+
+it("covers whole local days, including those with a clock change", () => {
+  for (let day = 1; day <= 365; day++) {
+    const { start, end } = dayRange(new Date(2026, 0, day, 13));
+    expect([new Date(start).getHours(), new Date(end).getHours()]).toEqual([0, 0]);
+    expect(new Date(end - 1).getDate()).toBe(new Date(start).getDate());
+  }
+});
+
+it("orders the day and counts only time inside it, without deleted time", () => {
+  const items = itemsOf({
+    drafts: [base(50, 70, "late"), base(-10, 5, "early")],
+    entries: [entry(10, 20), entry(30, 40, "gone", { status: "deleted" })],
+    rejected: 0,
+  });
+  expect(items.map((item) => item.context.key)).toEqual(["early", "app", "gone", "late"]);
+  expect(total(items, { start: 0, end: 60 * MIN })).toBe(25 * MIN);
+});
+
+describe("decide", () => {
+  it("turns an accepted draft into a new entry", () => {
+    expect(decide(draft(0, 10), { status: "accepted" }, id)).toEqual(entry(0, 10, "app", { id: "new" }));
+  });
+
+  it("marks relabeled and deleted time as corrected, and remembers it", () => {
+    const relabeled = decide(draft(0, 10), { status: "accepted", context: { key: "other" } }, id);
+    expect(relabeled).toMatchObject({ context: { key: "other" }, corrected: true });
+    expect(decide(relabeled, { status: "accepted" }, id).corrected).toBe(true);
+    expect(decide(entry(0, 10), { status: "deleted" }, id)).toMatchObject({ id: "app0", corrected: true });
+  });
+
+  it("does not call an unchanged label a correction", () => {
+    const same = { status: "accepted" as const, context: { key: "app", branch: "main" } };
+    expect(decide(draft(0, 10), same, id).corrected).toBe(false);
+  });
+});
+
+describe("merge", () => {
+  it("covers everything in between, and says how much idle time it adds", () => {
+    const all = [draft(0, 10), entry(10, 15, "b"), draft(40, 60), draft(60, 70, "after"), draft(0, 70, "x", agent)];
+    const plan = planMerge([all[0]!, all[2]!], all)!;
+    expect(plan).toMatchObject({ range: { start: 0, end: 60 * MIN }, idle: 25 * MIN });
+    expect(plan.covered).toEqual(all.slice(0, 3));
+    expect(plan.contexts.map((context) => context.key)).toEqual(["app", "b"]);
+    expect(mergedEntry(plan, plan.contexts[0]!, id)).toEqual({
+      entry: entry(0, 60, "app", { id: "new", corrected: true }),
+      replaces: ["b10"],
+    });
+  });
+
+  it("counts deleted time in between as added", () => {
+    const all = [draft(0, 10), entry(10, 20, "gone", { status: "deleted" }), draft(20, 30)];
+    const plan = planMerge([all[0]!, all[2]!], all)!;
+    expect(plan.idle).toBe(10 * MIN);
+    expect(plan.contexts).toHaveLength(1);
+    expect(mergedEntry(plan, plan.contexts[0]!, id).replaces).toEqual(["gone10"]);
+  });
+
+  it("refuses one item, or a person with an agent", () => {
+    const one = draft(0, 10);
+    expect(planMerge([one], [one])).toBeUndefined();
+    const other = draft(20, 30, "app", agent);
+    expect(planMerge([one, other], [one, other])).toBeUndefined();
+  });
+});
+
+it.each([
+  [0, "0m"],
+  [20_000, "<1m"],
+  [59.6 * MIN, "1h 00m"],
+  [65 * MIN, "1h 05m"],
+])("formats %d ms as %s", (ms, text) => {
+  expect(formatDuration(ms)).toBe(text);
+});

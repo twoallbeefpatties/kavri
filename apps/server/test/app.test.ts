@@ -45,13 +45,42 @@ const read = (fromMinute = -60, toMinute = 600, auth = token) =>
     headers: { authorization: `Bearer ${auth}` },
   });
 
+const accepted = (startMinute: number, endMinute: number, extra: object = {}) => ({
+  status: "accepted",
+  actor: { type: "person" },
+  context: { key: "github.com/owner/repo", branch: "main" },
+  start: T0 + startMinute * MIN,
+  end: T0 + endMinute * MIN,
+  timeZone: "America/Chicago",
+  corrected: false,
+  ...extra,
+});
+
+const put = (id: string, payload: object) =>
+  app.inject({ method: "PUT", url: `/v1/entries/${id}`, headers: { authorization: `Bearer ${token}` }, payload });
+
+/** The day as minutes: drafts, then entries. */
+const review = async (fromMinute = -60, toMinute = 600) => {
+  const response = await app.inject({
+    url: `/v1/review?from=${T0 + fromMinute * MIN}&to=${T0 + toMinute * MIN}`,
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const minutes = (items: { start: number; end: number }[]) =>
+    items.map((item) => [(item.start - T0) / MIN, (item.end - T0) / MIN]);
+  const body = response.json();
+  return { drafts: minutes(body.drafts), entries: minutes(body.entries), body };
+};
+
 describe("access", () => {
   it("needs a valid token on every v1 endpoint", async () => {
     for (const authorization of [undefined, "Bearer wrong", `Basic ${token}`, "Bearer "]) {
       const headers = authorization ? { authorization } : {};
       const get = await app.inject({ url: `/v1/sessions?from=0&to=1`, headers });
       const post = await app.inject({ method: "POST", url: "/v1/events", headers, payload: { events: [event("a", 0)] } });
-      expect([get.statusCode, post.statusCode]).toEqual([401, 401]);
+      const review = await app.inject({ url: `/v1/review?from=0&to=1`, headers });
+      const put = await app.inject({ method: "PUT", url: "/v1/entries/x", headers, payload: accepted(0, 10) });
+      const remove = await app.inject({ method: "DELETE", url: "/v1/entries/x", headers });
+      expect([get, post, review, put, remove].map((r) => r.statusCode)).toEqual([401, 401, 401, 401, 401]);
     }
     expect(store.eventsBetween(0, T0 * 2)).toEqual([]);
   });
@@ -110,6 +139,75 @@ describe("activity", () => {
   });
 });
 
+describe("review", () => {
+  beforeEach(() => send([event("a", 0), event("b", 10), event("c", 50), event("d", 60)]));
+
+  it("moves accepted time out of the drafts, and a retry changes nothing", async () => {
+    expect(await review()).toMatchObject({ drafts: [[0, 10], [50, 60]], entries: [] });
+    for (let i = 0; i < 2; i++) {
+      const response = await put("one", accepted(0, 10));
+      expect([response.statusCode, response.json()]).toEqual([200, { id: "one", ...accepted(0, 10) }]);
+    }
+    expect(await review()).toMatchObject({ drafts: [[50, 60]], entries: [[0, 10]] });
+  });
+
+  it("keeps a decision when earlier activity arrives late", async () => {
+    await put("one", accepted(0, 10));
+    await send([event("late", -5)]);
+    expect(await review()).toMatchObject({ drafts: [[-5, 0], [50, 60]], entries: [[0, 10]] });
+  });
+
+  it("keeps deleted time from coming back, until undone", async () => {
+    await put("gone", accepted(0, 10, { status: "deleted", corrected: true }));
+    expect((await review()).drafts).toEqual([[50, 60]]);
+    const undo = () =>
+      app.inject({ method: "DELETE", url: "/v1/entries/gone", headers: { authorization: `Bearer ${token}` } });
+    expect((await undo()).json()).toEqual({ removed: true });
+    expect((await undo()).json()).toEqual({ removed: false });
+    expect(await review()).toMatchObject({ drafts: [[0, 10], [50, 60]], entries: [] });
+  });
+
+  it("merges drafts and entries, including the idle time between them", async () => {
+    await put("one", accepted(0, 10));
+    const merged = accepted(0, 60, { corrected: true, replaces: ["one"] });
+    expect((await put("merged", merged)).statusCode).toBe(200);
+    expect((await put("merged", merged)).statusCode).toBe(200);
+    expect(await review()).toMatchObject({ drafts: [], entries: [[0, 60]] });
+  });
+
+  it("relabels without losing the old time", async () => {
+    await put("one", accepted(0, 10));
+    await put("one", accepted(0, 10, { context: { key: "Client call" }, corrected: true }));
+    expect((await review()).body.entries).toEqual([
+      { id: "one", ...accepted(0, 10, { context: { key: "Client call" }, corrected: true }) },
+    ]);
+  });
+
+  it("never counts the same time twice, but lets agents overlap the person", async () => {
+    await put("one", accepted(0, 10));
+    const clash = await put("two", accepted(5, 20));
+    expect([clash.statusCode, clash.json().error.code]).toEqual([409, "overlap"]);
+    // A failed merge must not remove what it meant to replace.
+    await put("three", accepted(20, 30));
+    expect((await put("two", accepted(5, 25, { replaces: ["one"] }))).statusCode).toBe(409);
+    expect((await put("agent", accepted(0, 10, { actor: { type: "agent", id: "builder" } }))).statusCode).toBe(200);
+    expect((await put("next", accepted(10, 20))).statusCode).toBe(200);
+    expect((await review()).entries).toEqual([[0, 10], [0, 10], [10, 20], [20, 30]]);
+  });
+
+  it.each([
+    ["a backwards range", accepted(10, 0)],
+    ["an empty range", accepted(5, 5)],
+    ["a very long range", accepted(0, 32 * 24 * 60)],
+    ["an unknown field", accepted(0, 10, { note: "x" })],
+    ["a bad time zone", accepted(0, 10, { timeZone: "Mars/Base" })],
+    ["an agent with no ID", accepted(0, 10, { actor: { type: "agent" } })],
+  ])("refuses %s", async (_name, body) => {
+    expect((await put("bad", body)).statusCode).toBe(400);
+    expect((await review()).entries).toEqual([]);
+  });
+});
+
 describe("bad requests", () => {
   it.each([
     ["an empty batch", []],
@@ -135,7 +233,7 @@ describe("bad requests", () => {
 
 it("describes itself", async () => {
   const spec = (await app.inject("/openapi.json")).json();
-  expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions"]));
+  expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions", "/v1/review", "/v1/entries/{id}"]));
   expect(spec.paths["/v1/events"].post.security).toEqual([{ deviceToken: [] }]);
 });
 

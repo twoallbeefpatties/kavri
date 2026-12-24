@@ -2,7 +2,7 @@
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
-So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, and a VS Code extension that records it.
+So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, a VS Code extension that records it, and a page to review each day.
 
 ## Get started
 
@@ -26,6 +26,9 @@ npm run server                        # http://127.0.0.1:4170
 | `GET /openapi.json` | Describes the API |
 | `POST /v1/events` | Saves activity. Sending the same event twice is safe |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
+| `GET /v1/review?from=&to=` | Returns what is left to review and what was decided |
+| `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time |
+| `DELETE /v1/entries/:id` | Undoes a decision |
 
 Times are UTC milliseconds. The `/v1` endpoints need `Authorization: Bearer <token>`.
 
@@ -39,6 +42,18 @@ Times are UTC milliseconds. The `/v1` endpoints need `Authorization: Bearer <tok
 ## Record from VS Code
 
 See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and connect it.
+
+## Review your day
+
+With the server running, open http://127.0.0.1:4170 and paste a device token made with `npm run server -- device add browser`.
+
+- **Accept** keeps a session as it is. **Accept all** does the whole day, agents included.
+- **Relabel** changes the repo or branch, and accepts it.
+- **Merge** joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
+- **Delete** leaves time out of your totals. The activity itself stays in the database.
+- **Undo** puts recorded time back up for review.
+
+Agent time has its own section and total.
 
 ## How sessions work
 
@@ -59,6 +74,6 @@ The defaults are in `packages/core/src/sessions.ts`.
 
 ## Next
 
-Review screen and CLI, each under `apps/`.
+The CLI, under `apps/cli`.
 
 The full plan is in `docs/spec.md`. Notes for Claude Code are in `CLAUDE.md`.

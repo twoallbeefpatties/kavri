@@ -1,5 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.js";
 import { Store } from "./store.js";
 
@@ -36,7 +37,8 @@ async function main(args: string[]) {
     return;
   }
 
-  const app = await buildApp({ store, logger: true });
+  const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
+  const app = await buildApp({ store, logger: true, ...(existsSync(webRoot) ? { webRoot } : {}) });
   app.addHook("onClose", async () => store.close());
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void app.close());
   try {
