@@ -1,3 +1,4 @@
+import { firstCommit } from "@kavri/client";
 import type { RepoInfo } from "@kavri/core";
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
@@ -20,6 +21,8 @@ interface Watched {
   openedAt: number;
   /** The commit that was checked out when it was last looked at. */
   head?: string | undefined;
+  /** Asked for once, or again at a new commit if there was no answer. */
+  first?: { head: string; id: Promise<string | undefined> };
   listener: vscode.Disposable;
 }
 
@@ -72,6 +75,17 @@ export class Git implements vscode.Disposable {
       branch: repo.state.HEAD?.name,
       remotes: repo.state.remotes.map((remote) => ({ name: remote.name, url: remote.fetchUrl ?? remote.pushUrl })),
     };
+  }
+
+  /** The ID of the commit the repo started from. */
+  async firstCommit(uri: vscode.Uri): Promise<string | undefined> {
+    const repo = this.#api?.getRepository(uri);
+    const watched = repo && this.#repos.get(repo);
+    const head = repo?.state.HEAD?.commit;
+    if (!watched || !head) return undefined;
+    if (watched.first && (watched.first.head === head || (await watched.first.id))) return watched.first.id;
+    watched.first = { head, id: firstCommit(this.#api!.git.path, repo.rootUri.fsPath) };
+    return watched.first.id;
   }
 
   dispose() {

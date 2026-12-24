@@ -1,4 +1,4 @@
-import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, type Connection } from "@kavri/client";
+import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, sendRepos, type Connection, type RepoId } from "@kavri/client";
 import {
   contextForTask,
   dayRange,
@@ -129,10 +129,20 @@ export async function activate(extension: vscode.ExtensionContext) {
   let tasks = extension.globalState.get<TimerTask[]>(TASKS_KEY, []);
   /** Set for the person in the web app. */
   let idleMinutes = extension.globalState.get<number>(IDLE_KEY);
+  /** Repos with time recorded in this window, and the server that knows about each. */
+  const repoIds = new Map<string, RepoId & { sentTo?: string }>();
   /** Start of a timer the server has not confirmed yet. */
   let unconfirmed: number | undefined;
 
+  /** Only for repos whose time is recorded, so a skipped one is never mentioned. */
+  async function noteRepo({ key }: WorkContext, uri: vscode.Uri | undefined) {
+    const firstCommit = uri && (await git.firstCommit(uri));
+    const id = `${firstCommit} ${key}`;
+    if (firstCommit && !repoIds.has(id)) repoIds.set(id, { key, firstCommit });
+  }
+
   function saveEvent(event: NewEvent) {
+    void noteRepo(event.context, lastUri);
     log.debug(`Recorded ${event.context.key} ${event.context.branch ?? ""}`);
     tracker.recorded();
     events.add(event).then(upload, cannotSave);
@@ -244,6 +254,10 @@ export async function activate(extension: vscode.ExtensionContext) {
     const found = await loadTasks(connection);
     // The address may have changed while waiting, and a task belongs to one server.
     if (!("status" in found) && connection.url === serverUrl()) keepTasks(found);
+    const unsent = [...repoIds.values()].filter((repo) => repo.sentTo !== connection.url).slice(0, 100);
+    if (unsent.length > 0 && (await sendRepos(connection, unsent.map(({ key, firstCommit }) => ({ key, firstCommit }))))) {
+      for (const repo of unsent) repo.sentTo = connection.url;
+    }
     return undefined;
   }
 
@@ -329,6 +343,7 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   function startTimer(context: WorkContext, at?: number, taskId?: string) {
     unconfirmed = tracker.start(context, at, taskId);
+    if (currentContext()?.key === context.key) void noteRepo(context, lastUri);
     render();
   }
 

@@ -51,6 +51,11 @@ export interface Person {
   status: "invited" | "active" | "disabled";
   twoFactor: boolean;
 }
+/** Names of what is probably one repo, and the project that has it under another name, if one does. */
+export interface RepoMatch {
+  repos: string[];
+  projectId: string | null;
+}
 export interface Device {
   id: string;
   name: string;
@@ -216,6 +221,14 @@ export class Api {
 
   change(kind: Kind, id: string, changes: Fields) {
     return this.#send("PUT", `/v1/${kind}/${encodeURIComponent(id)}`, changes);
+  }
+
+  repoMatches() {
+    return this.#send<{ matches: RepoMatch[] }>("GET", "/v1/repo-matches");
+  }
+
+  keepApart(repos: readonly string[]) {
+    return this.#send("POST", "/v1/repo-matches/keep-apart", { repos });
   }
 
   remove(kind: Kind | "time-off", id: string) {

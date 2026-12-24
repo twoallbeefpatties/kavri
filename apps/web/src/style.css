@@ -436,6 +436,7 @@ dialog button { min-height: 2.3rem; }
 .copy input { flex: 1; font-family: ui-monospace, monospace; font-size: 0.87rem; }
 .row-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
 .sub { display: block; color: var(--muted); font-size: 0.87rem; font-weight: 400; }
+.line { display: block; }
 .off-row > * { color: var(--muted); }
 .text-cell { text-align: left; }
 .badge { display: inline-block; padding: 0.05rem 0.55rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--raised); font-size: 0.87rem; }

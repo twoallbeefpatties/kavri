@@ -119,6 +119,65 @@ Database · Encrypted disk and backups
 | Device | Owner, public key, last sync, and revoked state |
 | Audit event | Who changed what, when, and through which device or token |
 
+## When time counts
+
+**Status: planned, not built.** The "Now" column is what the recorder does today, measured by running it through each case.
+
+Time counts while the person is using the computer for work that VS Code can see. When it cannot tell, it leaves the time out and shows a gap that one click can add, because time that was never worked is harder to notice than a gap.
+
+**Two limits instead of one**
+
+| Limit | Applies when | Default |
+| --- | --- | --- |
+| Away | Nobody has touched the keyboard, mouse, or trackpad, in any app | 5 minutes |
+| Idle time (exists today) | The person is at the computer, but in another app | 15 minutes |
+
+A break longer than the away limit ends the session at the last input, not when the limit runs out. A shorter one stays in.
+
+**How it knows:** once a minute, the extension asks the operating system how long ago the last input was. That is one number. It never learns which app, key, or window.
+
+| Case | Really worked | Now | Planned |
+| --- | --- | --- | --- |
+| 10 minute coffee, window left open | 60 min | 70 | 60 |
+| Four 10 minute breaks in 5 hours | 260 | 300 | 260 |
+| 45 minute lunch, window left open | 60 | 60 | 60 |
+| The same lunch while a task shows progress | 60 | 105 | 60 |
+| Gone for the night, a task shows progress for 3 hours | 30 | 207 | 30 |
+| 20 minutes of scrolling and reading in VS Code | 80 | 60 | 80 |
+| 10 minutes in a browser, then back | 70 | 70 | 70 |
+| 20 minutes in a browser, then back | 80 | 59 | 60, and a gap marked "at the computer" |
+| Lid closed for 10 minutes | 60 | 70 | 60 |
+| Lid closed for 45 minutes | 60 | 58 | 60 |
+| Two windows, or two computers at once | 60 | 60 | 60 |
+| Clock 10 minutes ahead | 60 | 0, set aside | 0, with a warning |
+| Clock 10 minutes behind | 60 | 60, at the wrong time | The same, with a warning |
+
+**Rules for each case**
+
+- **A task or agent runs while the person is away:** VS Code calls a window active for as long as a task shows progress, if it started while the person was there. So activity also needs recent input
+- **Reading:** scrolling and moving the mouse count while VS Code is in front. VS Code itself only notices clicks and keys
+- **Reading or thinking without touching anything:** counts up to the away limit, then becomes a gap
+- **Calls and whiteboards:** look the same as being away. Use a timer, or fill the gap
+- **Another app:** joined on return if shorter than the idle time, as today. A longer gap says whether the person was at the computer or away
+- **Sleep, a closed lid, or a locked screen:** ends the session at the last input, however short
+- **Several windows or computers:** a computer left alone must not end a session that goes on elsewhere. Silence under 2 minutes is never a break, whatever one device says
+- **VS Code closes or crashes:** at most the last minute is lost. On the next start, a break is worked out from when the person was last seen
+- **Offline:** signals and breaks wait on disk with their own times, and give the same result whenever they arrive
+- **Wrong clock:** the device compares its clock with the server's and warns when they are over 2 minutes apart. Times are never shifted silently
+- **Travel and clock changes:** already safe, since times are UTC with a time zone
+- **A forgotten timer:** the same away check decides when to ask, or to stop it
+- **The operating system cannot say:** remote windows run the extension on another computer, and some Linux desktops do not tell. There it works as today, and the sidebar says that breaks are less exact
+
+**Steps**
+
+1. Ask the operating system for the last input, and need it for activity. Record breaks as an `away` mark, and add the away limit to the person's settings, with a history like idle time. Turn the table above into tests
+2. Say on each gap whether the person was away or in another app
+3. Warn about wrong clocks, and list what was set aside
+
+The server has to be updated before the extension, since an older one refuses a mark it does not know. Earlier days do not change.
+
+**Still to check:** macOS answers in about 20 milliseconds. Windows and Linux have not been tried. In the two-week trial, note each break and compare: the goal is within 2 minutes for each break, and 5 minutes for a day.
+
 ## Technology stack
 
 Everything is written in TypeScript, in one repo, so all clients share the same sync and session logic. VS Code and browser extensions need JavaScript anyway, so any other main language would mean maintaining two.
@@ -272,6 +331,7 @@ Person --< Device, Time off, Submitted week, Plan, Member
 | Client | Nothing | Archived, not deleted, once it has projects | 2 |
 | Project | One client, or none for internal work | Archived, not deleted, once it has time | 2 |
 | Repo rule | One project | A repo matches one project at most | 2 |
+| Repo ID | One person, and the name a repo has on their device | The ID of the first commit. Only used to suggest that two names are one repo | 2 |
 | Work type | Nothing | One list for the whole server | 2 |
 | Task | One project. One person, or nobody yet | Has a short key, such as `BOOK-12`, that never changes or gets reused | 2 |
 | Time entry | One person. Optionally one project, one task, and one work type | A task sets the project, so the two can never disagree. The client comes from the project and is not stored twice | 2 |
@@ -280,6 +340,16 @@ Person --< Device, Time off, Submitted week, Plan, Member
 | Time off | One person, and whoever decided on it | Lowers the hours that person has free in Forecast | 3 |
 | Member | One person, one project | Decides who can see a project and its tasks. Not built, so everyone sees every project | Later |
 | Submitted week | One person, one project, and whoever decided on it | Only on projects that need review. Covers that person's accepted entries there in the week, and locks them until sent back | 4 |
+
+**One repo under several names**
+
+A repo is named after its git remote, or its folder without one. The name changes when a remote is added or renamed, and one person may work locally on what another has from GitHub.
+
+- Devices send the ID of the repo's first commit, apart from recorded time. It is the same in every full copy. A copy without its full history sends nothing
+- Names with the same ID are suggested as one repo. A fork has the same ID too, so a person always decides, and can keep them apart for good
+- Putting them together means one project with both names. Recorded time keeps the name it had
+- Someone sees only names from their own devices, matched with each other and with repos in projects. A folder name from another person is never shown or matched
+- A folder name used for several repos is not suggested
 
 **Linking time to tasks**
 
@@ -300,7 +370,7 @@ Person --< Device, Time off, Submitted week, Plan, Member
 | --- | --- |
 | Timesheet | An entry opens its task and project |
 | Clients | A client opens its projects and their time |
-| Projects | A project opens its client, repos, tasks, people, planned hours, and time |
+| Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |
 | Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page |
 | Dashboards | A project opens its page. A person opens their time, tasks, plans, and time off |
@@ -337,7 +407,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 
 | Topic | Decision |
 | --- | --- |
-| License | AGPL. Outside contributions need an agreement that still allows other license terms |
+| License | AGPL, version 3 only, since allowing later versions could not be taken back. Outside contributions need an agreement that still allows other license terms |
 | Tasks and estimates | Tasks and their board are in the web app, and a branch name can suggest one. Time estimates arrive in phase 2 with GitHub issues |
 | Idle timeout | 15 minutes by default, and tuned with prototype data. Each person sets their own for all their devices, and a change counts from then on, so earlier days do not change |
 | Commits | Only the first line of a person's own commits, only while time is recorded, and it can be turned off on each device. They are never time, and nothing about the changed files is sent |

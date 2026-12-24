@@ -1,5 +1,6 @@
 import { formatDuration, shortKey } from "@kavri/core";
 import { useState, type ReactNode } from "react";
+import type { RepoMatch } from "./api.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";
 import { TaskForm, TaskTable } from "./tasks.js";
@@ -255,10 +256,10 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
   );
 }
 
-function ProjectForm({ project, repo, onClose }: { project?: Project; repo?: string; onClose: () => void }) {
+function ProjectForm({ project, repos: given = [], onClose }: { project?: Project; repos?: string[]; onClose: () => void }) {
   const { api, catalog } = useShared();
   const form = useChange();
-  const [repos, setRepos] = useState(project?.repos ?? (repo ? [repo] : []));
+  const [repos, setRepos] = useState(project?.repos ?? given);
   return (
     <Dialog title={project ? "Edit project" : "Add project"} onClose={onClose}>
       <form
@@ -279,7 +280,7 @@ function ProjectForm({ project, repo, onClose }: { project?: Project; repo?: str
           Name
           <input
             name="name"
-            defaultValue={project?.name ?? (repo ? shortKey(repo).split("/").at(-1) : "")}
+            defaultValue={project?.name ?? (given[0] ? shortKey(given[0]).split("/").at(-1) : "")}
             maxLength={200}
             autoComplete="off"
             required
@@ -324,10 +325,66 @@ function ProjectForm({ project, repo, onClose }: { project?: Project; repo?: str
   );
 }
 
+/** One repo recorded under several names, such as before and after it moved to GitHub. A person decides. */
+function SameRepos({ matches, onMake }: { matches: readonly RepoMatch[]; onMake: (repos: string[]) => void }) {
+  const { catalog, manages } = useShared();
+  const { api, busy, problem, change } = useChange();
+  // Without a project to join, there is something to decide only for someone who can make one.
+  const shown = matches.filter(({ projectId }) => manages || projectId);
+  if (shown.length === 0) return null;
+  return (
+    <>
+      <h2>Probably the same repo</h2>
+      <p className="muted">These start from the same commit. A fork does too, so check before you put them together.</p>
+      <Problem text={problem} />
+      <Table head={["Repos", ""]}>
+        {shown.map(({ repos, projectId }) => {
+          const project = find(catalog.projects, projectId ?? "");
+          return (
+            <tr key={repos.join(" ")}>
+              <th scope="row">
+                {repos.map((repo) => (
+                  <span key={repo} className="line">
+                    {shortKey(repo)}
+                  </span>
+                ))}
+                {project && (
+                  <span className="sub">
+                    Matches a repo in <To to={`projects/${project.id}`}>{project.name}</To>
+                    {!manages && ". Ask an owner to add it there"}
+                  </span>
+                )}
+              </th>
+              <td>
+                <div className="row-actions">
+                  {manages && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        project ? change(() => api.change("projects", project.id, { repos: [...project.repos, ...repos] })) : onMake(repos)
+                      }
+                    >
+                      {project ? `Add to ${project.name}` : "Make one project"}
+                    </button>
+                  )}
+                  <button disabled={busy} onClick={() => change(() => api.keepApart(repos))}>
+                    Keep apart
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </Table>
+    </>
+  );
+}
+
 export function ProjectsPage({ item }: { item: string }) {
   const { catalog, manages, known } = useShared();
   const row = useProjectRow();
-  const [open, setOpen] = useState<{ project?: Project; repo?: string }>();
+  const [open, setOpen] = useState<{ project?: Project; repos?: string[] }>();
+  const matches = useLoad("repo-matches", (api) => api.repoMatches())?.matches ?? [];
   const project = find(catalog.projects, item);
   if (item && !project) return <Missing to="projects" name="All projects" />;
   const form = open && <ProjectForm {...open} onClose={() => setOpen(undefined)} />;
@@ -343,7 +400,8 @@ export function ProjectsPage({ item }: { item: string }) {
     );
   }
   const taken = new Set(catalog.projects.flatMap(({ repos }) => repos));
-  const loose = known.filter((key) => !taken.has(key));
+  const matched = new Set(matches.flatMap(({ repos }) => repos));
+  const loose = known.filter((key) => !taken.has(key) && !matched.has(key));
   return (
     <>
       <PageHead title="Projects">
@@ -353,6 +411,7 @@ export function ProjectsPage({ item }: { item: string }) {
           </button>
         )}
       </PageHead>
+      <SameRepos matches={matches} onMake={(repos) => setOpen({ repos })} />
       <Listing items={catalog.projects} empty="No projects yet." head={PROJECT_HEAD} row={row} />
       <WhoseTime period="the last 30 days" />
       {manages && loose.length > 0 && (
@@ -365,7 +424,7 @@ export function ProjectsPage({ item }: { item: string }) {
                 <th scope="row">{shortKey(repo)}</th>
                 <td>
                   <div className="row-actions">
-                    <button aria-label={`Make a project for ${shortKey(repo)}`} onClick={() => setOpen({ repo })}>
+                    <button aria-label={`Make a project for ${shortKey(repo)}`} onClick={() => setOpen({ repos: [repo] })}>
                       Make a project
                     </button>
                   </div>

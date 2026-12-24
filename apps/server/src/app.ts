@@ -16,7 +16,8 @@ import type { BackupStatus } from "./daily.js";
 import { addDataRoutes } from "./data-routes.js";
 import { draftsBetween, sessionsBetween, timersOf } from "./drafts.js";
 import { ApiError, cookie, errorBody, fromAnotherSite, readCookie, text } from "./http.js";
-import { addWorkRoutes } from "./work-routes.js";
+import type { RepoId } from "./repos.js";
+import { addWorkRoutes, checkRepos } from "./work-routes.js";
 import { SIGN_IN_MS, type Store } from "./store.js";
 
 const DAY = 86_400_000;
@@ -177,8 +178,8 @@ const secured = [{ deviceToken: [] }, { signIn: [] }];
 /** How the API docs group endpoints: a name, a description, and how their paths start. */
 const API_GROUPS: [string, string, RegExp][] = [
   ["Time", "Drafts, accepted time, and what it is linked to", /^\/v1\/(sessions|review|entries|time|task-times|export|erase)(\/|$)/],
-  ["Recording", "Activity, timers, and notes", /^\/v1\/(events|marks|timer|timer-tasks)(\/|$)/],
-  ["Work", "Clients, projects, tasks, and work types", /^\/v1\/(catalog|clients|projects|tasks|work-types)(\/|$)/],
+  ["Recording", "Activity, timers, notes, and repos", /^\/v1\/(events|marks|timer|timer-tasks|repos)(\/|$)/],
+  ["Work", "Clients, projects, tasks, and work types", /^\/v1\/(catalog|clients|projects|tasks|work-types|repo-matches)(\/|$)/],
   ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
   ["Planning", "Planned hours and time off", /^\/v1\/(plans|time-off|people\/[^/]+\/hours)(\/|$)/],
   ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|devices|people)(\/|$)/],
@@ -361,6 +362,45 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           const added = store.addMarks(request.caller.deviceId, linked, now());
           const unlinked = marks.filter(isLost).length;
           return { added, duplicates: marks.length - added, ...(unlinked && { unlinked }) };
+        },
+      );
+
+      api.put<{ Body: { repos: RepoId[] } }>(
+        "/repos",
+        {
+          schema: {
+            summary: "Say which first commit a repo has, so the same repo under two names can be noticed",
+            security: secured,
+            body: {
+              type: "object",
+              required: ["repos"],
+              additionalProperties: false,
+              properties: {
+                repos: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 100,
+                  items: {
+                    type: "object",
+                    required: ["key", "firstCommit"],
+                    additionalProperties: false,
+                    properties: {
+                      key: { ...text(500), description: "The name its time is recorded under, such as github.com/owner/repo" },
+                      firstCommit: { type: "string", pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$", description: "The full ID of the commit it started from" },
+                    },
+                  },
+                },
+              },
+            },
+            response: { 200: { type: "object", properties: {} }, "4xx": errorBody },
+          },
+        },
+        (request) => {
+          const { repos } = request.body;
+          checkRepos(repos.map(({ key }) => key));
+          // Projects need an account, so without one there is nothing to match with.
+          if (request.caller.userId !== null) store.repos.save(request.caller.userId, repos);
+          return {};
         },
       );
 

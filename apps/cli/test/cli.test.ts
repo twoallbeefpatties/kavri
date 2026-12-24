@@ -101,6 +101,20 @@ describe("timers", () => {
     );
   });
 
+  it("tells the server which first commit a repo has, but not for a typed label", async () => {
+    const user = store.createUser({ name: "Zach", email: "zach@example.com", role: "owner", passwordHash: "x" }, now)!;
+    env.KAVRI_TOKEN = store.createDevice("mine", user.id).token;
+    const repo = join(folder, "demo");
+    await mkdir(repo);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo, stdio: "pipe" });
+    git("init");
+    git("commit", "--allow-empty", "-m", "one");
+    await kavri(["start", "Client", "call"], { cwd: repo });
+    expect(store.repos.of(user.id)).toEqual([]);
+    await kavri(["start"], { cwd: repo });
+    expect(store.repos.of(user.id)).toEqual([{ key: "local/demo", firstCommit: git("rev-parse", "HEAD").toString().trim() }]);
+  });
+
   it("keeps an agent's timer apart", async () => {
     await kavri(["start", "mine"]);
     later(1);

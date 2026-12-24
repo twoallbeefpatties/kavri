@@ -40,6 +40,7 @@ function deleteOldActivityOf(store: Store, person: string, before: number): numb
       removed += store.deleteActivity(person, start, end);
       store.deletePauses(person, start, end + MAX_IDLE);
     }
+    store.repos.forgetUnused(person);
     return removed;
   });
 }
@@ -117,6 +118,7 @@ export function erase(store: Store, person: Person, webDevice: string, range: Ra
     for (const timer of before) {
       if (left.has(timer.id) && timer.end !== undefined && left.get(timer.id) !== timer.end) add("stop", timer.end, timer.actor);
     }
+    if (person !== null) store.repos.forgetUnused(person);
     return erased;
   });
 }

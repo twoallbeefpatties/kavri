@@ -5,6 +5,7 @@ import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, typ
 import { cleanEmail, type Role } from "./access.js";
 import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
+import { Repos } from "./repos.js";
 import { linksOf, Work } from "./work.js";
 
 /** Whose data to use. Null means data from before the server had its first account. */
@@ -251,6 +252,15 @@ export const migrations = [
      PRIMARY KEY (user_id, code_hash)
    ) STRICT;
    ALTER TABLE users ADD COLUMN keep_activity_days INTEGER CHECK (keep_activity_days > 0);`,
+  // One name can have several first commits, such as a folder name used twice.
+  `CREATE TABLE repo_ids (
+     user_id TEXT NOT NULL REFERENCES users(id),
+     context_key TEXT NOT NULL,
+     first_commit TEXT NOT NULL,
+     kept_apart INTEGER NOT NULL DEFAULT 0 CHECK (kept_apart IN (0, 1)),
+     PRIMARY KEY (user_id, context_key, first_commit)
+   ) STRICT;
+   CREATE INDEX repo_ids_commit ON repo_ids(first_commit);`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -264,12 +274,15 @@ export class Store {
   readonly #db: DatabaseSync;
   /** Clients, projects, tasks, and whatever else time links to. */
   readonly work: Work;
+  /** Which names are probably the same repo. */
+  readonly repos: Repos;
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path);
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.#migrate(path);
     this.work = new Work(this.#db, (work) => this.#transaction(work));
+    this.repos = new Repos(this.#db);
   }
 
   close() {
@@ -794,6 +807,7 @@ export class Store {
       entries: this.entriesBetween(person, 0, all),
       activity: this.eventsBetween(person, 0, all),
       marks: this.#marks(person, "1 = 1"),
+      repos: this.repos.of(person),
       reviews: this.work.reviews({ id: person, reviewer: false }, "", "9"),
       plans: this.work.plans(person, "", "9"),
       timeOff: this.work.timeOff(person),

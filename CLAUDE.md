@@ -19,7 +19,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 
 - `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, drafts left to review
 - `packages/client`: disk queue and server calls for clients that run on Node
-- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is still to accept; `retention.ts` and `data-routes.ts` delete for good; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
+- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is still to accept; `retention.ts` and `data-routes.ts` delete for good; `repos.ts` notices one repo under several names; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts`, `commits.ts`, and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`
@@ -73,6 +73,7 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
 - A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
 - Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
+- One repo under several names is only ever suggested, never combined, since forks share a first commit. `repos.ts` shows a person names from their own devices only. The ID travels in `PUT /v1/repos`, never on recorded time.
 - Kavri was called Tymora until December 2026. The old name stays only where it finds data from then: `useOldName`, `OLD_COOKIE`, `OLD_LOOK_KEY`, `old-name.ts`, and `scripts/move-from-tymora.sh`.
 
 ## Known gaps
@@ -89,7 +90,6 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
 - No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.
-- VS Code keeps a window "active" for up to about 100 seconds after the last input, and longer during progress notifications, so sessions can end late. Check this in the two-week trial.
+- Breaks shorter than the idle time count as work. VS Code also keeps a window "active" for about a minute after the last click or key, and for as long as a task shows progress if it started before that, so time can run on for hours with nobody there. Scrolling does not count as input. "When time counts" in the spec has the plan.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.
 - `@vscode/vsce` (packaging only) has a moderate `minimatch` advisory. The older 3.9.1 has high ones, so do not downgrade.
-- No `LICENSE` file yet. The decision is AGPL; add it before publishing.

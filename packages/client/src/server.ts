@@ -76,6 +76,23 @@ export async function loadTasks(connection: Connection): Promise<Failure | Timer
   return { status: "unavailable", message: `Unexpected answer from the server (${reply.code})` };
 }
 
+/** What a repo is called here, and the ID of its first commit. */
+export interface RepoId {
+  key: string;
+  firstCommit: string;
+}
+
+/** Lets the server notice one repo under two names. Returns false if it is worth trying again later. */
+export async function sendRepos(connection: Connection, repos: readonly RepoId[]): Promise<boolean> {
+  const reply = await request(connection, "v1/repos", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ repos }),
+  });
+  // Any other answer is final, such as from a server too old to know about this.
+  return !("status" in reply) && reply.code < 500;
+}
+
 export type Failure = Extract<SendResult, { status: "unauthorized" | "unavailable" }>;
 
 async function request(

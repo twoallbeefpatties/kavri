@@ -57,6 +57,8 @@ Commits send the first line of the message, the commit ID, and the time, repo, a
 
 Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped, so the session ends there.
 
+For a repo whose time is recorded, it also sends the ID of the first commit. That lets Kavri notice one repo under two names.
+
 It never records code, file names, or paths.
 
 ## When uploads fail

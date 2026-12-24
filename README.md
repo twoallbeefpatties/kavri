@@ -161,6 +161,7 @@ npm run server
 | `POST /v1/marks` | Starts or stops a timer, adds a note or commit, or marks a pause in recording. Safe to repeat |
 | `GET /v1/timer` | Returns the running timer and the last one that ended |
 | `GET /v1/timer-tasks` | Returns the tasks a timer can be started for |
+| `PUT /v1/repos` | Says which first commit a repo has, so the same repo under two names can be noticed |
 | `GET /v1/review?from=&to=` | Returns what is left to accept and what was decided |
 | `PUT /v1/entries/:id` | Accepts, merges, relabels, or deletes time |
 | `DELETE /v1/entries/:id` | Undoes a decision |
@@ -205,6 +206,7 @@ Agent time has its own section and total.
 All of this is optional, and time never needs a project. Hide pages you do not use in **Customize**.
 
 - **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners add clients and projects.
+- **Probably the same repo** appears on the Projects page when one repo has several names, such as `local/app` before it moved to GitHub and `github.com/you/app` after. Put them in one project, or keep them apart. Nothing is combined until you choose, since a fork looks the same. Time from before devices sent this, or from a folder that no longer exists, has to be added to the project by hand.
 - **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, suggests the task, and accepting the time links it. You can also start a timer from a task, or choose one in **Edit**.
 - **Dashboards** compares accepted time by project, client, work type, and person.
 - **Forecast** plans hours for each person and project by week. **Time off** lowers the hours they have free.
@@ -277,3 +279,7 @@ npm run check   # build, types, and tests
 Two weeks of real use, to check that automatic sessions can be trusted.
 
 The full plan is in `docs/spec.md`. Notes for Claude Code are in `CLAUDE.md`.
+
+## License
+
+[AGPL-3.0-only](LICENSE). You can use, change, and share Kavri. If you let others use a changed copy, also over a network, you must offer them its source code under the same license.

@@ -3,6 +3,7 @@
   "displayName": "Kavri",
   "description": "Records when you work, with the repo and branch, for your own Kavri server. Never collects code.",
   "version": "0.0.1",
+  "license": "AGPL-3.0-only",
   "publisher": "kavri",
   "private": true,
   "type": "module",

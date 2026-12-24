@@ -191,6 +191,36 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
     );
 
+    own.get(
+      "/repo-matches",
+      {
+        schema: {
+          summary: "Repos of yours that are probably the same one under several names",
+          description: "They start from the same commit. A fork does too, so nothing is combined until a person decides.",
+          security: signedIn,
+          response: reply(
+            object({ matches: list(object({ repos, projectId: { ...orNull(string), description: "The project that already has this repo under another name" } })) }),
+          ),
+        },
+      },
+      (request) => ({ matches: store.repos.matches(me(request)) }),
+    );
+    own.post<{ Body: { repos: string[] } }>(
+      "/repo-matches/keep-apart",
+      {
+        schema: {
+          summary: "Stop suggesting that these repos of yours are the same",
+          security: signedIn,
+          body: object({ repos }),
+          response: reply(done),
+        },
+      },
+      (request) => {
+        store.repos.keepApart(me(request), request.body.repos);
+        return {};
+      },
+    );
+
     own.post<{ Body: { name: string } }>(
       "/work-types",
       { onRequest: managing, schema: { summary: "Add a work type", security: signedIn, body: object({ name }), response: reply(made) } },
@@ -538,7 +568,7 @@ function mondayOf(value: string): string {
 }
 
 /** Remotes can hold passwords, so only cleaned names are kept. */
-function checkRepos(repos: readonly string[] = []) {
+export function checkRepos(repos: readonly string[] = []) {
   if (repos.some((repo) => repo.includes("://") || repo.includes("@") || repo.trim() !== repo)) {
     throw new ApiError(400, "invalid_repo", "Give repos as names, such as github.com/owner/repo, not web addresses.");
   }

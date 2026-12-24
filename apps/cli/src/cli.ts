@@ -1,4 +1,4 @@
-import { checkConnection, currentTimer, DiskQueue, loadTasks, sendMarks, type Connection, type CurrentTimer } from "@kavri/client";
+import { checkConnection, currentTimer, DiskQueue, firstCommit, loadTasks, sendMarks, sendRepos, type Connection, type CurrentTimer } from "@kavri/client";
 import {
   buildTimers,
   contextForTask,
@@ -88,15 +88,18 @@ async function dispatch(args: string[], io: Io): Promise<number> {
       return connect(text, io, say);
     case "start": {
       const task = values.task === undefined ? undefined : await findTask(io, limit(values.task, 100, "--task"));
+      const here = text ? undefined : await gitContext(io.cwd);
       const context = text
         ? {
             key: limit(text, 500, "The label"),
             ...(values.branch === undefined ? {} : { branch: limit(values.branch, 500, "--branch") }),
           }
         : task
-          ? contextForTask(task, await gitContext(io.cwd))
-          : await repoHere(io.cwd);
-      return record(io, say, actor, { kind: "start", context, ...(task && { taskId: task.id }) });
+          ? contextForTask(task, here)
+          : needRepo(here);
+      const code = await record(io, say, actor, { kind: "start", context, ...(task && { taskId: task.id }) });
+      if (context === here) await tellRepo(io, context);
+      return code;
     }
     case "note":
       return record(io, say, actor, { kind: "note", text: limit(text, 2000, "The note") });
@@ -276,8 +279,14 @@ async function connect(address: string, io: Io, say: Say): Promise<number> {
   return 0;
 }
 
-async function repoHere(folder: string): Promise<WorkContext> {
-  const context = await gitContext(folder);
+/** Lets the server notice this repo under another name. Only a hint, so nothing is said if it fails. */
+async function tellRepo(io: Io, { key }: WorkContext) {
+  const connection = await readConnection(io.env);
+  const id = connection && (await firstCommit("git", io.cwd, 2_000));
+  if (id) await sendRepos({ ...connection, timeoutMs: 2_000 }, [{ key, firstCommit: id }]);
+}
+
+function needRepo(context: WorkContext | undefined): WorkContext {
   if (!context) throw new UsageError('This folder is not in a git repo. Give a label: kavri start "Client call"');
   return context;
 }
