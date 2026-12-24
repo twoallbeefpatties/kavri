@@ -10,7 +10,7 @@ import {
   type TimeEntry,
   type Timer,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountMenu } from "./account-menu.js";
 import { newId, SignedOutError, type Api, type Me } from "./api.js";

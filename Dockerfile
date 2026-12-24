@@ -10,16 +10,16 @@ COPY apps/cli/package.json apps/cli/
 COPY apps/vscode/package.json apps/vscode/
 
 FROM base AS build
-RUN npm ci --include-workspace-root -w @tymora/core -w @tymora/server -w @tymora/web
+RUN npm ci --include-workspace-root -w @kavri/core -w @kavri/server -w @kavri/web
 COPY tsconfig.base.json ./
 COPY packages/core packages/core
 COPY apps/server apps/server
 COPY apps/web apps/web
-RUN npm run build -w @tymora/core -w @tymora/server -w @tymora/web
+RUN npm run build -w @kavri/core -w @kavri/server -w @kavri/web
 
 FROM base
-ENV NODE_ENV=production NODE_NO_WARNINGS=1 TYMORA_HOST=0.0.0.0 TYMORA_PORT=4170 TYMORA_DB=/data/tymora.sqlite TYMORA_BACKUPS=/backups
-RUN npm ci --omit=dev -w @tymora/server && npm cache clean --force
+ENV NODE_ENV=production NODE_NO_WARNINGS=1 KAVRI_HOST=0.0.0.0 KAVRI_PORT=4170 KAVRI_DB=/data/kavri.sqlite KAVRI_BACKUPS=/backups
+RUN npm ci --omit=dev -w @kavri/server && npm cache clean --force
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/web/dist apps/web/dist

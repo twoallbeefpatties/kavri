@@ -1,4 +1,4 @@
-import { formatDuration, itemsOf, shortKey, type Range, type Review } from "@tymora/core";
+import { formatDuration, itemsOf, shortKey, type Range, type Review } from "@kavri/core";
 import { useEffect, useRef, useState } from "react";
 import { dateText, fullDate, longDate, timesOf } from "./format.js";
 import {
@@ -101,7 +101,7 @@ export function ReportsPage() {
     const url = URL.createObjectURL(new Blob(["\ufeff", csvOf(parts, catalog)], { type: "text/csv" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `tymora-${dateText(start)}-to-${dateText(shiftDay(new Date(end), -1).getTime())}.csv`;
+    link.download = `kavri-${dateText(start)}-to-${dateText(shiftDay(new Date(end), -1).getTime())}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }

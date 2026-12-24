@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { PAGE_IDS, parseLook, styleOf, type Look, type PageId } from "./look.js";
 
-const LOOK_KEY = "tymora.look";
+const LOOK_KEY = "kavri.look";
+/** From when Kavri was called Tymora. */
+const OLD_LOOK_KEY = "tymora.look";
 
 export function applyLook(look: Look) {
   for (const [name, value] of Object.entries(styleOf(look))) document.documentElement.style.setProperty(name, value);
 }
 
-export const savedLook = () => parseLook(localStorage.getItem(LOOK_KEY));
+export const savedLook = () => parseLook(localStorage.getItem(LOOK_KEY) ?? localStorage.getItem(OLD_LOOK_KEY));
 
 /** The look, kept in step with other tabs. Changes show and save at once. */
 export function useLook(): [Look, (changes: Partial<Look>) => void] {

@@ -1,4 +1,4 @@
-import { contextForTask, formatDuration, shortKey, type TimerTask } from "@tymora/core";
+import { contextForTask, formatDuration, shortKey, type TimerTask } from "@kavri/core";
 import type { ToSidebar } from "../messages.js";
 import { clock, contextFrom, nameOf, type Line, type View } from "../view.js";
 import { get, onClick, send, setText } from "./dom.js";
@@ -157,8 +157,8 @@ get("note").addEventListener("submit", (event) => {
 get("problem-fix").addEventListener("click", () => {
   if (view?.problem) send({ type: "command", command: view.problem.fix.command });
 });
-get("pause").addEventListener("click", () => send({ type: "command", command: view?.paused ? "tymora.resume" : "tymora.pause" }));
-onClick("start-other", "tymora.startTimer");
-onClick("stop", "tymora.stopTimer");
-onClick("review", "tymora.reviewToday");
+get("pause").addEventListener("click", () => send({ type: "command", command: view?.paused ? "kavri.resume" : "kavri.pause" }));
+onClick("start-other", "kavri.startTimer");
+onClick("stop", "kavri.stopTimer");
+onClick("review", "kavri.reviewToday");
 send({ type: "ready" });

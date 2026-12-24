@@ -1,4 +1,4 @@
-import type { NewEvent, WorkContext } from "@tymora/core";
+import type { NewEvent, WorkContext } from "@kavri/core";
 import { beforeEach, expect, it } from "vitest";
 import { HEARTBEAT_MS, Recorder } from "../src/recorder.js";
 

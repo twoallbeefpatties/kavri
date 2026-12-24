@@ -1,4 +1,4 @@
-# Tymora
+# Kavri
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
@@ -19,22 +19,32 @@ Then add each thing that records time, such as VS Code on your laptop, under **D
 | To | Run |
 | --- | --- |
 | Update after changing or pulling code | `docker compose up --build --detach` |
-| Replace a forgotten password | `docker compose run --rm tymora user link <email>`, then open the link |
-| Add, list, or stop devices | `docker compose run --rm tymora device add <name>`, `device list`, or `device revoke <id>` |
+| Replace a forgotten password | `docker compose run --rm kavri user link <email>`, then open the link |
+| Add, list, or stop devices | `docker compose run --rm kavri device add <name>`, `device list`, or `device revoke <id>` |
 | See the log | `docker compose logs --follow` |
 | Stop it | `docker compose down` |
 
-Your data is in a Docker volume called `tymora_data`, which `down` keeps. **`docker compose down --volumes` deletes it.**
+Your data is in a Docker volume called `kavri_data`, which `down` keeps. **`docker compose down --volumes` deletes it.**
 
-To use another port, put `TYMORA_PORT=<port>` in a file called `.env` next to `compose.yaml`.
+To use another port, put `KAVRI_PORT=<port>` in a file called `.env` next to `compose.yaml`.
 
 ### People
 
-Owners add people under **Team**, and send each one a link to choose a password. Tymora does not send email. Everyone has their own time and devices. The app shows no one else's, with one exception: owners see time that someone submits on a project that needs review. Whoever runs the server can still read its database file.
+Owners add people under **Team**, and send each one a link to choose a password. Kavri does not send email. Everyone has their own time and devices. The app shows no one else's, with one exception: owners see time that someone submits on a project that needs review. Whoever runs the server can still read its database file.
 
 ### Back up and restore
 
-When an update changes the database, the server first saves a copy next to it, named like `tymora.sqlite.before-v5`.
+When an update changes the database, the server first saves a copy next to it, named like `kavri.sqlite.before-v5`.
+
+#### If you ran it as Tymora
+
+Kavri was called Tymora until December 2026, and Docker keeps data under the project's name. Run this once instead of `docker compose up`. It stops the old server, copies its data, and starts Kavri. The old volume is not changed.
+
+```sh
+./scripts/move-from-tymora.sh
+```
+
+Then install the new VS Code extension and enter a device token, since VS Code sees it as a different extension. It brings over anything not uploaded yet, and offers to uninstall the old one. In `.env` and scripts, `TYMORA_` is now `KAVRI_`.
 
 #### Backups
 
@@ -42,11 +52,11 @@ The server makes a backup every day and keeps the newest 14. Owners can see how 
 
 ```sh
 # Encrypts every backup. Restoring one needs it, so keep a copy somewhere other than this server.
-TYMORA_BACKUP_PASSWORD=a-long-password-of-your-own
+KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
 # Where they go. Without this, a Docker volume that is hard to copy from. On Linux, the folder must be writable by user 1000.
-TYMORA_BACKUP_FOLDER=./backups
+KAVRI_BACKUP_FOLDER=./backups
 # How many days to keep. 0 turns them off.
-TYMORA_BACKUP_KEEP=14
+KAVRI_BACKUP_KEEP=14
 ```
 
 Copy that folder to another computer or disk too. A backup next to the database does not help if the disk fails.
@@ -54,7 +64,7 @@ Copy that folder to another computer or disk too. A backup next to the database 
 You can also make one at any time. The server can keep running:
 
 ```sh
-docker compose run --rm -T tymora backup - > "tymora-$(date +%F).backup"
+docker compose run --rm -T kavri backup - > "kavri-$(date +%F).backup"
 ```
 
 A backup holds everyone's time, password hashes, and two-factor keys, so keep it private if it is not encrypted. It leaves out sign-ins.
@@ -63,11 +73,11 @@ Restoring checks the backup, then puts it in place of everything there now. It r
 
 ```sh
 docker compose down
-docker compose run --rm -T tymora restore - < backups/tymora-2026-12-24.backup
+docker compose run --rm -T kavri restore - < backups/kavri-2026-12-24.backup
 docker compose up --detach
 ```
 
-Everyone signs in again after a restore. Passwords and devices are as they were at the time of the backup, so stop again any device you had stopped since. Restoring also brings in a `data/tymora.sqlite` made without Docker.
+Everyone signs in again after a restore. Passwords and devices are as they were at the time of the backup, so stop again any device you had stopped since. Restoring also brings in a `data/kavri.sqlite` made without Docker.
 
 To keep a copy of only your own data, use **Settings → Download all your data**. It is a JSON file for you to read or use elsewhere, not a backup.
 
@@ -78,7 +88,7 @@ Turn it on in **My profile**. Signing in then takes your password and a code fro
 If you lose both, an owner can turn it off for you under **Team**, or on the server:
 
 ```sh
-docker compose run --rm tymora user two-factor-off you@example.com
+docker compose run --rm kavri user two-factor-off you@example.com
 ```
 
 ### Deleting for good
@@ -89,11 +99,11 @@ docker compose run --rm tymora user two-factor-off you@example.com
 - **Settings → Delete days for good** removes everything on the days you choose. You see how much first.
 - **Settings → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
 
-Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`tymora.sqlite.before-v8`) and a restore (`tymora.sqlite.before-restore-…`) stay until you remove them.
+Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`kavri.sqlite.before-v8`) and a restore (`kavri.sqlite.before-restore-…`) stay until you remove them.
 
 ### Import from another time tracker
 
-**Settings → Import time** reads a CSV file with one line for each piece of time. Detailed exports from Harvest, Toggl, Clockify, and Tymora's own Reports work.
+**Settings → Import time** reads a CSV file with one line for each piece of time. Detailed exports from Harvest, Toggl, Clockify, and Kavri's own Reports work.
 
 - You see what will be added before anything is saved, and can undo it right after.
 - Lines at the same time as an entry you already have are left out. Importing the same file again adds nothing.
@@ -102,28 +112,28 @@ Backups made earlier still hold what you delete until they are replaced, 14 days
 
 ### Behind Traefik
 
-Tymora has no HTTPS of its own, so let Traefik add it. Put this in `compose.override.yaml` next to `compose.yaml`, and change the address, network, and certificate resolver to yours:
+Kavri has no HTTPS of its own, so let Traefik add it. Put this in `compose.override.yaml` next to `compose.yaml`, and change the address, network, and certificate resolver to yours:
 
 ```yaml
 services:
-  tymora:
+  kavri:
     # Only Traefik can reach it. Docker Compose 2.24 or newer.
     ports: !reset []
     networks: [traefik]
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik
-      - traefik.http.routers.tymora.rule=Host(`tymora.example.com`)
-      - traefik.http.routers.tymora.entrypoints=websecure
-      - traefik.http.routers.tymora.tls.certresolver=letsencrypt
-      - traefik.http.services.tymora.loadbalancer.server.port=4170
+      - traefik.http.routers.kavri.rule=Host(`kavri.example.com`)
+      - traefik.http.routers.kavri.entrypoints=websecure
+      - traefik.http.routers.kavri.tls.certresolver=letsencrypt
+      - traefik.http.services.kavri.loadbalancer.server.port=4170
 
 networks:
   traefik:
     external: true
 ```
 
-- On a new server, make the first account with `docker compose run --rm tymora user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
+- On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
 - Give VS Code and the CLI the same `https://` address.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code and the CLI, which only send a device token. An `ipAllowList` does not.
@@ -137,7 +147,7 @@ npm install
 npm run server
 ```
 
-`TYMORA_DB`, `TYMORA_HOST`, and `TYMORA_PORT` change the database file, address, and port. Node prints a warning that its built-in SQLite is experimental. That is expected.
+`KAVRI_DB`, `KAVRI_HOST`, and `KAVRI_PORT` change the database file, address, and port. Node prints a warning that its built-in SQLite is experimental. That is expected.
 
 ## API
 
@@ -163,7 +173,7 @@ The docs also cover sign-in, devices, people, clients, projects, tasks, plans, t
 
 Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>` from a device, or a signed-in browser.
 
-- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `TYMORA_HOST`.
+- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`.
 - A device token reads and changes only its own person's time. It cannot manage devices, people, projects, or tasks.
 
 ## Record from VS Code
@@ -217,26 +227,26 @@ Install the command, then connect it with a token from **Devices** in the web ap
 npm install
 npm run build
 npm install -g ./apps/cli
-tymora connect
+kavri connect
 ```
 
 | Command | What it does |
 | --- | --- |
-| `tymora start` | Starts a timer for the git repo and branch you are in |
-| `tymora start Client call` | Starts a timer with your own label. `--branch` adds a branch |
-| `tymora start --task BOOK-12` | Starts a timer for a task. Works with your own label too |
-| `tymora tasks` | Lists tasks that are not done. The one on your branch comes first |
-| `tymora stop` | Stops it |
-| `tymora status` | Shows it |
-| `tymora note Fixed rounding` | Adds a note to your day |
+| `kavri start` | Starts a timer for the git repo and branch you are in |
+| `kavri start Client call` | Starts a timer with your own label. `--branch` adds a branch |
+| `kavri start --task BOOK-12` | Starts a timer for a task. Works with your own label too |
+| `kavri tasks` | Lists tasks that are not done. The one on your branch comes first |
+| `kavri stop` | Stops it |
+| `kavri status` | Shows it |
+| `kavri note Fixed rounding` | Adds a note to your day |
 
 - Starting a timer stops the last one.
 - A stopped timer waits in the daily review. It takes the place of recorded activity at the same time.
 - If the server cannot be reached, commands are saved and sent by the next one. `status` then ends with code 1. You can still pick a task this computer has seen before.
 - `--json` prints one JSON object. `--agent <name>` keeps an agent's timer and notes apart from yours.
-- Scripts can set `TYMORA_URL` and `TYMORA_TOKEN` instead of using `connect`.
+- Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`.
 
-The command links to this folder, so keep it. `npm run package -w @tymora/cli` makes a standalone file for another computer of the same kind.
+The command links to this folder, so keep it. `npm run package -w @kavri/cli` makes a standalone file for another computer of the same kind.
 
 ## How sessions work
 

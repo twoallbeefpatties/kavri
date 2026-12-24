@@ -1,4 +1,4 @@
-import { buildTimers, type NewMark } from "@tymora/core";
+import { buildTimers, type NewMark } from "@kavri/core";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ const work = (minutes: number) => {
 const kinds = () => marks.map((mark) => mark.kind);
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "tymora-state-"));
+  folder = mkdtempSync(join(tmpdir(), "kavri-state-"));
   path = join(folder, "state.json");
   now = 1_000 * MIN;
   marks = [];

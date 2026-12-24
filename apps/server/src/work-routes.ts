@@ -109,8 +109,8 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
       (request, response) => {
         const at = now();
-        response.header("content-disposition", `attachment; filename="tymora-export-${new Date(at).toISOString().slice(0, 10)}.json"`);
-        return { format: "tymora-export", version: 1, exportedAt: at, ...store.exportOf(me(request)) };
+        response.header("content-disposition", `attachment; filename="kavri-export-${new Date(at).toISOString().slice(0, 10)}.json"`);
+        return { format: "kavri-export", version: 1, exportedAt: at, ...store.exportOf(me(request)) };
       },
     );
 

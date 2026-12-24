@@ -109,10 +109,10 @@ export function DevicesPage({ api, now, onFail }: { api: Api; now: number; onFai
             <p>This token is shown only once, so copy it now.</p>
             <CopyText label="Device token" value={open.token} />
             <p>
-              <strong>VS Code:</strong> run <em>Tymora: Connect to Server</em> from the Command Palette and paste it.
+              <strong>VS Code:</strong> run <em>Kavri: Connect to Server</em> from the Command Palette and paste it.
             </p>
             <p>
-              <strong>Command line:</strong> run <code>tymora connect {location.origin}</code> and paste it.
+              <strong>Command line:</strong> run <code>kavri connect {location.origin}</code> and paste it.
             </p>
           </div>
         </Dialog>

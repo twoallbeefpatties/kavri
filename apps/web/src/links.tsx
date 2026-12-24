@@ -1,4 +1,4 @@
-import type { Links } from "@tymora/core";
+import type { Links } from "@kavri/core";
 import { Fragment, useState } from "react";
 import { To, useShared } from "./shared.js";
 import { choicesOf, find } from "./work.js";

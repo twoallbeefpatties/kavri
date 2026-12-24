@@ -1,4 +1,4 @@
-import { formatDuration, itemsOf, shortKey } from "@tymora/core";
+import { formatDuration, itemsOf, shortKey } from "@kavri/core";
 import { useState } from "react";
 import { fullDate, timesOf } from "./format.js";
 import { planImport, readCsv, spanOf, type CsvFile, type DateOrder, type ImportPlan, type SkipReason } from "./import.js";
@@ -49,7 +49,7 @@ export function ImportCard() {
     <section className="card">
       <h2>Import time</h2>
       <p>
-        Bring in time from a CSV file. Detailed exports from Harvest, Toggl, Clockify, and Tymora work, and so does your
+        Bring in time from a CSV file. Detailed exports from Harvest, Toggl, Clockify, and Kavri work, and so does your
         own file with a date, a project, and either hours or start and end times.
       </p>
       <label className="file">
@@ -259,7 +259,7 @@ function Preview(props: {
               </label>
             ) : (
               <p className="muted">
-                These projects are not in Tymora, so their time comes in without one: {namesOf(plan.missing)}
+                These projects are not in Kavri, so their time comes in without one: {namesOf(plan.missing)}
               </p>
             ))}
           {plan.entries.length > 0 && (

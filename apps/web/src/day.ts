@@ -9,7 +9,7 @@ import {
   type Range,
   type TimeEntry,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 import { linksOf } from "./work.js";
 
 export function shiftDay(date: Date, days: number): Date {

@@ -1,4 +1,4 @@
-import { shortKey } from "@tymora/core";
+import { shortKey } from "@kavri/core";
 import type { ToSettings } from "../messages.js";
 import { get, onClick, send, setText } from "./dom.js";
 
@@ -36,9 +36,9 @@ for (const key of ["fillLabel", "showTime", "recordCommits"] as const) {
   const box = get<HTMLInputElement>(key);
   box.addEventListener("change", () => send({ type: "set", key, value: box.checked }));
 }
-onClick("skip", "tymora.chooseSkippedRepos");
-onClick("change-server", "tymora.changeServer");
-onClick("connect", "tymora.connect");
-onClick("disconnect", "tymora.disconnect");
-onClick("log", "tymora.showLog");
+onClick("skip", "kavri.chooseSkippedRepos");
+onClick("change-server", "kavri.changeServer");
+onClick("connect", "kavri.connect");
+onClick("disconnect", "kavri.disconnect");
+onClick("log", "kavri.showLog");
 send({ type: "ready" });

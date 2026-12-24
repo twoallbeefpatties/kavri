@@ -354,7 +354,7 @@ it("serves docs that load nothing from other sites", async () => {
 });
 
 it("keeps saved marks when a database from before pauses is opened", () => {
-  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   const path = join(folder, "old.sqlite");
   try {
     const old = new DatabaseSync(path);
@@ -382,7 +382,7 @@ it("keeps saved marks when a database from before pauses is opened", () => {
 });
 
 it("keeps data after a restart and never writes the token to disk", () => {
-  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   try {
     const path = join(folder, "test.sqlite");
     const first = new Store(path);

@@ -1,4 +1,4 @@
-import { checkConnection, currentTimer, DiskQueue, loadTasks, sendMarks, type Connection, type CurrentTimer } from "@tymora/client";
+import { checkConnection, currentTimer, DiskQueue, loadTasks, sendMarks, type Connection, type CurrentTimer } from "@kavri/client";
 import {
   buildTimers,
   contextForTask,
@@ -10,7 +10,7 @@ import {
   type Timer,
   type TimerTask,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -18,12 +18,12 @@ import { configFolder, DEFAULT_URL, readConnection, saveConnection, savedTasks, 
 import { gitContext } from "./git.js";
 
 export const usage = `Usage:
-  tymora connect [url]      Save the server address and a device token
-  tymora start [label]      Start a timer, and stop the last one
-  tymora stop               Stop the timer
-  tymora status             Show the timer
-  tymora note <text>        Add a note to your day
-  tymora tasks              List tasks that are not done, the likeliest first
+  kavri connect [url]      Save the server address and a device token
+  kavri start [label]      Start a timer, and stop the last one
+  kavri stop               Stop the timer
+  kavri status             Show the timer
+  kavri note <text>        Add a note to your day
+  kavri tasks              List tasks that are not done, the likeliest first
 
 Without a label, start uses the git repo and branch you are in.
 
@@ -35,9 +35,9 @@ Options:
   --help            Show this help
 
 Settings (environment variables, used before saved ones):
-  TYMORA_URL     Server address  (default ${DEFAULT_URL})
-  TYMORA_TOKEN   Device token
-  TYMORA_HOME    Folder for the saved token and records waiting to upload
+  KAVRI_URL     Server address  (default ${DEFAULT_URL})
+  KAVRI_TOKEN   Device token
+  KAVRI_HOME    Folder for the saved token and records waiting to upload
 
 If the server cannot be reached, records are saved here and sent by the next command.`;
 
@@ -62,7 +62,7 @@ export async function run(args: string[], io: Io): Promise<number> {
     const message = error instanceof Error ? error.message : "Something went wrong";
     const wrong = error instanceof UsageError;
     if (json) io.out(JSON.stringify({ error: { code: wrong ? "usage" : "failed", message } }));
-    else io.err(`${message.split("\n").map(clean).join("\n")}${wrong ? "\nRun tymora --help to see how it works." : ""}`);
+    else io.err(`${message.split("\n").map(clean).join("\n")}${wrong ? "\nRun kavri --help to see how it works." : ""}`);
     return wrong ? 2 : 1;
   }
 }
@@ -76,9 +76,9 @@ async function dispatch(args: string[], io: Io): Promise<number> {
   }
   const text = words.join(" ").trim();
   if (values.branch !== undefined && (command !== "start" || !text)) {
-    throw new UsageError("--branch goes with a label: tymora start <label> --branch <name>");
+    throw new UsageError("--branch goes with a label: kavri start <label> --branch <name>");
   }
-  if (values.task !== undefined && command !== "start") throw new UsageError("--task goes with start: tymora start --task <key>");
+  if (values.task !== undefined && command !== "start") throw new UsageError("--task goes with start: kavri start --task <key>");
   const actor: Actor = values.agent === undefined ? { type: "person" } : { type: "agent", id: limit(values.agent, 200, "--agent") };
   const say = (data: object, lines: string[]) =>
     io.out(values.json ? JSON.stringify(data) : lines.map(clean).join("\n"));
@@ -101,11 +101,11 @@ async function dispatch(args: string[], io: Io): Promise<number> {
     case "note":
       return record(io, say, actor, { kind: "note", text: limit(text, 2000, "The note") });
     case "tasks":
-      if (text) throw new UsageError("tymora tasks takes no other words");
+      if (text) throw new UsageError("kavri tasks takes no other words");
       return listTasks(io, say);
     case "stop":
     case "status":
-      if (text) throw new UsageError(`tymora ${command} takes no other words`);
+      if (text) throw new UsageError(`kavri ${command} takes no other words`);
       return command === "stop" ? record(io, say, actor, { kind: "stop" }) : status(io, say, actor);
     case undefined:
       throw new UsageError(usage);
@@ -228,7 +228,7 @@ async function findTask(io: Io, key: string): Promise<TimerTask> {
   if (task) return task;
   throw new Error(
     online
-      ? `There is no task called ${key}. Run tymora tasks to see them.`
+      ? `There is no task called ${key}. Run kavri tasks to see them.`
       : `Could not get tasks from the server, and ${key} is not one this computer has seen. Start without --task, and link it in the web app.`,
   );
 }
@@ -257,10 +257,10 @@ function fromMarks(marks: NewMark[], actor: Actor): CurrentTimer {
 }
 
 async function connect(address: string, io: Io, say: Say): Promise<number> {
-  const url = address || io.env.TYMORA_URL || DEFAULT_URL;
+  const url = address || io.env.KAVRI_URL || DEFAULT_URL;
   const parsed = URL.canParse(url) ? new URL(url) : undefined;
   if (!parsed || !/^https?:$/.test(parsed.protocol)) {
-    throw new UsageError(`"${url}" is not a web address, such as https://tymora.example.com`);
+    throw new UsageError(`"${url}" is not a web address, such as https://kavri.example.com`);
   }
   if (parsed.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
     io.err("This address is not encrypted, so the token can be read on the way. Use HTTPS or a VPN.");
@@ -278,7 +278,7 @@ async function connect(address: string, io: Io, say: Say): Promise<number> {
 
 async function repoHere(folder: string): Promise<WorkContext> {
   const context = await gitContext(folder);
-  if (!context) throw new UsageError('This folder is not in a git repo. Give a label: tymora start "Client call"');
+  if (!context) throw new UsageError('This folder is not in a git repo. Give a label: kavri start "Client call"');
   return context;
 }
 
@@ -320,8 +320,8 @@ function saved(problem: Problem | undefined): string[] {
 }
 
 function explain(problem: Problem): string {
-  if (problem === "not_connected") return "Not connected to a server yet. Run tymora connect.";
-  if (problem === "unauthorized") return "The server did not accept the device token. Run tymora connect.";
+  if (problem === "not_connected") return "Not connected to a server yet. Run kavri connect.";
+  if (problem === "unauthorized") return "The server did not accept the device token. Run kavri connect.";
   return "Could not reach the server.";
 }
 

@@ -1,4 +1,4 @@
-import { dayRange, type Item } from "@tymora/core";
+import { dayRange, type Item } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import {
   chunksOf,
@@ -16,7 +16,7 @@ import { NOTHING } from "../src/work.js";
 
 const HOUR = 3_600_000;
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
-const item = (start: number, end: number, key = "github.com/zach/tymora", extra: object = {}): Item =>
+const item = (start: number, end: number, key = "github.com/zach/kavri", extra: object = {}): Item =>
   ({
     id: `${key}${start}`,
     status: "accepted",
@@ -63,7 +63,7 @@ describe("report rows", () => {
   const items = [
     item(at(21, 23), at(22, 1)),
     item(at(22, 9), at(22, 12), "Client call", { status: "draft", source: "timer" }),
-    item(at(22, 13), at(22, 14), undefined, { context: { key: "github.com/zach/tymora", branch: "main" } }),
+    item(at(22, 13), at(22, 14), undefined, { context: { key: "github.com/zach/kavri", branch: "main" } }),
     item(at(22, 15), at(22, 16), undefined, { status: "deleted" }),
   ];
 
@@ -75,7 +75,7 @@ describe("report rows", () => {
     const parts = partsOf(items, { start: at(21, 0), end: at(23, 0) });
     expect(rowsOf(parts, "key").map(({ key, total }) => [key, total / HOUR])).toEqual([
       ["Client call", 3],
-      ["github.com/zach/tymora", 3],
+      ["github.com/zach/kavri", 3],
     ]);
     expect(rowsOf(parts, "branch").map(({ branch, total }) => [branch, total / HOUR])).toEqual([
       [undefined, 3],

@@ -42,7 +42,7 @@ export function App() {
     // Blank for the moment it takes to find out who is signed in.
     if (!problem) return null;
     return (
-      <Screen title="Tymora is not answering">
+      <Screen title="Kavri is not answering">
         <Problem text={problem} />
         <button className="primary" disabled={busy} onClick={() => void load()}>
           Try again

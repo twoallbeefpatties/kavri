@@ -1,10 +1,10 @@
-import { sameActor, total, type Item, type Links, type Range, type TimeEntry } from "@tymora/core";
+import { sameActor, total, type Item, type Links, type Range, type TimeEntry } from "@kavri/core";
 import { dayOf, shiftDay } from "./day.js";
 import { dateText } from "./format.js";
 import { keyFrom } from "./week.js";
 import { linksOf, type Catalog } from "./work.js";
 
-/** Reads time out of a CSV file from Tymora or another time tracker. Uses no browser API. */
+/** Reads time out of a CSV file from Kavri or another time tracker. Uses no browser API. */
 
 /** Splits the text into cells. Cells in quotes can hold separators and new lines. */
 export function parseCsv(text: string): string[][] {
@@ -43,7 +43,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-/** Column names that Tymora, Harvest, Toggl, and Clockify use, the best first. Case, spaces, and signs do not matter. */
+/** Column names that Kavri, Harvest, Toggl, and Clockify use, the best first. Case, spaces, and signs do not matter. */
 const COLUMNS = {
   date: ["date", "startdate", "day"],
   start: ["start", "starttime", "startedat"],
@@ -96,7 +96,7 @@ export function readCsv(text: string): CsvFile | undefined {
   const seen = new Map<string, number>();
   const rows = lines.map((line): Row => {
     const cells: Row["cells"] = {};
-    // Tymora puts a quote in front of anything a spreadsheet could run.
+    // Kavri puts a quote in front of anything a spreadsheet could run.
     for (const [column, place] of places) cells[column] = (line[place] ?? "").replace(/^'(?=[=+\-@])/, "");
     const text = JSON.stringify(line);
     const times = seen.get(text) ?? 0;
@@ -112,7 +112,7 @@ export function readCsv(text: string): CsvFile | undefined {
   const monthFirst = pairs.some(([, second]) => second > 12);
   return {
     rows,
-    // Tymora's own file calls the person "Me", and the others are agents.
+    // Kavri's own file calls the person "Me", and the others are agents.
     people: rows.some(({ who }) => who === "Me") ? ["Me"] : [...new Set(rows.map(({ who }) => who).filter(Boolean))],
     unclear: pairs.length > 0 && !dayFirst && !monthFirst,
     order: dayFirst ? "dmy" : "mdy",

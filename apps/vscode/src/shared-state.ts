@@ -1,4 +1,4 @@
-import type { Timer } from "@tymora/core";
+import type { Timer } from "@kavri/core";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 

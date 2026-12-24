@@ -18,7 +18,7 @@ export function Screen({ title, children }: { title: string; children: ReactNode
 
 const TICKS = Array.from({ length: 60 }, (_, minute) => minute);
 
-/** Tymora's logo as a working clock. The bright arc is how much of this hour has gone. */
+/** Kavri's logo as a working clock. The bright arc is how much of this hour has gone. */
 function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -30,7 +30,7 @@ function Clock() {
   return (
     <div className="gate-side">
       <p className="brand">
-        <img src="/icon.svg" alt="" width="28" height="28" /> Tymora
+        <img src="/icon.svg" alt="" width="28" height="28" /> Kavri
       </p>
       <svg className="gate-clock" viewBox="-110 -110 220 220" aria-hidden="true">
         <circle className="face" r="106" />

@@ -1,5 +1,5 @@
-import type { Connection } from "@tymora/client";
-import type { TimerTask } from "@tymora/core";
+import type { Connection } from "@kavri/client";
+import type { TimerTask } from "@kavri/core";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,16 +11,16 @@ const TIMEOUT_MS = 5_000;
 export type Env = Record<string, string | undefined>;
 
 export function configFolder(env: Env): string {
-  if (env.TYMORA_HOME) return env.TYMORA_HOME;
-  if (process.platform === "win32" && env.APPDATA) return join(env.APPDATA, "tymora");
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "tymora");
+  if (env.KAVRI_HOME) return env.KAVRI_HOME;
+  if (process.platform === "win32" && env.APPDATA) return join(env.APPDATA, "kavri");
+  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "kavri");
 }
 
-/** TYMORA_URL and TYMORA_TOKEN win over the saved file, so scripts and agents can have their own token. */
+/** KAVRI_URL and KAVRI_TOKEN win over the saved file, so scripts and agents can have their own token. */
 export async function readConnection(env: Env): Promise<Connection | undefined> {
   const saved = await readSaved(configFolder(env));
-  const token = env.TYMORA_TOKEN || saved.token;
-  return token ? { url: env.TYMORA_URL || saved.url || DEFAULT_URL, token, timeoutMs: TIMEOUT_MS } : undefined;
+  const token = env.KAVRI_TOKEN || saved.token;
+  return token ? { url: env.KAVRI_URL || saved.url || DEFAULT_URL, token, timeoutMs: TIMEOUT_MS } : undefined;
 }
 
 export async function saveConnection(env: Env, { url, token }: Connection) {
@@ -65,6 +65,6 @@ async function readSaved(folder: string): Promise<Partial<Connection>> {
     return JSON.parse(text) ?? {};
   } catch {
     // The parser's own message can quote the file, and the file holds the token.
-    throw new Error(`${join(folder, "config.json")} is damaged. Run "tymora connect" to replace it.`);
+    throw new Error(`${join(folder, "config.json")} is damaged. Run "kavri connect" to replace it.`);
   }
 }

@@ -22,7 +22,7 @@ let cookies: Record<string, string>;
 let made = 0;
 
 beforeEach(async () => {
-  folder = mkdtempSync(join(tmpdir(), "tymora-erase-"));
+  folder = mkdtempSync(join(tmpdir(), "kavri-erase-"));
   store = new Store(join(folder, "db.sqlite"));
   app = await buildApp({ store, now: () => NOW });
   [zach, sam] = ["zach", "sam"].map((name) => store.createUser({ name, email: `${name}@x`, role: "user", passwordHash: "x" }, 1)!.id) as [string, string];
@@ -40,7 +40,7 @@ const device = async (who: string, url: string, payload: object) => {
   expect(reply.json().error).toBeUndefined();
 };
 const web = async (who: string, method: "GET" | "POST" | "PUT", url: string, payload?: object) => {
-  const reply = await app.inject({ method, url: `/v1${url}`, headers: { cookie: `tymora_session=${cookies[who]}` }, ...(payload && { payload }) });
+  const reply = await app.inject({ method, url: `/v1${url}`, headers: { cookie: `kavri_session=${cookies[who]}` }, ...(payload && { payload }) });
   return reply.json();
 };
 const person = { type: "person" };

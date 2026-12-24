@@ -1,4 +1,4 @@
-import type { NewEvent, WorkContext } from "@tymora/core";
+import type { NewEvent, WorkContext } from "@kavri/core";
 
 export const HEARTBEAT_MS = 60_000;
 

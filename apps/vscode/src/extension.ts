@@ -1,4 +1,4 @@
-import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, type Connection } from "@tymora/client";
+import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, type Connection } from "@kavri/client";
 import {
   contextForTask,
   dayRange,
@@ -16,12 +16,13 @@ import {
   type Timer,
   type TimerTask,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { OwnCommit } from "./commits.js";
 import { Git } from "./git.js";
+import { moveOldRecords, OLD_ID } from "./old-name.js";
 import { PAGE_COMMANDS, type FromPage } from "./messages.js";
 import { HEARTBEAT_MS, Recorder } from "./recorder.js";
 import { readSettings, saveSetting, serverUrl } from "./settings.js";
@@ -37,16 +38,16 @@ const IDLE_KEY = "idleMinutes";
 const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 export async function activate(extension: vscode.ExtensionContext) {
-  const log = vscode.window.createOutputChannel("Tymora", { log: true });
-  const status = vscode.window.createStatusBarItem("tymora.status", vscode.StatusBarAlignment.Right, 100);
-  status.name = "Tymora";
-  status.command = "tymora.menu";
+  const log = vscode.window.createOutputChannel("Kavri", { log: true });
+  const status = vscode.window.createStatusBarItem("kavri.status", vscode.StatusBarAlignment.Right, 100);
+  status.name = "Kavri";
+  status.command = "kavri.menu";
   // A higher number sits further left, so this is right beside the time.
-  const stopItem = vscode.window.createStatusBarItem("tymora.stop", vscode.StatusBarAlignment.Right, 100.1);
-  stopItem.name = "Tymora: Stop Timer";
+  const stopItem = vscode.window.createStatusBarItem("kavri.stop", vscode.StatusBarAlignment.Right, 100.1);
+  stopItem.name = "Kavri: Stop Timer";
   stopItem.text = "$(debug-stop) Stop";
   stopItem.tooltip = "Stop the timer";
-  stopItem.command = "tymora.stopTimer";
+  stopItem.command = "kavri.stopTimer";
 
   const folder = extension.globalStorageUri.fsPath;
   const events = new DiskQueue<NewEvent>(folder);
@@ -67,6 +68,8 @@ export async function activate(extension: vscode.ExtensionContext) {
     fromPage,
   );
   extension.subscriptions.push(log, status, stopItem, git, settingsPage);
+  const moved = await moveOldRecords(folder);
+  if (moved > 0) log.info(`Brought over ${moved} records that Tymora had not uploaded`);
   await events.open();
   await marks.open();
 
@@ -161,8 +164,8 @@ export async function activate(extension: vscode.ExtensionContext) {
     log.error("Could not save on this computer", error instanceof Error ? error.message : "");
     problem = {
       icon: "error",
-      text: "Tymora cannot save on this computer.",
-      fix: { title: "Show log", command: "tymora.showLog" },
+      text: "Kavri cannot save on this computer.",
+      fix: { title: "Show log", command: "kavri.showLog" },
     };
     render();
   }
@@ -189,7 +192,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       : {
           icon: "plug",
           text: "Not connected to a server yet. Time is kept on this computer.",
-          fix: { title: "Connect", command: "tymora.connect" },
+          fix: { title: "Connect", command: "kavri.connect" },
         };
     if (problem?.text !== before) {
       if (problem) log.warn(problem.text);
@@ -212,7 +215,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (refused) {
       log.warn(`The server refused ${refused}. They are kept on this computer.`);
       void vscode.window.showWarningMessage(
-        `Tymora's server refused ${refused} record(s). They are kept on this computer. After updating the server, run "Tymora: Retry Refused Activity".`,
+        `Kavri's server refused ${refused} record(s). They are kept on this computer. After updating the server, run "Kavri: Retry Refused Activity".`,
       );
     }
     const failed = results.find((result) => result.status !== "done");
@@ -233,7 +236,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       tracker.sync(running);
       if (unconfirmed !== undefined && running?.start !== unconfirmed) {
         void vscode.window.showWarningMessage(
-          "Tymora's server is not using the timer you started. Check that this computer's clock is right.",
+          "Kavri's server is not using the timer you started. Check that this computer's clock is right.",
         );
       }
       unconfirmed = undefined;
@@ -255,13 +258,13 @@ export async function activate(extension: vscode.ExtensionContext) {
       return {
         icon: "warning",
         text: "The server did not accept the device token. Time is kept on this computer.",
-        fix: { title: "Enter a new token", command: "tymora.connect" },
+        fix: { title: "Enter a new token", command: "kavri.connect" },
       };
     }
     return {
       icon: "cloud-offline",
       text: `${result.message ?? "Could not reach the server"}. Time is kept on this computer.`,
-      fix: { title: "Show log", command: "tymora.showLog" },
+      fix: { title: "Show log", command: "kavri.showLog" },
     };
   }
 
@@ -294,7 +297,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     sidebar.show(view);
     settingsPage.update();
     for (const [key, value] of [["mode", view.mode], ["paused", view.paused], ["running", !!view.running]] as const) {
-      void vscode.commands.executeCommand("setContext", `tymora.${key}`, value);
+      void vscode.commands.executeCommand("setContext", `kavri.${key}`, value);
     }
     const kept = `${waitingCount} waiting to upload${refusedCount ? `, ${refusedCount} refused` : ""}. Nothing is lost.`;
     status.tooltip = [
@@ -303,7 +306,7 @@ export async function activate(extension: vscode.ExtensionContext) {
         : stateText(view),
       problem ? `${problem.text} ${kept}` : refusedCount ? kept : "Everything is uploaded.",
     ].join("\n");
-    status.accessibilityInformation = { label: `Tymora, ${view.running ? "timer running" : stateText(view)}`, role: "button" };
+    status.accessibilityInformation = { label: `Kavri, ${view.running ? "timer running" : stateText(view)}`, role: "button" };
     if (view.running) stopItem.show();
     else stopItem.hide();
     drawStatus();
@@ -392,7 +395,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     });
     if (!text?.trim()) return;
     tracker.note(text.trim());
-    vscode.window.setStatusBarMessage("Tymora: note added", 3000);
+    vscode.window.setStatusBarMessage("Kavri: note added", 3000);
   }
 
   /** Runs before this moment counts as work, so it still knows when the person left. */
@@ -478,29 +481,29 @@ export async function activate(extension: vscode.ExtensionContext) {
     const choices: Choice[] = [
       ...(problem ? [{ label: `$(${problem.icon}) ${problem.fix.title}`, description: problem.text, command: problem.fix.command }] : []),
       view.running
-        ? { label: "$(debug-stop) Stop timer", description: statusLabel(view.running.context), command: "tymora.stopTimer" }
-        : { label: "$(play) Start a timer", description: view.here ? statusLabel(view.here) : "", command: "tymora.startTimer" },
-      ...(view.running ? [{ label: "$(play) Start another timer", description: "Stops this one", command: "tymora.startTimer" }] : []),
-      { label: "$(note) Add a note", command: "tymora.addNote" },
+        ? { label: "$(debug-stop) Stop timer", description: statusLabel(view.running.context), command: "kavri.stopTimer" }
+        : { label: "$(play) Start a timer", description: view.here ? statusLabel(view.here) : "", command: "kavri.startTimer" },
+      ...(view.running ? [{ label: "$(play) Start another timer", description: "Stops this one", command: "kavri.startTimer" }] : []),
+      { label: "$(note) Add a note", command: "kavri.addNote" },
       ...(automatic
         ? [
             view.paused
-              ? { label: "$(debug-continue) Resume recording", command: "tymora.resume" }
-              : { label: "$(debug-pause) Pause recording", command: "tymora.pause" },
+              ? { label: "$(debug-continue) Resume recording", command: "kavri.resume" }
+              : { label: "$(debug-pause) Pause recording", command: "kavri.pause" },
           ]
         : []),
       automatic
-        ? { label: "$(arrow-swap) Switch this device to manual", description: "Now automatic", command: "tymora.useManual" }
-        : { label: "$(arrow-swap) Switch this device to automatic", description: "Now manual", command: "tymora.useAutomatic" },
+        ? { label: "$(arrow-swap) Switch this device to manual", description: "Now automatic", command: "kavri.useManual" }
+        : { label: "$(arrow-swap) Switch this device to automatic", description: "Now manual", command: "kavri.useAutomatic" },
       {
         label: "$(checklist) Review today",
         description: view.toReview ? `${view.toReview} waiting` : "",
-        command: "tymora.reviewToday",
+        command: "kavri.reviewToday",
       },
-      { label: "$(gear) Device settings", command: "tymora.openSettings" },
+      { label: "$(gear) Device settings", command: "kavri.openSettings" },
     ];
     const choice = await vscode.window.showQuickPick(choices, {
-      title: "Tymora",
+      title: "Kavri",
       placeHolder: view.running ? `Timer running for ${nameOf(view.running.context)}` : stateText(view),
     });
     if (choice) await vscode.commands.executeCommand(choice.command);
@@ -559,24 +562,24 @@ export async function activate(extension: vscode.ExtensionContext) {
   async function changeServer() {
     const url = (
       await vscode.window.showInputBox({
-        title: "Address of your Tymora server",
+        title: "Address of your Kavri server",
         value: serverUrl(),
         prompt: "The device token is sent here, so use HTTPS or a VPN unless the server is on this computer.",
         ignoreFocusOut: true,
-        validateInput: (value) => (isWebAddress(value.trim()) ? undefined : "Enter a web address, such as https://tymora.example.com"),
+        validateInput: (value) => (isWebAddress(value.trim()) ? undefined : "Enter a web address, such as https://kavri.example.com"),
       })
     )?.trim();
     if (!url) return;
     if (url === serverUrl()) {
       // Closing without a word looks like the button did nothing.
       const enter = "Enter token";
-      const answer = await vscode.window.showInformationMessage(`Tymora already uses ${url}. To connect again, enter a device token.`, enter);
+      const answer = await vscode.window.showInformationMessage(`Kavri already uses ${url}. To connect again, enter a device token.`, enter);
       if (answer === enter) await connect();
       return;
     }
     // A token belongs to one server, so it must not be sent to the new one.
     await extension.secrets.delete(TOKEN_KEY);
-    await vscode.workspace.getConfiguration("tymora").update("serverUrl", url, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
     await connect();
   }
 
@@ -592,7 +595,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const url = serverUrl();
     const token = (
       await vscode.window.showInputBox({
-        title: "Connect to Tymora",
+        title: "Connect to Kavri",
         prompt: `Device token for ${url}. Make one in the web app, under Devices.`,
         password: true,
         ignoreFocusOut: true,
@@ -607,7 +610,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     }
     await extension.secrets.store(TOKEN_KEY, token);
     void upload();
-    if (check.status === "ok") void vscode.window.showInformationMessage(`Tymora is connected to ${url}.`);
+    if (check.status === "ok") void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
     else {
       void vscode.window.showWarningMessage(
         `Token saved, but not checked: ${check.message}. Time is kept on this computer until ${url} answers.`,
@@ -643,7 +646,7 @@ export async function activate(extension: vscode.ExtensionContext) {
   extension.subscriptions.push(
     { dispose: () => clearInterval(heartbeat) },
     { dispose: () => clearInterval(second) },
-    vscode.window.registerWebviewViewProvider("tymora.sidebar", sidebar),
+    vscode.window.registerWebviewViewProvider("kavri.sidebar", sidebar),
     vscode.window.onDidChangeWindowState(windowChanged),
     vscode.window.onDidChangeActiveTextEditor(contextChanged),
     vscode.window.onDidChangeActiveNotebookEditor(contextChanged),
@@ -654,38 +657,38 @@ export async function activate(extension: vscode.ExtensionContext) {
       if (change.key === TOKEN_KEY) void upload();
     }),
     vscode.workspace.onDidChangeConfiguration((change) => {
-      if (!change.affectsConfiguration("tymora")) return;
-      if (change.affectsConfiguration("tymora.trackingMode")) {
+      if (!change.affectsConfiguration("kavri")) return;
+      if (change.affectsConfiguration("kavri.trackingMode")) {
         if (readSettings().trackingMode === "manual") tracker.becameManual();
         else recorder.recordNow();
       }
-      if (change.affectsConfiguration("tymora.serverUrl")) {
+      if (change.affectsConfiguration("kavri.serverUrl")) {
         loaded = undefined;
         keepTasks([]);
         void upload();
       }
       contextChanged();
     }),
-    vscode.commands.registerCommand("tymora.connect", connect),
-    vscode.commands.registerCommand("tymora.disconnect", () => extension.secrets.delete(TOKEN_KEY)),
-    vscode.commands.registerCommand("tymora.retryRefused", async () => {
+    vscode.commands.registerCommand("kavri.connect", connect),
+    vscode.commands.registerCommand("kavri.disconnect", () => extension.secrets.delete(TOKEN_KEY)),
+    vscode.commands.registerCommand("kavri.retryRefused", async () => {
       await events.retryRefused();
       await marks.retryRefused();
       await upload();
     }),
-    vscode.commands.registerCommand("tymora.showLog", () => log.show()),
-    vscode.commands.registerCommand("tymora.menu", showMenu),
-    vscode.commands.registerCommand("tymora.startTimer", askAndStart),
-    vscode.commands.registerCommand("tymora.stopTimer", () => tracker.running && stopTimer()),
-    vscode.commands.registerCommand("tymora.addNote", addNote),
-    vscode.commands.registerCommand("tymora.pause", pause),
-    vscode.commands.registerCommand("tymora.resume", resume),
-    vscode.commands.registerCommand("tymora.useAutomatic", () => setMode("automatic")),
-    vscode.commands.registerCommand("tymora.useManual", () => setMode("manual")),
-    vscode.commands.registerCommand("tymora.reviewToday", reviewToday),
-    vscode.commands.registerCommand("tymora.openSettings", () => settingsPage.open()),
-    vscode.commands.registerCommand("tymora.chooseSkippedRepos", chooseSkippedRepos),
-    vscode.commands.registerCommand("tymora.changeServer", changeServer),
+    vscode.commands.registerCommand("kavri.showLog", () => log.show()),
+    vscode.commands.registerCommand("kavri.menu", showMenu),
+    vscode.commands.registerCommand("kavri.startTimer", askAndStart),
+    vscode.commands.registerCommand("kavri.stopTimer", () => tracker.running && stopTimer()),
+    vscode.commands.registerCommand("kavri.addNote", addNote),
+    vscode.commands.registerCommand("kavri.pause", pause),
+    vscode.commands.registerCommand("kavri.resume", resume),
+    vscode.commands.registerCommand("kavri.useAutomatic", () => setMode("automatic")),
+    vscode.commands.registerCommand("kavri.useManual", () => setMode("manual")),
+    vscode.commands.registerCommand("kavri.reviewToday", reviewToday),
+    vscode.commands.registerCommand("kavri.openSettings", () => settingsPage.open()),
+    vscode.commands.registerCommand("kavri.chooseSkippedRepos", chooseSkippedRepos),
+    vscode.commands.registerCommand("kavri.changeServer", changeServer),
   );
 
   function windowChanged(state: vscode.WindowState) {
@@ -701,6 +704,15 @@ export async function activate(extension: vscode.ExtensionContext) {
   render();
   windowChanged(vscode.window.state);
   void upload();
+  void offerToRemoveOld();
+}
+
+/** With both installed, the same work is recorded twice. */
+async function offerToRemoveOld() {
+  if (!vscode.extensions.getExtension(OLD_ID)) return;
+  const remove = "Uninstall Tymora";
+  const answer = await vscode.window.showWarningMessage("Tymora is now called Kavri, and both are installed. Uninstall the old one so your time is recorded once.", remove);
+  if (answer === remove) await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", OLD_ID);
 }
 
 function stateText({ mode, recording }: View): string {

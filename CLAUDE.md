@@ -1,4 +1,4 @@
-# Tymora
+# Kavri
 
 Self-hosted time tracker, built for dev work first. Personal project; Zach is the main user, developer, and tester.
 
@@ -7,12 +7,12 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 ## Commands
 
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
-- `docker compose up --build --detach` runs the server in the background, with its data in the `tymora_data` volume. This is the live copy. Never run `down --volumes` on it, and use another project name (`-p`) and `TYMORA_PORT` for tests.
-- Add devices in the web app. `docker compose run --rm tymora device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
+- `docker compose up --build --detach` runs the server in the background, with its data in the `kavri_data` volume. This is the live copy. Never run `down --volumes` on it, and use another project name (`-p`) and `KAVRI_PORT` for tests.
+- Add devices in the web app. `docker compose run --rm kavri device add <name>` does the same (`--for <email>` if there are several people), and `user add`, `user list`, and `user link <email>` manage people.
 - `npm run server -- device add <name>` works the same way without Docker. `npm run server` starts the server. These use the separate `data` folder.
-- `npm run dev -w @tymora/web` runs the page with live reload, using the server on port 4170.
-- `npm run package -w @tymora/cli` makes a standalone `apps/cli/dist/tymora` with Bun, fetched by `npx`.
-- `npm run package -w tymora-vscode` makes the installable `apps/vscode/dist/tymora.vsix`. Each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
+- `npm run dev -w @kavri/web` runs the page with live reload, using the server on port 4170.
+- `npm run package -w @kavri/cli` makes a standalone `apps/cli/dist/kavri` with Bun, fetched by `npx`.
+- `npm run package -w kavri-vscode` makes the installable `apps/vscode/dist/kavri.vsix`. Each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
 - Tests import the built packages, so run `npm run build` after changing `packages/`.
 
 ## Layout
@@ -66,13 +66,14 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - The web app signs in with a cookie. Devices use tokens, which cannot reach accounts, devices, people, or the catalog. The one thing they read about work is `GET /v1/timer-tasks`.
 - A start whose task is gone is saved without the task. Never refuse recorded time over a link.
 - Backups hold everyone's time. The server makes them each day and the command line at any time, but the web app only shows whether they work. Never let it read or download one. `backup.ts` must not open the database through `Store`, which upgrades it.
-- Zach hosts Tymora behind Traefik. Do not rely on fixed addresses or a direct connection.
+- Zach hosts Kavri behind Traefik. Do not rely on fixed addresses or a direct connection.
 - Check permissions with `permissionsOf`, not role names.
 - Records link the way "How everything connects" in the spec says, in the database and on screen. Change the spec first if a link has to change.
 - Review is a setting on a project, off by default, and never on tasks. Time that no project asks to review never needs an OK. Call it review, not approval, and call drafts "to accept".
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
 - A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
 - Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
+- Kavri was called Tymora until December 2026. The old name stays only where it finds data from then: `useOldName`, `OLD_COOKIE`, `OLD_LOOK_KEY`, `old-name.ts`, and `scripts/move-from-tymora.sh`.
 
 ## Known gaps
 
@@ -84,12 +85,11 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Notes and commits cannot be edited or deleted.
 - Commits are noticed only while VS Code is open, and a commit whose message was changed shows twice.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
-- Backups are encrypted only when `TYMORA_BACKUP_PASSWORD` is set, and nothing copies them to another computer.
+- Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and nothing copies them to another computer.
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
-- No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
+- No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.
 - VS Code keeps a window "active" for up to about 100 seconds after the last input, and longer during progress notifications, so sessions can end late. Check this in the two-week trial.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.
 - `@vscode/vsce` (packaging only) has a moderate `minimatch` advisory. The older 3.9.1 has high ones, so do not downgrade.
 - No `LICENSE` file yet. The decision is AGPL; add it before publishing.
-- The name overlaps with Tymora.io, a business tool with time tracking. Choose the public name before publishing.

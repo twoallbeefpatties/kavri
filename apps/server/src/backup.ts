@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, fsyncSync, openSync, readSync, renameSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Readable, Writable } from "node:stream";
 import { finished, pipeline } from "node:stream/promises";
@@ -66,13 +67,13 @@ export async function restore(path: string, from: Readable, now: Date, password?
   try {
     await pipeline(from, createWriteStream(incoming, { mode: 0o600 }));
     if (isSealed(incoming)) {
-      if (!password) throw new BackupError("That backup is encrypted. Set TYMORA_BACKUP_PASSWORD to its password. Nothing was changed.");
+      if (!password) throw new BackupError("That backup is encrypted. Set KAVRI_BACKUP_PASSWORD to its password. Nothing was changed.");
       renameSync(incoming, sealed);
       if (!(await unseal(sealed, incoming, password))) {
-        throw new BackupError("TYMORA_BACKUP_PASSWORD is not that backup's password, or the file is damaged. Nothing was changed.");
+        throw new BackupError("KAVRI_BACKUP_PASSWORD is not that backup's password, or the file is damaged. Nothing was changed.");
       }
     }
-    if (!startsLikeDatabase(incoming)) throw new BackupError("That is not a Tymora backup. Nothing was changed.");
+    if (!startsLikeDatabase(incoming)) throw new BackupError("That is not a Kavri backup. Nothing was changed.");
     const counts = withDatabase(incoming, check);
     flush(incoming);
     if (!existsSync(path)) {
@@ -90,6 +91,19 @@ export async function restore(path: string, from: Readable, now: Date, password?
   } finally {
     for (const end of ["", "-wal", "-shm", "-journal", ".sealed"]) rmSync(`${incoming}${end}`, { force: true });
   }
+}
+
+/** Kavri was called Tymora until December 2026. Renames a database from then, and returns true if there was one. */
+export function useOldName(path: string): boolean {
+  const old = join(dirname(path), "tymora.sqlite");
+  if (basename(path) !== "kavri.sqlite" || existsSync(path) || !existsSync(old)) return false;
+  try {
+    settle(old);
+  } catch {
+    throw new BackupError(`${old} is in use or damaged. Stop the old server, then try again. Nothing was changed.`);
+  }
+  renameSync(old, path);
+  return true;
 }
 
 /** Writes everything into the main file. SQLite allows it only when no other program has the database open. */
@@ -112,7 +126,7 @@ function check(db: DatabaseSync): Counts {
   try {
     db.exec("PRAGMA journal_mode = DELETE");
     const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version < 1 || !["devices", "events"].every((table) => hasTable(db, table))) throw no("That is not a Tymora backup.");
+    if (version < 1 || !["devices", "events"].every((table) => hasTable(db, table))) throw no("That is not a Kavri backup.");
     if (version > migrations.length) throw no("That backup was made by a newer version of the server. Update this one first.");
     const sound = db.prepare("PRAGMA integrity_check").get()?.integrity_check === "ok";
     if (!sound || db.prepare("PRAGMA foreign_key_check").get()) throw no("That backup is damaged.");

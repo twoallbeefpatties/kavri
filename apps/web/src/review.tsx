@@ -1,4 +1,4 @@
-import { formatDuration, type Item, type Range } from "@tymora/core";
+import { formatDuration, type Item, type Range } from "@kavri/core";
 import { useState } from "react";
 import { dayOf, shiftDay } from "./day.js";
 import { fullDate, shortDay } from "./format.js";

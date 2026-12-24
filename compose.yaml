@@ -1,21 +1,21 @@
-name: tymora
+name: kavri
 
 services:
-  tymora:
+  kavri:
     build: .
-    image: tymora
+    image: kavri
     restart: unless-stopped
     ports:
       # This computer only. The server has no HTTPS, so put a VPN or HTTPS proxy in front before opening it up.
-      - "127.0.0.1:${TYMORA_PORT:-4170}:4170"
+      - "127.0.0.1:${KAVRI_PORT:-4170}:4170"
     volumes:
       # A Docker volume, not a folder: SQLite is not safe on folders shared from macOS or Windows.
       - data:/data
-      # A volume too, unless .env sets TYMORA_BACKUP_FOLDER to a folder, such as ./backups. Finished files are safe there.
-      - ${TYMORA_BACKUP_FOLDER:-backups}:/backups
+      # A volume too, unless .env sets KAVRI_BACKUP_FOLDER to a folder, such as ./backups. Finished files are safe there.
+      - ${KAVRI_BACKUP_FOLDER:-backups}:/backups
     environment:
-      TYMORA_BACKUP_PASSWORD: ${TYMORA_BACKUP_PASSWORD:-}
-      TYMORA_BACKUP_KEEP: ${TYMORA_BACKUP_KEEP:-14}
+      KAVRI_BACKUP_PASSWORD: ${KAVRI_BACKUP_PASSWORD:-}
+      KAVRI_BACKUP_KEEP: ${KAVRI_BACKUP_KEEP:-14}
     init: true
     read_only: true
     cap_drop: [ALL]

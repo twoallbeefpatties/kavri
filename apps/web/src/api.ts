@@ -1,4 +1,4 @@
-import type { NewMark, Range, Review, TimeEntry, Timer } from "@tymora/core";
+import type { NewMark, Range, Review, TimeEntry, Timer } from "@kavri/core";
 import type { Catalog, Column, PersonHours, Plan, ProjectReview, SharedEntry, TimeOff } from "./work.js";
 
 export class SignedOutError extends Error {}

@@ -1,4 +1,4 @@
-import { formatDuration, shortKey } from "@tymora/core";
+import { formatDuration, shortKey } from "@kavri/core";
 import { useState, type ReactNode } from "react";
 import { Icon } from "./icons.js";
 import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";

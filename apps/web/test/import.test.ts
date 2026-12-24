@@ -1,4 +1,4 @@
-import type { Item } from "@tymora/core";
+import type { Item } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { parseCsv, planImport, readCsv, readLength, spanOf, type CsvFile } from "../src/import.js";
 import { csvOf, partsOf } from "../src/report.js";
@@ -107,7 +107,7 @@ it("leaves out what overlaps, is unreadable, empty, or not yet over, and counts 
   expect(result.covered).toBe(15 * 60_000);
 });
 
-it("reads Tymora's own file back, without agents or time to accept", () => {
+it("reads Kavri's own file back, without agents or time to accept", () => {
   const items = [
     existing(at(4, 9), at(4, 10), { context: { key: "github.com/z/app", branch: "-odd" }, projectId: "p", taskId: "t" }),
     existing(at(4, 11), at(4, 12), { id: "2", status: "draft" }),

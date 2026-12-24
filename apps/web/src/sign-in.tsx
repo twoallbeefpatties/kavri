@@ -62,7 +62,7 @@ export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
         <details>
           <summary>Lost your phone?</summary>
           <p>Use a recovery code. Without one, ask an owner to turn off two-factor for you under Team. If that is you, run this on the server:</p>
-          <pre>docker compose run --rm tymora user two-factor-off {waiting.email}</pre>
+          <pre>docker compose run --rm kavri user two-factor-off {waiting.email}</pre>
         </details>
       </Screen>
     );
@@ -101,7 +101,7 @@ export function SignIn({ api, notice, onDone }: Props & { notice: string }) {
       <details>
         <summary>Forgot your password?</summary>
         <p>Ask an owner of this server for a new link. If that is you, run this on the server:</p>
-        <pre>docker compose run --rm tymora user link you@example.com</pre>
+        <pre>docker compose run --rm kavri user link you@example.com</pre>
       </details>
     </Screen>
   );
@@ -111,12 +111,12 @@ export function SetUp({ api, allowed, onDone }: Props & { allowed: boolean }) {
   const { busy, problem, run } = useAction();
   if (!allowed) {
     return (
-      <Screen title="Set up Tymora">
+      <Screen title="Set up Kavri">
         <p>
-          The first account has to be made on the server's own computer. Open Tymora there, or run this and open the link
+          The first account has to be made on the server's own computer. Open Kavri there, or run this and open the link
           it shows:
         </p>
-        <pre>docker compose run --rm tymora user add you@example.com</pre>
+        <pre>docker compose run --rm kavri user add you@example.com</pre>
       </Screen>
     );
   }
@@ -138,7 +138,7 @@ export function SetUp({ api, allowed, onDone }: Props & { allowed: boolean }) {
         <label>
           Email
           <input name="email" type="email" autoComplete="username" maxLength={254} required />
-          <span className="sub">You sign in with it. Tymora never sends email.</span>
+          <span className="sub">You sign in with it. Kavri never sends email.</span>
         </label>
         <NewPassword />
         <Problem text={problem} />

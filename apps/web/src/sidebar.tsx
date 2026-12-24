@@ -18,7 +18,7 @@ export function Sidebar(props: { place: Place; look: Look; permissions: readonly
     <aside>
       <div className="side-head">
         <p className="brand">
-          <img src="/icon.svg" alt="" width="24" height="24" /> <span>Tymora</span>
+          <img src="/icon.svg" alt="" width="24" height="24" /> <span>Kavri</span>
         </p>
         <button className="icon quiet collapse" aria-label={toggle} title={toggle} onClick={() => props.onCollapse(!collapsed)}>
           <Icon name={collapsed ? "expand" : "collapse"} />

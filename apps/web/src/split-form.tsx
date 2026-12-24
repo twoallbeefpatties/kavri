@@ -1,4 +1,4 @@
-import { formatDuration, shortKey, type Item, type Links, type WorkContext } from "@tymora/core";
+import { formatDuration, shortKey, type Item, type Links, type WorkContext } from "@kavri/core";
 import { useState } from "react";
 import { nextClock } from "./day.js";
 import { timesOf } from "./format.js";

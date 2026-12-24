@@ -1,4 +1,4 @@
-import type { Draft, Item, Review, TimeEntry } from "@tymora/core";
+import type { Draft, Item, Review, TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { planSave, undoOf, type SavePlan } from "../src/day.js";
 import { blocksOf, gridOf, hoursShown, keyFrom, liveItems, recentRange, tonesOf, TONES, weekOf } from "../src/week.js";

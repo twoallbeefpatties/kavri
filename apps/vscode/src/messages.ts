@@ -1,20 +1,20 @@
-import type { WorkContext } from "@tymora/core";
+import type { WorkContext } from "@kavri/core";
 import type { Settings } from "./settings.js";
 import type { Mode, View } from "./view.js";
 
 /** The only commands a page may run. */
 export const PAGE_COMMANDS = [
-  "tymora.startTimer",
-  "tymora.stopTimer",
-  "tymora.pause",
-  "tymora.resume",
-  "tymora.reviewToday",
-  "tymora.connect",
-  "tymora.disconnect",
-  "tymora.showLog",
-  "tymora.openSettings",
-  "tymora.chooseSkippedRepos",
-  "tymora.changeServer",
+  "kavri.startTimer",
+  "kavri.stopTimer",
+  "kavri.pause",
+  "kavri.resume",
+  "kavri.reviewToday",
+  "kavri.connect",
+  "kavri.disconnect",
+  "kavri.showLog",
+  "kavri.openSettings",
+  "kavri.chooseSkippedRepos",
+  "kavri.changeServer",
 ] as const;
 export type PageCommand = (typeof PAGE_COMMANDS)[number];
 

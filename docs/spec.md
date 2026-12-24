@@ -1,10 +1,10 @@
-# Tymora spec
+# Kavri spec
 
 Dec 23, 2026 · @Zach
 
 ## Summary
 
-Tymora is a self-hosted time tracker that any device can connect to, built for developers first. It captures coding work automatically, then asks for a quick daily review instead of making people manage timers.
+Kavri is a self-hosted time tracker that any device can connect to, built for developers first. It captures coding work automatically, then asks for a quick daily review instead of making people manage timers.
 
 The core stays general, so freelance, study, or other uses can be added later as packs. Zach is the primary user, developer, and tester; it is a personal tool first. If it works well, his team at work may be the next group to use it.
 
@@ -230,7 +230,7 @@ Entries record whether a person or an agent did the work, and agent runs link to
 
 ## Web app plan
 
-The web app follows Harvest’s layout and feel, with Tymora’s own name, logo, and colors. Mint is the default color. The sidebar is Tymora’s own: grouped pages, the timer docked at the bottom, and a button that collapses it to icons.
+The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, and colors. Mint is the default color. The sidebar is Kavri’s own: grouped pages, the timer docked at the bottom, and a button that collapses it to icons.
 
 | Stage | Pages | Starts |
 | --- | --- | --- |
@@ -344,7 +344,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand |
 | Raw activity | Kept until the person chooses a number of days, so the trial loses nothing. Decide on a default of 30 days after it. Accepted entries stay until deleted, and activity stays until its time is accepted or deleted |
 | Private projects | Admins cannot see inside them, and v1 has no audit option. Any later option applies only to projects created after people are told |
-| Name | Tymora |
+| Name | Kavri |
 
 **Main risks**
 

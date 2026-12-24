@@ -72,8 +72,8 @@ export class SettingsPage implements vscode.Disposable {
   open() {
     if (this.#panel) return this.#panel.reveal();
     const panel = vscode.window.createWebviewPanel(
-      "tymora.settings",
-      "Tymora: This device",
+      "kavri.settings",
+      "Kavri: This device",
       vscode.ViewColumn.Active,
       pageOptions(this.#extensionUri),
     );

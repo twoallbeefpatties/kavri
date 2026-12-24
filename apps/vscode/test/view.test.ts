@@ -1,4 +1,4 @@
-import type { Draft, Review, TimeEntry } from "@tymora/core";
+import type { Draft, Review, TimeEntry } from "@kavri/core";
 import { expect, it } from "vitest";
 import { clock, contextFrom, dayView, statusLabel } from "../src/view.js";
 

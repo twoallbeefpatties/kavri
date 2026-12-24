@@ -7,7 +7,7 @@ import {
   type Item,
   type Range,
   type Review,
-} from "@tymora/core";
+} from "@kavri/core";
 import { shiftDay } from "./day.js";
 
 /** The seven days of a date's week, Monday first. */

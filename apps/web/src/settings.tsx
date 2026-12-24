@@ -50,7 +50,7 @@ export function SettingsPage({ look, onChange, onMe }: { look: Look; onChange: (
       <section className="card">
         <h2>Recording</h2>
         <p>
-          Automatic tracking or timers only is set on each device. In VS Code, open the Tymora sidebar and choose its
+          Automatic tracking or timers only is set on each device. In VS Code, open the Kavri sidebar and choose its
           settings. Add and remove devices in <a href="#devices">Devices</a>.
         </p>
         <IdleTime onMe={onMe} />

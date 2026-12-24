@@ -155,7 +155,7 @@ function BackupState() {
     <section className="card">
       <h2>Backups</h2>
       {!on ? (
-        <p>Daily backups are off. Set <code>TYMORA_BACKUP_KEEP</code> on the server to turn them on.</p>
+        <p>Daily backups are off. Set <code>KAVRI_BACKUP_KEEP</code> on the server to turn them on.</p>
       ) : (
         <>
           {failed || late ? (
@@ -169,7 +169,7 @@ function BackupState() {
             <span className="sub">
               {encrypted
                 ? "They are encrypted. Restoring one needs the backup password, so keep it somewhere other than this server."
-                : "They are not encrypted. Set TYMORA_BACKUP_PASSWORD on the server to change that."}
+                : "They are not encrypted. Set KAVRI_BACKUP_PASSWORD on the server to change that."}
               {" "}A backup on the same disk does not help if the disk fails, so keep a copy elsewhere too.
             </span>
           </p>

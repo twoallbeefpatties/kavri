@@ -1,4 +1,4 @@
-import { repoContext, type WorkContext } from "@tymora/core";
+import { repoContext, type WorkContext } from "@kavri/core";
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
 import { promisify } from "node:util";

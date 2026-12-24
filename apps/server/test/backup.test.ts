@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable, Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { backUp, restore } from "../src/backup.js";
+import { backUp, restore, useOldName } from "../src/backup.js";
 import { Daily, type DailyOptions } from "../src/daily.js";
 import { migrations, Store } from "../src/store.js";
 
@@ -25,8 +25,8 @@ const devices = (path = live) => {
 const from = (path: string) => Readable.from([readFileSync(path)]);
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "tymora-backup-"));
-  live = join(folder, "tymora.sqlite");
+  folder = mkdtempSync(join(tmpdir(), "kavri-backup-"));
+  live = join(folder, "live.sqlite");
   saved = join(folder, "saved.sqlite");
   store = new Store(live);
   addTime("before");
@@ -87,9 +87,9 @@ it("changes nothing when the backup is not a good one", async () => {
   const whole = readFileSync(saved);
   for (const [bytes, why] of [
     [readFileSync(newer), "newer version"],
-    [readFileSync(other), "not a Tymora backup"],
-    [Buffer.from("hello"), "not a Tymora backup"],
-    [Buffer.alloc(0), "not a Tymora backup"],
+    [readFileSync(other), "not a Kavri backup"],
+    [Buffer.from("hello"), "not a Kavri backup"],
+    [Buffer.alloc(0), "not a Kavri backup"],
     [whole.subarray(0, whole.length - 8192), "damaged"],
   ] as const) {
     await expect(restore(live, Readable.from([bytes]), NOW)).rejects.toThrow(why);
@@ -163,17 +163,17 @@ describe("every day", () => {
     await job.run();
     await job.run();
     writeFileSync(join(backups, "notes.txt"), "mine");
-    writeFileSync(join(backups, "tymora-2020-01-01.sqlite.old"), "mine");
-    writeFileSync(join(backups, "tymora-2026-01-01.sqlite.part"), "half");
+    writeFileSync(join(backups, "kavri-2020-01-01.sqlite.old"), "mine");
+    writeFileSync(join(backups, "kavri-2026-01-01.sqlite.part"), "half");
     expect(job.status()).toMatchObject({ on: true, encrypted: false, keep: 3, count: 1, failed: false });
     for (let i = 0; i < 4; i++) {
       now += DAY;
       await job.run();
     }
     expect(readdirSync(backups).sort()).toEqual([
-      "notes.txt", "tymora-2020-01-01.sqlite.old", "tymora-2026-01-07.sqlite", "tymora-2026-01-08.sqlite", "tymora-2026-01-09.sqlite",
+      "kavri-2020-01-01.sqlite.old", "kavri-2026-01-07.sqlite", "kavri-2026-01-08.sqlite", "kavri-2026-01-09.sqlite", "notes.txt",
     ]);
-    expect(devices(join(backups, "tymora-2026-01-09.sqlite"))).toEqual(["before"]);
+    expect(devices(join(backups, "kavri-2026-01-09.sqlite"))).toEqual(["before"]);
   });
 
   it("says when it fails, deletes nothing that day, and then catches up", async () => {
@@ -194,4 +194,20 @@ describe("every day", () => {
     await daily({ keep: 0 }).run();
     expect(existsSync(backups)).toBe(false);
   });
+});
+
+it("takes over a database from when Kavri was called Tymora, but not one in use", () => {
+  const old = join(folder, "tymora.sqlite");
+  const named = join(folder, "kavri.sqlite");
+  const before = new Store(old);
+  before.createDevice("old laptop");
+  expect(() => useOldName(named)).toThrow("Nothing was changed");
+  before.close();
+  expect(useOldName(named)).toBe(true);
+  expect(existsSync(old)).toBe(false);
+  expect(devices(named)).toEqual(["old laptop"]);
+  // One that is already there is never replaced.
+  new Store(old).close();
+  expect(useOldName(named)).toBe(false);
+  expect(devices(named)).toEqual(["old laptop"]);
 });

@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@tymora/core";
+import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { decide, gapChoices, linesOf, mergedEntry, nextClock, planMerge, splitItem } from "../src/day.js";
 

@@ -1,4 +1,4 @@
-import type { Item, Links, Range, TimeEntry } from "@tymora/core";
+import type { Item, Links, Range, TimeEntry } from "@kavri/core";
 import { dayOf } from "./day.js";
 import { dateText } from "./format.js";
 

@@ -1,4 +1,4 @@
-import { formatDuration, shortKey, total, type Item, type Range } from "@tymora/core";
+import { formatDuration, shortKey, total, type Item, type Range } from "@kavri/core";
 import { useLayoutEffect, useRef } from "react";
 import { clock, hourLabel, shortDay, timesOf } from "./format.js";
 import { useShared } from "./shared.js";

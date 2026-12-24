@@ -151,7 +151,7 @@ export function TeamPage({ api, me, onFail }: { api: Api; me: Me; onFail: (error
         <Dialog key="link" title={`Link for ${open.person.name}`} closeName="Done" onClose={() => setOpen(undefined)}>
           <div className="options">
             <p>
-              Send this to {open.person.name} yourself, since Tymora does not send email. They use it to choose their
+              Send this to {open.person.name} yourself, since Kavri does not send email. They use it to choose their
               password. It works once, for {open.person.status === "invited" ? "7 days" : "1 day"}.
             </p>
             <CopyText label="Password link" value={`${location.origin}/#join=${open.link}`} />

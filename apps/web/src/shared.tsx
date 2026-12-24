@@ -1,4 +1,4 @@
-import type { WorkContext } from "@tymora/core";
+import type { WorkContext } from "@kavri/core";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
 import { shiftDay } from "./day.js";

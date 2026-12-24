@@ -14,7 +14,7 @@ export interface Settings {
 
 /** Someone can type anything into settings.json, so values that make no sense fall back. */
 export function readSettings(): Settings {
-  const config = vscode.workspace.getConfiguration("tymora");
+  const config = vscode.workspace.getConfiguration("kavri");
   const repos: unknown = config.get("skipRepos");
   const remind = Number(config.get("remindAfterMinutes"));
   const away = config.get("whenAway");
@@ -32,14 +32,14 @@ export function readSettings(): Settings {
 /** The settings are "machine" scoped: no repo can change them, and Settings Sync leaves them alone. */
 export async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   try {
-    await vscode.workspace.getConfiguration("tymora").update(key, value, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration("kavri").update(key, value, vscode.ConfigurationTarget.Global);
   } catch (error) {
     void vscode.window.showErrorMessage(
-      `Tymora could not save that setting. ${error instanceof Error ? error.message : ""}`.trim(),
+      `Kavri could not save that setting. ${error instanceof Error ? error.message : ""}`.trim(),
     );
   }
 }
 
 export function serverUrl(): string {
-  return vscode.workspace.getConfiguration("tymora").get<string>("serverUrl", "").trim();
+  return vscode.workspace.getConfiguration("kavri").get<string>("serverUrl", "").trim();
 }

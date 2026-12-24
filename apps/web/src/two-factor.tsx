@@ -94,7 +94,7 @@ export function TwoFactorCard({ api, me, onMe, onFail }: { api: Api; me: Me; onM
                 <p>Enter this key in the app instead:</p>
                 <CopyText label="Setup key" value={open.secret} />
               </details>
-              <CodeField focus hint="The 6 digits the app shows for Tymora." />
+              <CodeField focus hint="The 6 digits the app shows for Kavri." />
               <Problem text={problem} />
               <p className="muted">Every other browser is signed out. Your devices stay connected.</p>
               <div className="buttons">

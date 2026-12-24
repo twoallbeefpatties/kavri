@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, shortKey, type Item } from "@tymora/core";
+import { dayRange, formatDuration, shortKey, type Item } from "@kavri/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { shiftDay, type TimeFields } from "./day.js";
 import { dateText } from "./format.js";

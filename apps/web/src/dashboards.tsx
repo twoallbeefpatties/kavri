@@ -1,4 +1,4 @@
-import { formatDuration } from "@tymora/core";
+import { formatDuration } from "@kavri/core";
 import { useState } from "react";
 import { WhoseTime } from "./clients.js";
 import { fullDate } from "./format.js";

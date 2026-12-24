@@ -8,7 +8,7 @@ import {
   type Timer,
   type TimerTask,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 
 export type Mode = "automatic" | "manual";
 

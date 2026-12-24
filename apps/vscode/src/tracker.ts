@@ -1,4 +1,4 @@
-import { defaultSessionOptions, type NewMark, type Timer, type WorkContext } from "@tymora/core";
+import { defaultSessionOptions, type NewMark, type Timer, type WorkContext } from "@kavri/core";
 import type { State } from "./shared-state.js";
 
 const MINUTE = 60_000;

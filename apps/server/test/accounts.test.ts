@@ -86,7 +86,7 @@ describe("the first account", () => {
 
   it("can be made once, and only from the server's own computer", async () => {
     const account = { name: "Eve", email: "eve@example.com", password: PASSWORD };
-    expect(code(await call("POST", "/auth/setup", { host: "tymora.example.com" }, account))).toEqual([403, "not_local"]);
+    expect(code(await call("POST", "/auth/setup", { host: "kavri.example.com" }, account))).toEqual([403, "not_local"]);
     expect(code(await call("POST", "/auth/setup", { "x-forwarded-for": "1.2.3.4" }, account))).toEqual([403, "not_local"]);
     expect((await call("GET", "/auth", { host: "evil.test:4170" })).json().canSetUp).toBe(false);
     const both = await Promise.all([1, 2].map(() => call("POST", "/auth/setup", {}, account)));
@@ -104,6 +104,14 @@ describe("the first account", () => {
 });
 
 describe("signing in", () => {
+  it("still knows a browser that signed in when Kavri was called Tymora", async () => {
+    const { cookie } = await setUp();
+    const old = { cookie: cookie.replace("kavri_session", "tymora_session") };
+    expect(old.cookie).not.toBe(cookie);
+    expect((await call("GET", "/auth", old)).json().me.name).toBe("Zach");
+    expect((await call("GET", "/devices", old)).statusCode).toBe(200);
+  });
+
   it("works with the right password, and says the same thing for every wrong one", async () => {
     await setUp();
     expect((await signIn("ZACH@example.com")).json().name).toBe("Zach");
@@ -285,7 +293,7 @@ it("a removed device cannot connect, and its time stays", async () => {
 });
 
 it("upgrades a database from before accounts, keeps a copy, and stores no secrets", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   const path = join(folder, "old.sqlite");
   try {
     const old = new DatabaseSync(path);

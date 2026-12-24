@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { draftsFrom, sameActor, type Actor, type TimeEntry } from "@tymora/core";
+import { draftsFrom, sameActor, type Actor, type TimeEntry } from "@kavri/core";
 import { draftsBetween, sessionsBetween, timersOf } from "./drafts.js";
 import { ApiError } from "./http.js";
 import { MAX_IDLE_MINUTES, type Person, type Store } from "./store.js";

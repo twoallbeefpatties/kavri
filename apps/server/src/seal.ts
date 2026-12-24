@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
  * An encrypted backup: a first line that says so, a salt, a nonce, the data (AES-256-GCM), and a 16-byte tag at
  * the end. The tag covers all of it, so a wrong password or a changed file is always noticed.
  */
-const MARK = Buffer.from("TYMORA-BACKUP-1\n");
+const MARK = Buffer.from("KAVRI-BACKUP-1\n");
 const SALT = 16;
 const NONCE = 12;
 const TAG = 16;

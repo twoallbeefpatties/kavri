@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { keyInBranch, type Links, type TimerTask, type WorkContext } from "@tymora/core";
+import { keyInBranch, type Links, type TimerTask, type WorkContext } from "@kavri/core";
 import { ApiError } from "./http.js";
 
 export const COLUMNS = ["todo", "doing", "review", "done"] as const;

@@ -1,17 +1,17 @@
 {
-  "name": "@tymora/cli",
+  "name": "@kavri/cli",
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "bin": { "tymora": "dist/tymora.js" },
+  "bin": { "kavri": "dist/kavri.js" },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --banner:js=\"#!/usr/bin/env node\" --outfile=dist/tymora.js",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --banner:js=\"#!/usr/bin/env node\" --outfile=dist/kavri.js",
     "typecheck": "tsc -p tsconfig.json",
-    "package": "npm run build && npx --yes bun@1.5.0 build --compile dist/tymora.js --outfile dist/tymora"
+    "package": "npm run build && npx --yes bun@1.5.0 build --compile dist/kavri.js --outfile dist/kavri"
   },
   "devDependencies": {
-    "@tymora/client": "0.0.1",
-    "@tymora/core": "0.0.1",
+    "@kavri/client": "0.0.1",
+    "@kavri/core": "0.0.1",
     "esbuild": "^0.28.2"
   }
 }

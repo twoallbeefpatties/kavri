@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, shortKey, type Commit, type Item, type Note, type Range, type Review } from "@tymora/core";
+import { dayRange, formatDuration, shortKey, type Commit, type Item, type Note, type Range, type Review } from "@kavri/core";
 import { shiftDay } from "./day.js";
 import { dateText, fullDate, shortDay } from "./format.js";
 import { weekOf } from "./week.js";

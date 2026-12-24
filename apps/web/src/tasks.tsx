@@ -1,4 +1,4 @@
-import { formatDuration, shortKey } from "@tymora/core";
+import { formatDuration, shortKey } from "@kavri/core";
 import { useState } from "react";
 import { dateText, initialsOf, shortDay } from "./format.js";
 import { Icon } from "./icons.js";

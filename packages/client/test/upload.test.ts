@@ -1,4 +1,4 @@
-import { uploadQueue, type NewEvent, type NewMark } from "@tymora/core";
+import { uploadQueue, type NewEvent, type NewMark } from "@kavri/core";
 import type { FastifyInstance } from "fastify";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -31,7 +31,7 @@ const upload = (from = queue, to = connection) => uploadQueue(from, (events) => 
 const stored = () => store.eventsBetween(null, 0, T0 * 2).map((item) => item.id.split(":")[1]);
 
 beforeEach(async () => {
-  folder = await mkdtemp(join(tmpdir(), "tymora-queue-"));
+  folder = await mkdtemp(join(tmpdir(), "kavri-queue-"));
   queue = new DiskQueue<NewEvent>(folder);
   await queue.open();
   store = new Store(":memory:");

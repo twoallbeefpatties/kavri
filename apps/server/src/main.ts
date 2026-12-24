@@ -5,7 +5,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { buildApp } from "./app.js";
 import { cleanEmail, isEmail } from "./access.js";
 import { Daily } from "./daily.js";
-import { BackupError, backUp, restore, type Counts } from "./backup.js";
+import { BackupError, backUp, restore, useOldName, type Counts } from "./backup.js";
 import { Store } from "./store.js";
 
 const usage = `Usage:
@@ -23,29 +23,35 @@ const usage = `Usage:
   server restore <file>         Replace the database with a backup. "-" reads it. Stop the server first
 
 Settings (environment variables):
-  TYMORA_DB     Database file   (default ./data/tymora.sqlite)
-  TYMORA_HOST   Listen address  (default 127.0.0.1, this computer only)
-  TYMORA_PORT   Port            (default 4170)
-  TYMORA_BACKUPS          Folder for the daily backups (default "backups" next to the database)
-  TYMORA_BACKUP_KEEP      How many daily backups to keep (default 14, 0 turns them off)
-  TYMORA_BACKUP_PASSWORD  Encrypts every backup. Needed to restore one, so keep a copy elsewhere`;
+  KAVRI_DB     Database file   (default ./data/kavri.sqlite)
+  KAVRI_HOST   Listen address  (default 127.0.0.1, this computer only)
+  KAVRI_PORT   Port            (default 4170)
+  KAVRI_BACKUPS          Folder for the daily backups (default "backups" next to the database)
+  KAVRI_BACKUP_KEEP      How many daily backups to keep (default 14, 0 turns them off)
+  KAVRI_BACKUP_PASSWORD  Encrypts every backup. Needed to restore one, so keep a copy elsewhere`;
 
 async function main(args: string[]) {
   const [command, action, ...rest] = args;
   if (command !== undefined && !["device", "user", "backup", "restore"].includes(command)) return fail(usage);
 
-  const port = Number(process.env.TYMORA_PORT ?? 4170);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("TYMORA_PORT must be a port number");
+  const port = Number(process.env.KAVRI_PORT ?? 4170);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("KAVRI_PORT must be a port number");
 
-  const keep = Number(process.env.TYMORA_BACKUP_KEEP || 14);
-  if (!Number.isInteger(keep) || keep < 0) return fail("TYMORA_BACKUP_KEEP must be a whole number, or 0 for no daily backups");
-  const password = process.env.TYMORA_BACKUP_PASSWORD || undefined;
-  if (password && password.length < 12) return fail("TYMORA_BACKUP_PASSWORD must have at least 12 characters");
+  const keep = Number(process.env.KAVRI_BACKUP_KEEP || 14);
+  if (!Number.isInteger(keep) || keep < 0) return fail("KAVRI_BACKUP_KEEP must be a whole number, or 0 for no daily backups");
+  const password = process.env.KAVRI_BACKUP_PASSWORD || undefined;
+  if (password && password.length < 12) return fail("KAVRI_BACKUP_PASSWORD must have at least 12 characters");
 
   // New files are readable by this user only. Has no effect on Windows.
   process.umask(0o077);
-  const path = resolve(process.env.TYMORA_DB ?? "data/tymora.sqlite");
+  const path = resolve(process.env.KAVRI_DB ?? "data/kavri.sqlite");
   mkdirSync(dirname(path), { recursive: true });
+  try {
+    if (useOldName(path)) console.error(`Renamed tymora.sqlite to ${path}`);
+  } catch (error) {
+    if (!(error instanceof BackupError)) throw error;
+    return fail(error.message);
+  }
   // These come before the database is opened, since opening it may upgrade it.
   if (command === "backup" || command === "restore") {
     const file = [action, ...rest].join(" ").trim();
@@ -72,7 +78,7 @@ async function main(args: string[]) {
   }
 
   const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
-  const folder = resolve(process.env.TYMORA_BACKUPS || join(dirname(path), "backups"));
+  const folder = resolve(process.env.KAVRI_BACKUPS || join(dirname(path), "backups"));
   let log: FastifyBaseLogger | undefined;
   const daily = new Daily({
     store,
@@ -90,7 +96,7 @@ async function main(args: string[]) {
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void app.close());
   try {
-    await app.listen({ host: process.env.TYMORA_HOST ?? "127.0.0.1", port });
+    await app.listen({ host: process.env.KAVRI_HOST ?? "127.0.0.1", port });
     daily.start();
   } catch (error) {
     await app.close();
@@ -103,16 +109,16 @@ const summary = (counts: Counts) =>
 
 /** Messages go to stderr, since the backup itself may be going to stdout. */
 async function makeBackup(path: string, file: string, password?: string) {
-  if (file === "-" && process.stdout.isTTY) return fail("Send it to a file, such as: server backup - > tymora-backup.sqlite");
+  if (file === "-" && process.stdout.isTTY) return fail("Send it to a file, such as: server backup - > kavri-backup.sqlite");
   const counts = await backUp(path, file === "-" ? process.stdout : resolve(file), password);
   console.error(
     `Backed up ${summary(counts)}. ` +
-      (password ? "It is encrypted with TYMORA_BACKUP_PASSWORD." : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
+      (password ? "It is encrypted with KAVRI_BACKUP_PASSWORD." : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
   );
 }
 
 async function restoreBackup(path: string, file: string, password?: string) {
-  if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < tymora-backup.sqlite");
+  if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < kavri-backup.sqlite");
   const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date(), password);
   // Brings an older backup up to date now, rather than when the server starts.
   new Store(path).close();
@@ -125,7 +131,7 @@ async function restoreBackup(path: string, file: string, password?: string) {
 function manageUsers(store: Store, action: string | undefined, value: string, port: number) {
   const showLink = (id: string) =>
     console.log(
-      `Open this once to choose a password. Change the start if you reach Tymora at another address.\n` +
+      `Open this once to choose a password. Change the start if you reach Kavri at another address.\n` +
         `http://127.0.0.1:${port}/#join=${store.createPasswordLink(id, Date.now())}`,
     );
   if (action === "add" && value) {

@@ -1,4 +1,4 @@
-import { formatDuration, shortKey, type WorkContext } from "@tymora/core";
+import { formatDuration, shortKey, type WorkContext } from "@kavri/core";
 import { useState } from "react";
 import { SHOW_IDLE_MS, type MergePlan } from "./day.js";
 import { timesOf } from "./format.js";

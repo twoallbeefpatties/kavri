@@ -1,4 +1,4 @@
-import type { Queue } from "@tymora/core";
+import type { Queue } from "@kavri/core";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 

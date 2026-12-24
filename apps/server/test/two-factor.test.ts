@@ -59,7 +59,7 @@ describe("two-factor sign-in", () => {
     expect((await enter()).statusCode).toBe(200);
 
     const { secret, link, codes } = await turnOn(zach);
-    expect(link).toBe(`otpauth://totp/Tymora%3Azach%40example.com?secret=${secret}&issuer=Tymora`);
+    expect(link).toBe(`otpauth://totp/Kavri%3Azach%40example.com?secret=${secret}&issuer=Kavri`);
     expect(new Set(codes).size).toBe(10);
     expect((await call("GET", "/auth", zach)).json().me).toMatchObject({ twoFactor: true, recoveryCodesLeft: 10 });
     expect((await call("GET", "/devices", other)).statusCode).toBe(401);

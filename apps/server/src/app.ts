@@ -9,7 +9,7 @@ import {
   type NewEvent,
   type NewMark,
   type TimeEntry,
-} from "@tymora/core";
+} from "@kavri/core";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { addAccountRoutes } from "./accounts.js";
 import type { BackupStatus } from "./daily.js";
@@ -207,15 +207,15 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
   await app.register(swagger, {
     openapi: {
       info: {
-        title: "Tymora API",
+        title: "Kavri API",
         version: "0.0.1",
         description:
-          "Times are UTC milliseconds since 1970.\n\n**Try it out** uses your real data. If you are signed in to Tymora in this browser, calls run as you. To call as a device, choose Authorize and enter its token.",
+          "Times are UTC milliseconds since 1970.\n\n**Try it out** uses your real data. If you are signed in to Kavri in this browser, calls run as you. To call as a device, choose Authorize and enter its token.",
       },
       tags: API_GROUPS.map(([name, description]) => ({ name, description })),
       components: { securitySchemes: {
           deviceToken: { type: "http", scheme: "bearer", description: "A device's token, shown once when you add it. It is forgotten when this page closes." },
-          signIn: { type: "apiKey", in: "cookie", name: "tymora_session", description: "Set when you sign in to Tymora in this browser. Leave this empty." },
+          signIn: { type: "apiKey", in: "cookie", name: "kavri_session", description: "Set when you sign in to Kavri in this browser. Leave this empty." },
         } },
     },
     transform: ({ schema, url }) => {
@@ -254,7 +254,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
 
   await app.register(swaggerUi, {
     routePrefix: "/docs",
-    theme: { title: "Tymora API" },
+    theme: { title: "Kavri API" },
     // The online validator would send the API description to another server.
     validatorUrl: false,
     uiConfig: { layout: "BaseLayout", docExpansion: "list", defaultModelsExpandDepth: -1 },
@@ -270,10 +270,10 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
     async (api) => {
       api.addHook("onRequest", async (request, reply) => {
         reply.header("cache-control", "no-store");
-        // A device token is sent on purpose. A cookie is not, so make sure that Tymora's own page is asking.
+        // A device token is sent on purpose. A cookie is not, so make sure that Kavri's own page is asking.
         const safe = request.method === "GET" || request.method === "HEAD" || request.headers.authorization !== undefined;
         if (!safe && fromAnotherSite(request)) {
-          throw new ApiError(403, "other_site", "Changes must come from Tymora's own page.");
+          throw new ApiError(403, "other_site", "Changes must come from Kavri's own page.");
         }
       });
       await addAccountRoutes(api, { store, now, requireCaller });
@@ -721,7 +721,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
         throw new ApiError(401, "unauthorized", "Sign in, or send a device token as 'Authorization: Bearer <token>'.");
       }
       if (request.method !== "GET" && fromAnotherSite(request)) {
-        throw new ApiError(403, "other_site", "Changes must come from Tymora's own page.");
+        throw new ApiError(403, "other_site", "Changes must come from Kavri's own page.");
       }
       if (found.renewed) reply.header("set-cookie", cookie(request, token, SIGN_IN_MS));
       reply.header("cache-control", "no-store");

@@ -39,14 +39,19 @@ export const errorBody = {
   },
 };
 
-const COOKIE = "tymora_session";
+const COOKIE = "kavri_session";
+/** From when Kavri was called Tymora. It can go once those sign-ins have ended, after January 2027. */
+const OLD_COOKIE = "tymora_session";
 
 export function readCookie(request: FastifyRequest): string | undefined {
-  for (const part of (request.headers.cookie ?? "").split(";")) {
-    const [name, value] = part.trim().split("=");
-    if (name === COOKIE && value) return value;
-  }
-  return undefined;
+  const find = (wanted: string) => {
+    for (const part of (request.headers.cookie ?? "").split(";")) {
+      const [name, value] = part.trim().split("=");
+      if (name === wanted && value) return value;
+    }
+    return undefined;
+  };
+  return find(COOKIE) ?? find(OLD_COOKIE);
 }
 
 /** Scripts cannot read it, and other sites cannot make the browser send it. */

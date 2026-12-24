@@ -12,7 +12,7 @@ export function page(webview: vscode.Webview, extensionUri: vscode.Uri, name: "s
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="${file("media", "webview.css")}">
-<title>Tymora</title>
+<title>Kavri</title>
 </head>
 <body class="${name}">
 ${body}

@@ -9,7 +9,7 @@ import {
   type TimeEntry,
   type Timer,
   type WorkContext,
-} from "@tymora/core";
+} from "@kavri/core";
 import { useState } from "react";
 import type { ProjectReview } from "./work.js";
 import { gapChoices, linesOf, type Line } from "./day.js";

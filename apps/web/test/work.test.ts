@@ -1,4 +1,4 @@
-import type { Item } from "@tymora/core";
+import type { Item } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { decide, mergedEntry, planMerge, planSave } from "../src/day.js";
 import { csvOf, linkRowsOf, partsOf } from "../src/report.js";

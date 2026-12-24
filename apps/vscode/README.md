@@ -1,26 +1,26 @@
-# Tymora for VS Code
+# Kavri for VS Code
 
-Tracks your time in VS Code, automatically or with timers, and sends it to your own Tymora server.
+Tracks your time in VS Code, automatically or with timers, and sends it to your own Kavri server.
 
 ## Install
 
 From the repo root, build the package:
 
 ```sh
-npm run package -w tymora-vscode
+npm run package -w kavri-vscode
 ```
 
-In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/tymora.vsix`. Then:
+In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/kavri.vsix`. Then:
 
-1. Set `tymora.serverUrl` if the server is not at `http://127.0.0.1:4170`.
-2. Open Tymora in your browser, go to **Devices**, and choose **Add device** to get a token.
-3. Run **Tymora: Connect to Server** and paste it.
+1. Set `kavri.serverUrl` if the server is not at `http://127.0.0.1:4170`.
+2. Open Kavri in your browser, go to **Devices**, and choose **Add device** to get a token.
+3. Run **Kavri: Connect to Server** and paste it.
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.
 
 ## Track time
 
-Each device uses one of two modes. Switch in the Tymora sidebar, the status bar menu, or the device settings.
+Each device uses one of two modes. Switch in the Kavri sidebar, the status bar menu, or the device settings.
 
 - **Automatic** records while you work. You can still start a timer for a call or other work, and it takes the place of recorded activity.
 - **Manual** records only while a timer you started is running. If you work for 10 minutes without one, it offers to start a timer from when you began.
@@ -33,7 +33,7 @@ A timer is the same one everywhere, so you can start it here and stop it with th
 
 ## Settings
 
-Run **Tymora: Device Settings**, or use the gear in the sidebar. They are also in VS Code's own settings under Tymora. They stay on this computer: Settings Sync does not copy them, and a repo cannot change them.
+Run **Kavri: Device Settings**, or use the gear in the sidebar. They are also in VS Code's own settings under Kavri. They stay on this computer: Settings Sync does not copy them, and a repo cannot change them.
 
 | Setting | Default |
 | --- | --- |
@@ -61,7 +61,7 @@ It never records code, file names, or paths.
 
 ## When uploads fail
 
-Records are saved on this computer first and removed only once the server confirms them. The status bar shows how many are waiting. Records the server refuses are kept too; **Tymora: Retry Refused Activity** sends them again.
+Records are saved on this computer first and removed only once the server confirms them. The status bar shows how many are waiting. Records the server refuses are kept too; **Kavri: Retry Refused Activity** sends them again.
 
 ## Limits
 

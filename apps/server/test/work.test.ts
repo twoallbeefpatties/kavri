@@ -26,7 +26,7 @@ let samId: string;
 
 const addPerson = (name: string, role: "owner" | "user") => {
   const user = store.createUser({ name, email: `${name}@example.com`, role, passwordHash: "x" }, now)!;
-  return [user.id, { cookie: `tymora_session=${store.signIn(user.id, now)}` }] as const;
+  return [user.id, { cookie: `kavri_session=${store.signIn(user.id, now)}` }] as const;
 };
 
 beforeEach(async () => {
@@ -315,9 +315,9 @@ describe("linking time", () => {
     ], now);
     await call("PUT", `/reviews/${WEEK}`, sam, { start: MONDAY, end: MONDAY + 7 * DAY });
     const reply = await call("GET", "/export", zach);
-    expect(reply.headers["content-disposition"]).toBe('attachment; filename="tymora-export-2026-01-05.json"');
+    expect(reply.headers["content-disposition"]).toBe('attachment; filename="kavri-export-2026-01-05.json"');
     const mine = reply.json();
-    expect(mine).toMatchObject({ format: "tymora-export", version: 1, person: { id: zachId, weeklyHours: 40 }, entries: [{ id: "zachs", projectId }], projects: [{ name: "Booking" }] });
+    expect(mine).toMatchObject({ format: "kavri-export", version: 1, person: { id: zachId, weeklyHours: 40 }, entries: [{ id: "zachs", projectId }], projects: [{ name: "Booking" }] });
     expect([mine.activity, mine.reviews]).toEqual([[], []]);
     expect(reply.body).not.toMatch(/sams|hash|password/i);
     const sams = (await call("GET", "/export", sam)).json();
@@ -506,7 +506,7 @@ describe("plans and time off", () => {
 });
 
 it("upgrades a database that has accounts and time, and changes none of it", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   const path = join(folder, "old.sqlite");
   try {
     const old = new DatabaseSync(path);
@@ -534,7 +534,7 @@ it("upgrades a database that has accounts and time, and changes none of it", asy
 });
 
 it("keeps every timer, note, and task link when commits are allowed", () => {
-  const folder = mkdtempSync(join(tmpdir(), "tymora-"));
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
   const path = join(folder, "old.sqlite");
   try {
     const old = new DatabaseSync(path);

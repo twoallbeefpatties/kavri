@@ -1,4 +1,4 @@
-import type { Actor, NewEvent, NewMark, Review, SendResult, Timer, TimerTask } from "@tymora/core";
+import type { Actor, NewEvent, NewMark, Review, SendResult, Timer, TimerTask } from "@kavri/core";
 
 const TIMEOUT_MS = 15_000;
 /** Errors about the records themselves. Any other failure may be temporary, so it is retried. */
@@ -42,7 +42,7 @@ export async function checkConnection(
   const reply = await request(connection, "v1/sessions?from=0&to=1", {});
   if ("status" in reply) return reply;
   if (reply.code === 200 && Array.isArray(reply.body?.sessions)) return { status: "ok" };
-  return { status: "unavailable", message: `That address does not look like a Tymora server (${reply.code})` };
+  return { status: "unavailable", message: `That address does not look like a Kavri server (${reply.code})` };
 }
 
 export interface CurrentTimer {

@@ -6,7 +6,7 @@ import { deleteOldActivity } from "./retention.js";
 
 const HOUR = 3_600_000;
 /** Only files with exactly these names are ever removed, so others can share the folder. */
-const NAME = /^tymora-(\d{4}-\d{2}-\d{2})\.(sqlite|backup)(\.part)?$/;
+const NAME = /^kavri-(\d{4}-\d{2}-\d{2})\.(sqlite|backup)(\.part)?$/;
 
 export interface BackupStatus {
   /** Off when none are kept. */
@@ -88,7 +88,7 @@ export class Daily {
     if (keep === 0) return;
     mkdirSync(folder, { recursive: true });
     if (!this.#files().some(({ day }) => day === today)) {
-      await backUp(path, join(folder, `tymora-${today}.${password ? "backup" : "sqlite"}`), password);
+      await backUp(path, join(folder, `kavri-${today}.${password ? "backup" : "sqlite"}`), password);
       log?.info(`Made the backup for ${today}`);
     }
     for (const { name } of this.#files().slice(keep)) rmSync(join(folder, name), { force: true });

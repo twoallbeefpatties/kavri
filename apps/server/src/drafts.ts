@@ -1,4 +1,4 @@
-import { buildSessions, buildTimers, draftsFrom, isClockAhead } from "@tymora/core";
+import { buildSessions, buildTimers, draftsFrom, isClockAhead } from "@kavri/core";
 import type { Person, Store } from "./store.js";
 
 const DAY = 86_400_000;

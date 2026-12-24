@@ -49,7 +49,7 @@ export function stepOf(secret: string, code: string, now: number, after: number)
 
 /** What the QR code holds. */
 export const setupLink = (secret: string, email: string) =>
-  `otpauth://totp/${encodeURIComponent(`Tymora:${email}`)}?secret=${secret}&issuer=Tymora`;
+  `otpauth://totp/${encodeURIComponent(`Kavri:${email}`)}?secret=${secret}&issuer=Kavri`;
 
 /** For a lost phone. Each works once. */
 export const newRecoveryCodes = () =>

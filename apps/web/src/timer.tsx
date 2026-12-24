@@ -1,4 +1,4 @@
-import { shortKey, type NewMark, type Timer, type WorkContext } from "@tymora/core";
+import { shortKey, type NewMark, type Timer, type WorkContext } from "@kavri/core";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { newId, type Api } from "./api.js";
 import { Icon } from "./icons.js";

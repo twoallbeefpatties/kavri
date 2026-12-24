@@ -1,4 +1,4 @@
-import type { Range } from "@tymora/core";
+import type { Range } from "@kavri/core";
 
 export const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 export const dateAndClock = new Intl.DateTimeFormat(undefined, {

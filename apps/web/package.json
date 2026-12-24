@@ -1,5 +1,5 @@
 {
-  "name": "@tymora/web",
+  "name": "@kavri/web",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
-    "@tymora/core": "0.0.1",
+    "@kavri/core": "0.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "uqr": "^0.1.3"

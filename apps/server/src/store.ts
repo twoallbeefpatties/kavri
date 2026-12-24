@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Mark, type NewEvent, type NewMark, type TimeEntry, type WorkContext } from "@tymora/core";
+import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Mark, type NewEvent, type NewMark, type TimeEntry, type WorkContext } from "@kavri/core";
 import { cleanEmail, type Role } from "./access.js";
 import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
@@ -540,7 +540,7 @@ export class Store {
 
   /** The token is returned once. Only its hash is stored. */
   createDevice(name: string, person: Person = null): { device: Device; token: string } {
-    const token = newToken("tymora");
+    const token = newToken("kavri");
     const device: Device = { id: randomUUID(), name, createdAt: Date.now(), lastSeenAt: null, revokedAt: null };
     this.#db
       .prepare("INSERT INTO devices (id, name, token_hash, created_at, user_id) VALUES (?, ?, ?, ?, ?)")

@@ -17,7 +17,7 @@ import { setupLink } from "./two-factor.js";
 const signedIn = [{ signIn: [] }];
 const time = { type: "integer" };
 const name = { ...text(100), pattern: "\\S", description: "Shown to other people on this server" };
-const email = { ...text(254), description: "Used to sign in. Tymora does not send email" };
+const email = { ...text(254), description: "Used to sign in. Kavri does not send email" };
 const newPassword = { type: "string", minLength: 12, maxLength: 200 };
 const oldPassword = text(200);
 const code = { ...text(40), description: "From the authenticator app, or a recovery code" };
