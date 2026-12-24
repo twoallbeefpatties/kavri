@@ -41,6 +41,11 @@ const body = `
   <div id="takes-over" class="muted">Automatic recording takes over again when you stop.</div>
 </section>
 
+<section id="gap" hidden>
+  <div id="gap-text"></div>
+  <div class="row"><button id="gap-same" class="quiet">Same work</button><button id="gap-call" class="quiet">A call</button><button id="gap-other" class="quiet">Other…</button><button id="gap-leave" class="link">Leave out</button></div>
+</section>
+
 <form id="note">
   <input id="note-text" maxlength="2000" autocomplete="off" aria-label="Add a note to your day" placeholder="Add a note">
   <button type="submit" class="quiet">Add</button>
@@ -53,7 +58,7 @@ const body = `
   <ul id="lines"></ul>
 </section>
 <button id="review" class="quiet wide">Review today</button>
-<div id="update" class="muted" hidden><span id="update-text"></span> <button id="update-show" class="link">Show</button></div>`;
+<div id="update" class="muted" hidden><span id="update-text"></span> <button id="update-show" class="link"></button></div>`;
 
 export class Sidebar implements vscode.WebviewViewProvider {
   readonly #extensionUri: vscode.Uri;

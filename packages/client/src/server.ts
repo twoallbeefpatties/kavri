@@ -49,6 +49,18 @@ export async function checkConnection(
   return { status: "unavailable", message: `That address does not look like a Kavri server (${reply.code})` };
 }
 
+/** Trades the one-time code from a link for a token of this device's own. */
+export async function useCode(url: string, code: string): Promise<{ token: string } | { problem: string }> {
+  const reply = await request({ url }, "v1/auth/device", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if ("status" in reply) return { problem: reply.status === "unauthorized" ? "That link was already used or has ended. Make a new one in the web app, under Devices" : reply.message };
+  if (reply.code === 200 && typeof reply.body?.token === "string") return { token: reply.body.token };
+  return { problem: `That address does not look like a Kavri server (${reply.code})` };
+}
+
 export interface CurrentTimer {
   /** Undefined when no timer is running. */
   running?: Timer;
@@ -139,7 +151,7 @@ export async function sendRepos(connection: Connection, repos: readonly RepoId[]
 export type Failure = Extract<SendResult, { status: "unauthorized" | "unavailable" }>;
 
 async function request(
-  { url, token, timeoutMs = TIMEOUT_MS, onClock, onRelease }: Connection,
+  { url, token, timeoutMs = TIMEOUT_MS, onClock, onRelease }: Omit<Connection, "token"> & { token?: string },
   path: string,
   init: RequestInit,
 ): Promise<Failure | { code: number; body: any }> {
@@ -147,7 +159,7 @@ async function request(
   try {
     const response = await fetch(new URL(path, url.endsWith("/") ? url : `${url}/`), {
       ...init,
-      headers: { ...init.headers, authorization: `Bearer ${token}` },
+      headers: { ...init.headers, ...(token !== undefined && { authorization: `Bearer ${token}` }) },
       // Never carry the token or activity to an address the user did not enter.
       redirect: "error",
       // In a browser, the token alone says who this is, not whoever is signed in there.

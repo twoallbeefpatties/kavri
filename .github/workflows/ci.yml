@@ -37,6 +37,24 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
 
+  # Packaged as in a release, so that a mistake shows before one. The file is kept for trying a change.
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @kavri/core -w @kavri/client && npm run package -w kavri-vscode
+      - run: node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kavri-vscode
+          path: apps/vscode/dist/kavri.vsix
+          retention-days: 14
+
   audit:
     runs-on: ubuntu-latest
     steps:

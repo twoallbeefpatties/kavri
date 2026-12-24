@@ -1,9 +1,11 @@
 import { SHORT_SILENCE_MS, WATCH_MS } from "./presence.js";
 import { defaultSessionOptions } from "./sessions.js";
 import type { NewMark, Timer } from "./timers.js";
+import type { Range } from "./review.js";
 import type { WorkContext } from "./types.js";
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 /** A longer break than this starts a new stretch of work, for the reminder to start a timer. */
 const BREAK_MS = 5 * MINUTE;
 /** Looking up the last input this late means that the computer slept, or that no window was open. */
@@ -14,6 +16,12 @@ const AWAY_MINUTES = defaultSessionOptions.idleTimeoutMs / MINUTE;
 /** What a tracker remembers. On one device, every VS Code window has to agree on it. */
 export interface TrackerState {
   paused: boolean;
+  /** When a pause ends by itself. Missing for one that lasts until the person resumes. */
+  pausedUntil?: number | undefined;
+  /** When a pause without an end began, until the person was reminded of it. */
+  pausedAt?: number | undefined;
+  /** Gaps the person decided on here, so they are not asked about again. */
+  settled?: Range[] | undefined;
   /** Activity was saved since recording was last paused, so there is a session to end. */
   recording: boolean;
   /** The person's timer as far as this device knows. The server's answer replaces it. */
@@ -88,7 +96,16 @@ export class Tracker {
   }
 
   get paused(): boolean {
-    return this.#state.paused;
+    const { paused, pausedUntil } = this.#state;
+    return paused && (pausedUntil === undefined || this.#options.now() < pausedUntil);
+  }
+
+  get pausedUntil(): number | undefined {
+    return this.paused ? this.#state.pausedUntil : undefined;
+  }
+
+  get settled(): readonly Range[] {
+    return this.#state.settled ?? [];
   }
 
   /** Starting a timer stops the last one. Returns when it started. */
@@ -108,19 +125,46 @@ export class Tracker {
     this.#mark(this.#options.now(), { kind: "note", text });
   }
 
-  pause() {
+  /** @param minutes how long, or until the person resumes */
+  pause(minutes?: number) {
     this.endSession("paused");
-    this.#update({ paused: true });
+    const now = this.#options.now();
+    const timed = minutes !== undefined;
+    this.#update({ paused: true, pausedUntil: timed ? now + minutes * MINUTE : undefined, pausedAt: timed ? undefined : now });
   }
 
   resume() {
-    this.#update({ paused: false });
+    this.#update({ paused: false, pausedUntil: undefined, pausedAt: undefined });
+  }
+
+  /** Whether the person has worked this long with recording paused, so they may have forgotten. Said once per pause. */
+  forgotPause(afterMinutes: number): boolean {
+    const { pausedAt, activeSince, lastActive } = this.#state;
+    const now = this.#options.now();
+    if (!this.paused || pausedAt === undefined || now - lastActive > BREAK_MS) return false;
+    if (now - Math.max(pausedAt, activeSince) < afterMinutes * MINUTE) return false;
+    this.#update({ pausedAt: undefined });
+    return true;
+  }
+
+  /**
+   * Counts a stretch that is over as a timer, without touching one that runs now. It keeps clear of both ends, since a
+   * timer that starts or stops at that very moment could otherwise end this one, or be ended by it.
+   */
+  add({ start, end }: Range, context: WorkContext, taskId?: string) {
+    this.#mark(start + 1, { kind: "start", context, ...(taskId && { taskId }) });
+    this.#mark(end - 1, { kind: "stop" });
+  }
+
+  /** The person said what a gap was, or that it was nothing. */
+  settle(gap: Range) {
+    this.#update({ settled: [...this.settled.filter(({ end }) => end > this.#options.now() - DAY), gap] });
   }
 
   /** Automatic recording was turned off, so earlier work is not a reason to remind anyone. */
   becameManual() {
     this.endSession("manual");
-    this.#update({ paused: false, freeSince: this.#options.now() });
+    this.#update({ paused: false, pausedUntil: undefined, pausedAt: undefined, freeSince: this.#options.now() });
   }
 
   /** Activity was saved. */

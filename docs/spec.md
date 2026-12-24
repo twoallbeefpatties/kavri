@@ -159,12 +159,13 @@ A break longer than the away limit ends the session at the last input, not when 
 - **A task or agent runs while the person is away:** VS Code calls a window active for as long as a task shows progress, if it started while the person was there. So activity also needs recent input
 - **Reading:** scrolling and moving the mouse count while VS Code is in front. VS Code itself only notices clicks and keys
 - **Reading or thinking without touching anything:** counts up to the away limit, then becomes a gap
-- **Calls and whiteboards:** look the same as being away. Use a timer, or fill the gap
+- **Calls and whiteboards:** look the same as being away. Use a timer, or fill the gap. VS Code's sidebar asks about the latest gap of 10 minutes to 4 hours: more of the same work, a call, something else, or nothing. It never asks in a popup, or about a gap made on purpose, and nothing counts until the person says so. The answer is saved as a timer that is over, so a device still only adds
 - **Another app:** joined on return if shorter than the idle time. A longer gap says whether the person was at the computer or away, for up to 2 hours after the last recorded work
 - **Sleep, a closed lid, or a locked screen:** the same away limit, counted from the last input. A computer that wakes by itself does not count as someone there
 - **Several windows or computers:** a computer left alone must not end a session that goes on elsewhere. Silence under 2 minutes is never a break, whatever one device says
 - **VS Code closes or crashes:** at most the last minute is lost. Nothing watched in the meantime, so the idle time decides whether the session goes on, and the gap says that VS Code was closed
 - **Recording turned off:** pausing, switching to timers only, or opening a skipped repo ends the session at that moment, and the gap says which it was. A row that starts right after says so too. The reason only explains: it never changes what counts
+- **A pause:** lasts until the person resumes, or for 30 or 60 minutes if they chose that. After 30 minutes of work in one that has no end, VS Code points it out once. It never resumes such a pause by itself
 - **Browser:** the same limits, for the sites a person chose. See Recording in a browser
 - **Offline:** signals and breaks wait on disk with their own times, and give the same result whenever they arrive
 - **Wrong clock:** the device compares its clock with the server's and warns when they are over 2 minutes apart. The timesheet lists what was set aside, by device. Times are never shifted silently
@@ -275,6 +276,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 
 - **Device keys:** each device creates a key pair when it is paired and signs its requests, so a stolen token is useless alone
 - **Device tokens, as built:** a token adds activity, timers, and notes. It cannot change or delete time, notes, or commits, and it reads its person's time only from the last two days, for the sidebar and the CLI
+- **Connecting VS Code:** the web app's link holds a code that works once, for 5 minutes, and never a token, since links end up in histories. Any page can open such a link, so VS Code names the address and asks first, or a stranger's page could have someone's time sent elsewhere
 - **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
@@ -478,6 +480,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. It is loaded from a folder, not from a store |
 | Agent tokens | A kind of their own, which ends by itself. They read 35 days, and act as the person only if that was allowed |
 | Looking for updates | Off by default, since it is the one thing the server would ask an outside service by itself |
+| Updating the VS Code extension | On a click, from Kavri's releases on GitHub. The server says which release it is, but never where to get it, or it could put any program on its people's computers |
 | Passkeys | Beside the password. Each needs the device to check its owner, so no code is asked for |
 | Time that ran long | Recorded time of 5 hours or more without a break says "Long: check this" until the person accepts, edits, or deletes it. It is still accepted by itself, since only a project that needs review asks for that. The 5 hours are a guess, to be set by real use |
 | Changing notes and commits | A note can be edited or deleted and a commit deleted, each with undo. The first text stays until it is deleted for good |

@@ -5,6 +5,7 @@
   "version": "0.0.1",
   "license": "AGPL-3.0-only",
   "publisher": "kavri",
+  "icon": "media/icon.png",
   "private": true,
   "type": "module",
   "main": "./dist/extension.cjs",
@@ -40,12 +41,22 @@
       { "command": "kavri.disconnect", "title": "Forget Device Token", "category": "Kavri" },
       { "command": "kavri.retryRefused", "title": "Retry Refused Activity", "category": "Kavri" },
       { "command": "kavri.showLog", "title": "Show Log", "category": "Kavri" },
-      { "command": "kavri.showUpdate", "title": "Show Releases in Browser", "category": "Kavri" }
+      { "command": "kavri.showUpdate", "title": "Show Releases in Browser", "category": "Kavri" },
+      { "command": "kavri.update", "title": "Update Extension", "category": "Kavri" },
+      { "command": "kavri.retry", "title": "Try to Upload Again", "category": "Kavri" }
+    ],
+    "keybindings": [
+      { "command": "kavri.startTimer", "key": "ctrl+alt+k t", "mac": "cmd+alt+k t", "when": "!kavri.running" },
+      { "command": "kavri.stopTimer", "key": "ctrl+alt+k t", "mac": "cmd+alt+k t", "when": "kavri.running" },
+      { "command": "kavri.addNote", "key": "ctrl+alt+k n", "mac": "cmd+alt+k n" },
+      { "command": "kavri.pause", "key": "ctrl+alt+k p", "mac": "cmd+alt+k p", "when": "kavri.mode == automatic && !kavri.paused" },
+      { "command": "kavri.resume", "key": "ctrl+alt+k p", "mac": "cmd+alt+k p", "when": "kavri.mode == automatic && kavri.paused" }
     ],
     "menus": {
       "view/title": [{ "command": "kavri.openSettings", "when": "view == kavri.sidebar", "group": "navigation" }],
       "commandPalette": [
         { "command": "kavri.stopTimer", "when": "kavri.running" },
+        { "command": "kavri.update", "when": "kavri.canUpdate" },
         { "command": "kavri.pause", "when": "kavri.mode == automatic && !kavri.paused" },
         { "command": "kavri.resume", "when": "kavri.mode == automatic && kavri.paused" },
         { "command": "kavri.useAutomatic", "when": "kavri.mode == manual" },

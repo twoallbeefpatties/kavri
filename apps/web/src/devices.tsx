@@ -6,12 +6,14 @@ import { Icon } from "./icons.js";
 import { Table } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
-type Open = { kind: "add" } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
+type For = "vscode" | "device" | "agent";
+type Open = { kind: "add" } | { kind: "link"; name: string; url: string } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
 
 export function DevicesPage({ api, now, release, onFail }: { api: Api; now: number; release: string | null; onFail: (error: unknown) => void }) {
   const [devices, setDevices] = useState<Device[]>();
   const [open, setOpen] = useState<Open>();
-  const [forAgent, setForAgent] = useState(false);
+  const [what, setWhat] = useState<For>("vscode");
+  const forAgent = what === "agent";
   const list = useAction(onFail);
   const form = useAction(onFail);
   const fetchList = list.run;
@@ -29,7 +31,7 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
       <div className="page-head">
         <h1>Devices</h1>
         <button className="primary" onClick={() => {
-            setForAgent(false);
+            setWhat("vscode");
             setOpen({ kind: "add" });
           }}>
           <Icon name="add" /> Add device
@@ -91,6 +93,10 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
               const name = field("name");
               const agent = forAgent ? { forPerson: field("forPerson") !== "", days: Number(field("days")) } : undefined;
               change(async () => {
+                if (open.kind === "add" && what === "vscode") {
+                  const { code } = await api.deviceCode(name);
+                  return { kind: "link", name, url: `vscode://kavri.kavri-vscode/connect?${new URLSearchParams({ url: location.origin, code })}` };
+                }
                 if (open.kind === "add") return { kind: "added", ...(await api.addDevice(name, agent)) };
                 await api.renameDevice(open.device.id, name);
               });
@@ -99,8 +105,9 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
             {open.kind === "add" && (
               <label>
                 For
-                <select value={forAgent ? "agent" : "device"} onChange={(event) => setForAgent(event.target.value === "agent")}>
-                  <option value="device">VS Code, the command line, or a browser</option>
+                <select value={what} onChange={(event) => setWhat(event.target.value as For)}>
+                  <option value="vscode">VS Code</option>
+                  <option value="device">The command line, or a browser</option>
                   <option value="agent">An AI agent</option>
                 </select>
               </label>
@@ -110,7 +117,7 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
               <input
                 name="name"
                 defaultValue={open.kind === "rename" ? open.device.name : ""}
-                placeholder={open.kind === "add" && forAgent ? "claude" : "Laptop, VS Code"}
+                placeholder={open.kind !== "add" || what === "vscode" ? "Laptop, VS Code" : forAgent ? "claude" : "Laptop, command line"}
                 maxLength={100}
                 autoComplete="off"
                 required
@@ -141,10 +148,36 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
             <Problem text={form.problem} />
             <div className="buttons">
               <button className="primary" disabled={form.busy}>
-                {open.kind === "add" ? "Add device" : "Save"}
+                {open.kind === "rename" ? "Save" : what === "vscode" ? "Continue" : "Add device"}
               </button>
             </div>
           </form>
+        </Dialog>
+      )}
+      {open?.kind === "link" && (
+        <Dialog
+          key="link"
+          title={`Connect ${open.name}`}
+          closeName="Done"
+          onClose={() => {
+            setOpen(undefined);
+            void load();
+          }}
+        >
+          <div className="options">
+            <p>
+              This opens VS Code, which asks you before it connects. The Kavri extension has to be installed there. The link works once, for 5 minutes.
+            </p>
+            <Problem text={form.problem} />
+            <div className="buttons">
+              <a className="button primary" href={open.url}>
+                Open VS Code
+              </a>
+              <button disabled={form.busy} onClick={() => change(async () => ({ kind: "added", ...(await api.addDevice(open.name)) }))}>
+                Use a token instead
+              </button>
+            </div>
+          </div>
         </Dialog>
       )}
       {open?.kind === "added" && (

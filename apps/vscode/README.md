@@ -4,15 +4,16 @@ Tracks your time in VS Code, automatically or with timers, and sends it to your 
 
 ## Install
 
-Get `kavri-vscode-….vsix` from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. In VS Code, run **Extensions: Install from VSIX...** and pick it. Do the same to update: the sidebar says when it is old.
+Get `kavri-vscode-….vsix` from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. In VS Code, run **Extensions: Install from VSIX...** and pick it. To update later, choose **Install** in the sidebar when it says a newer version is out. It comes from the same releases on GitHub.
 
 To build it instead, run `npm install` and `npm run package -w kavri-vscode` from the repo root, and pick `apps/vscode/dist/kavri.vsix`.
 
 Then:
 
-1. Set `kavri.serverUrl` if the server is not at `http://127.0.0.1:4170`.
-2. Open Kavri in your browser, go to **Devices**, and choose **Add device** to get a token.
-3. Run **Kavri: Connect to Server** and paste it.
+1. Open Kavri in your browser, go to **Devices**, and choose **Add device**.
+2. Choose **Open VS Code**. VS Code shows the address and asks before it connects.
+
+The link works once, for 5 minutes. If it does not open VS Code, choose **Use a token instead**, set `kavri.serverUrl` to your server's address, run **Kavri: Connect to Server**, and paste the token.
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.
 
@@ -24,6 +25,18 @@ Each device uses one of two modes. Switch in the Kavri sidebar, the status bar m
 - **Manual** records only while a timer you started is running. If you work for 10 minutes without one, it offers to start a timer from when you began.
 
 The status bar shows the current session or timer. Click it for a menu to start, stop, pause, add a note, or review the day. The sidebar has the same, plus today's list with a button to start any of it again.
+
+**Pause** stops automatic recording until you resume, or for 30 minutes or an hour. If you work for half an hour in a pause that has no end, it reminds you once.
+
+When automatic mode finds a gap of 10 minutes to 4 hours, the sidebar asks about it: **Same work**, **A call**, **Other…**, or **Leave out**. Nothing is added until you choose.
+
+| Keys | |
+| --- | --- |
+| `Ctrl+Alt+K` then `T` | Start or stop a timer |
+| `Ctrl+Alt+K` then `N` | Add a note |
+| `Ctrl+Alt+K` then `P` | Pause or resume recording |
+
+On a Mac, use `Cmd+Option+K`.
 
 You can start a timer for a task from the board. **Start Timer** lists the ones that are not done, with the one on your branch first, and in manual mode the sidebar has a list to choose from. The last tasks seen can be chosen while the server is out of reach.
 

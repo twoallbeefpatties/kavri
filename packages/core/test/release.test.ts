@@ -17,6 +17,7 @@ describe("releases", () => {
     expect(updateFor("the extension", "0.2.0", "0.3.0")).toEqual({
       text: "Version 0.3.0 of the extension is out. You have 0.2.0.",
       url: "https://github.com/twoallbeefpatties/kavri/releases/tag/v0.3.0",
+      release: "0.3.0",
     });
     expect(updateFor("the extension", "0.3.0", "0.2.0")?.text).toBe("The server has version 0.2.0, older than the extension (0.3.0). Update the server.");
     for (const [own, server] of [["0.2.0", "0.2.0"], ["0.0.1", "0.3.0"], ["0.2.0", undefined], ["0.2.0", "<b>9.9.9"]] as const) {

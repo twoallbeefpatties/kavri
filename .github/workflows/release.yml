@@ -121,6 +121,7 @@ jobs:
       - run: npm ci
       - run: node scripts/set-release.mjs "$TAG"
       - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser -w @kavri/cli && npm run package -w kavri-vscode
+      - run: node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix "$TAG"
       - name: Name them after the release
         run: |
           mv apps/vscode/dist/kavri.vsix "kavri-vscode-${TAG#v}.vsix"

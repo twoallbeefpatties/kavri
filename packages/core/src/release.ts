@@ -3,6 +3,9 @@ export const RELEASES = "https://github.com/twoallbeefpatties/kavri/releases";
 
 export const releasePage = (release: string) => `${RELEASES}/tag/v${release}`;
 
+/** The VS Code extension of a release. Made from a checked version, never from an address that someone sends. */
+export const extensionFile = (release: string) => `${RELEASES}/download/v${release}/kavri-vscode-${release}.vsix`;
+
 const FORM = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
 /** A published version, such as "1.2.3". Copies built from source are 0.0.x, which says nothing about their age. */
@@ -26,6 +29,8 @@ export interface Update {
   text: string;
   /** Where to get it. */
   url: string;
+  /** The release the client can move to. Missing when it is the server that is old. */
+  release?: string;
 }
 
 /**
@@ -37,7 +42,7 @@ export function updateFor(what: string, own: string | undefined, server: string 
   const mine = releaseOf(own);
   const theirs = releaseOf(server);
   if (!mine || !theirs) return undefined;
-  if (isNewer(theirs, mine)) return { text: `Version ${theirs} of ${what} is out. You have ${mine}.`, url: releasePage(theirs) };
+  if (isNewer(theirs, mine)) return { text: `Version ${theirs} of ${what} is out. You have ${mine}.`, url: releasePage(theirs), release: theirs };
   if (isNewer(mine, theirs)) return { text: `The server has version ${theirs}, older than ${what} (${mine}). Update the server.`, url: releasePage(mine) };
   return undefined;
 }

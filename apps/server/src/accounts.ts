@@ -12,6 +12,7 @@ import {
   type Role,
 } from "./access.js";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import { Pairing } from "./pairing.js";
 import { PasskeyRefused, Passkeys, siteOf } from "./passkeys.js";
 import { GitHubError, type GitHub } from "./github.js";
 import { CalendarError, calendarUrl, type Calendars } from "./calendar.js";
@@ -142,6 +143,7 @@ interface Options {
 export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github, release }: Options) {
   const throttle = new Throttle();
   const passkeys = new Passkeys(store);
+  const pairing = new Pairing();
   /** The log says why, or nobody could find out what a device or password manager does differently. */
   const orRefuse = async <T>(request: FastifyRequest, status: number, code: string, message: string, work: Promise<T>): Promise<T> => {
     try {
@@ -308,6 +310,27 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       if (!user) throw new ApiError(...wrong);
       if (user.status !== "active") throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
       return begin(request, reply, user);
+    },
+  );
+
+  api.post<{ Body: { code: string } }>(
+    "/auth/device",
+    {
+      schema: {
+        summary: "Trade a one-time code for a new device's token",
+        description: "The code comes from `POST /v1/devices/code`. It works once, for 5 minutes.",
+        body: body({ code: text(200) }),
+        response: { 200: body({ name, token: { type: "string" } }), "4xx": errorBody },
+      },
+    },
+    (request) => {
+      const waiting = pairing.use(request.body.code, now());
+      // The account may have been turned off or removed since.
+      if (!waiting || store.user(waiting.person)?.status !== "active") {
+        throw new ApiError(401, "bad_code", "That link was already used or has ended. Make a new one in the web app, under Devices.");
+      }
+      const { token } = store.createDevice(waiting.name, waiting.person);
+      return { name: waiting.name, token };
     },
   );
 
@@ -686,6 +709,20 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         const added = store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null);
         return { ...added, device: { lastRecordedAt: null, regular: false, ...added.device } };
       },
+    );
+
+    own.post<{ Body: { name: string } }>(
+      "/devices/code",
+      {
+        schema: {
+          summary: "Get a one-time code that adds a device, for a link that opens VS Code",
+          description: "The device is added when the code is used. A new code ends your last one.",
+          security: signedIn,
+          body: body({ name }),
+          response: { 200: body({ code: { type: "string" }, expiresAt: time }), "4xx": errorBody },
+        },
+      },
+      (request) => pairing.start(userId(request), request.body.name.trim(), now()),
     );
 
     own.put<{ Params: { id: string }; Body: { name: string } }>(

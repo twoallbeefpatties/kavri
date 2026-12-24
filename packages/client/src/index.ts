@@ -10,6 +10,7 @@ export {
   sendMarks,
   sendRepos,
   tokenRights,
+  useCode,
   type Connection,
   type CurrentTimer,
   type Failure,

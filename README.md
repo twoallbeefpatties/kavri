@@ -166,7 +166,7 @@ docker compose pull && docker compose up --detach
 
 An owner can turn on **Settings → Server → Look for new versions**. The server then asks GitHub once a day, and the timesheet says when a newer release is ready. It is off by default. GitHub is told nothing about your server, but sees the internet address it asks from.
 
-The extensions and the `kavri` command compare themselves with your server, and ask nobody else. VS Code's sidebar, the browser button, and `kavri status` say when they or the server are old. Copies built from source have no version to compare.
+The extensions and the `kavri` command compare themselves with your server, and ask nobody else. VS Code's sidebar, the browser button, and `kavri status` say when they or the server are old. In VS Code, **Install** then gets the matching version from GitHub. Copies built from source have no version to compare.
 
 Update the server first, then the rest.
 

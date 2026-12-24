@@ -48,6 +48,32 @@ test.describe("dialogs open and close", () => {
   }
 });
 
+test("VS Code is connected with a link that works once, or with a token", async ({ page, open, server }) => {
+  await open("devices");
+  await page.getByRole("button", { name: "Add device" }).first().click();
+  const dialog = page.locator("dialog");
+  await dialog.getByLabel("Name").fill("work laptop");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const link = new URL((await dialog.getByRole("link", { name: "Open VS Code" }).getAttribute("href"))!);
+  expect(link.href).toMatch(/^vscode:\/\/kavri\.kavri-vscode\/connect\?/);
+  expect(link.searchParams.get("url")).toBe(server.url);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/link.png` });
+  const reply = await fetch(`${server.url}/v1/auth/device`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: link.searchParams.get("code") }),
+  });
+  expect(await reply.json()).toMatchObject({ name: "work laptop" });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("row", { name: /work laptop/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add device" }).first().click();
+  await dialog.getByLabel("Name").fill("other");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("button", { name: "Use a token instead" }).click();
+  await expect(dialog.getByLabel("Device token")).toHaveValue(/^kavri_/);
+});
+
 test("an AI agent gets its own token, which says what it may do", async ({ page, open, server }) => {
   await open("devices");
   await page.getByRole("button", { name: "Add device" }).first().click();

@@ -1,6 +1,6 @@
 import { contextForTask, formatDuration, shortKey, type TimerTask } from "@kavri/core";
 import type { ToSidebar } from "../messages.js";
-import { clock, contextFrom, nameOf, type Line, type View } from "../view.js";
+import { clock, contextFrom, nameOf, type GapChoice, type Line, type View } from "../view.js";
 import { get, onClick, send, setText } from "./dom.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -30,9 +30,10 @@ function draw(now: View) {
   setText("problem-fix", problem?.fix.title ?? "");
   get("update").hidden = !now.update;
   setText("update-text", now.update?.text ?? "");
+  setText("update-show", now.update?.release ? "Install" : "Show");
 
   get("recording").hidden = !automatic || !!running;
-  setText("recording-state", { on: "Recording", paused: "Recording paused", skipped: "This repo is skipped", nothing: "Open a folder to start recording" }[now.recording]);
+  setText("recording-state", { on: "Recording", paused: now.pausedUntil ? `Paused until ${time.format(now.pausedUntil)}` : "Recording paused", skipped: "This repo is skipped", nothing: "Open a folder to start recording" }[now.recording]);
   get("recording-mark").classList.toggle("off", now.recording !== "on");
   get("breaks").hidden = now.seesBreaks || now.recording !== "on";
   setText("pause", paused ? "Resume" : "Pause");
@@ -56,10 +57,21 @@ function draw(now: View) {
   }
   get("takes-over").hidden = !automatic || paused;
 
-  setText("empty", now.total === undefined ? "Shown once the server answers." : now.lines.length || running ? "" : "Nothing yet.");
+  const { gap } = now;
+  get("gap").hidden = !automatic || !gap;
+  if (gap) {
+    const range = `${time.format(gap.start)} to ${time.format(gap.end)}`;
+    setText("gap-text", gap.away ? `Away ${range}. Was it work?` : `Nothing recorded ${range}. Was it work?`);
+    get("gap-same").title = nameOf(gap.before.context);
+  }
+
+  setText("empty", now.total === undefined ? "Shown once the server answers." : now.lines.length || now.notes.length || running ? "" : "Nothing yet.");
   get("empty").hidden = !get("empty").textContent;
-  const lines = JSON.stringify(now.lines);
-  if (lines !== drawn) get("lines").replaceChildren(...now.lines.map(drawLine));
+  const lines = JSON.stringify([now.lines, now.notes]);
+  if (lines !== drawn) {
+    const rows = [...now.lines.map((line) => ({ at: line.start, row: drawLine(line) })), ...now.notes.map((note) => ({ at: note.at, row: drawNote(note) }))];
+    get("lines").replaceChildren(...rows.sort((a, b) => b.at - a.at).map(({ row }) => row));
+  }
   drawn = lines;
   setText("review", now.toReview ? `Review today (${now.toReview} waiting)` : "Review today");
   tick();
@@ -126,6 +138,21 @@ function drawLine(line: Line): HTMLElement {
   return item;
 }
 
+function drawNote({ at, text }: View["notes"][number]): HTMLElement {
+  const item = document.createElement("li");
+  item.className = "noted";
+  item.title = text;
+  const words = document.createElement("div");
+  const said = document.createElement("div");
+  said.textContent = text;
+  const detail = document.createElement("div");
+  detail.className = "muted";
+  detail.textContent = `${time.format(at)}, note`;
+  words.append(said, detail);
+  item.append(words);
+  return item;
+}
+
 /** Only the numbers that move. */
 function tick() {
   if (!view) return;
@@ -164,5 +191,8 @@ get("pause").addEventListener("click", () => send({ type: "command", command: vi
 onClick("start-other", "kavri.startTimer");
 onClick("stop", "kavri.stopTimer");
 onClick("review", "kavri.reviewToday");
-onClick("update-show", "kavri.showUpdate");
+get("update-show").addEventListener("click", () => send({ type: "command", command: view?.update?.release ? "kavri.update" : "kavri.showUpdate" }));
+for (const choice of ["same", "call", "other", "leave"] satisfies GapChoice[]) {
+  get(`gap-${choice}`).addEventListener("click", () => view?.gap && send({ type: "gap", start: view.gap.start, choice }));
+}
 send({ type: "ready" });

@@ -1,6 +1,6 @@
 import type { Draft, Review, TimeEntry } from "@kavri/core";
-import { expect, it } from "vitest";
-import { clock, contextFrom, dayView, statusLabel } from "../src/view.js";
+import { describe, expect, it } from "vitest";
+import { clock, contextFrom, dayView, lastGap, statusLabel } from "../src/view.js";
 
 const MIN = 60_000;
 const day = { start: 0, end: 24 * 60 * MIN };
@@ -77,4 +77,40 @@ it("goes by the idle time the person chose", () => {
   const recorded = { ...review([draft(0, 30)]), idleMinutes: 45 };
   expect(dayView(recorded, day, 70 * MIN).session).toBeDefined();
   expect(dayView(recorded, day, 80 * MIN).session).toBeUndefined();
+});
+
+it("shows the person's own notes of the day, newest first", () => {
+  const note = (at: number, text: string, actor: Draft["actor"] = { type: "person" }) => ({ id: text, at: at * MIN, text, actor });
+  const data = { ...review([]), notes: [note(5, "one"), note(9, "two"), note(7, "robot", { type: "agent", id: "a" }), note(-5, "yesterday")] };
+  expect(dayView(data, day, 60 * MIN).notes.map(({ text }) => text)).toEqual(["two", "one"]);
+});
+
+describe("the gap to ask about", () => {
+  const work = [draft(0, 60, { taskId: "t" }), draft(105, 200)];
+  const gapOf = (data: Partial<Review> = {}, settled: { start: number; end: number }[] = []) => lastGap({ ...review(work), ...data }, day, settled);
+  const range = { start: 60 * MIN, end: 105 * MIN };
+
+  it("is the latest one, with the work before it", () => {
+    expect(gapOf()).toEqual({ ...range, away: false, before: { context: work[0]!.context, taskId: "t" } });
+    expect(gapOf({ away: [range] })).toMatchObject({ away: true });
+    expect(gapOf({ drafts: [...work, draft(230, 240)] })).toMatchObject({ start: 200 * MIN, end: 230 * MIN });
+  });
+
+  it("leaves out short and very long ones, and the end of the day", () => {
+    expect(gapOf({ drafts: [draft(0, 60), draft(69, 100)] })).toBeUndefined();
+    expect(gapOf({ drafts: [draft(0, 60), draft(301, 400)] })).toBeUndefined();
+    expect(gapOf({ drafts: [draft(0, 60)] })).toBeUndefined();
+  });
+
+  it("leaves out what the person made or decided on", () => {
+    for (const why of ["paused", "manual", "skipped", "off"] as const) expect(gapOf({ stops: [{ at: 60 * MIN, why }] })).toBeUndefined();
+    expect(gapOf({ stops: [{ at: 60 * MIN, why: "closed" }] })).toBeDefined();
+    expect(gapOf({}, [range])).toBeUndefined();
+    expect(gapOf({ entries: [entry(60, 90, "deleted")] })).toBeUndefined();
+    expect(gapOf({ running: [{ id: "r", actor: { type: "person" }, context: { key: "x" }, start: 70 * MIN, timeZone: "UTC" }] })).toBeUndefined();
+  });
+
+  it("does not count an agent's time as cover, or as work", () => {
+    expect(gapOf({ drafts: [...work, draft(60, 105, { actor: { type: "agent", id: "a" } })] })).toMatchObject(range);
+  });
 });

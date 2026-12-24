@@ -461,3 +461,64 @@ it("lets people in when made-up emails fill the memory for wrong passwords", () 
   // The flood does not give the one being guessed at more tries.
   expect(throttle.allow("guessed", 0)).toBe(false);
 });
+
+describe("connecting a device with a link", () => {
+  const ask = async (who: Record<string, string>) => (await call("POST", "/devices/code", who, { name: " laptop " })).json().code as string;
+  const use = (value: string) => call("POST", "/auth/device", {}, { code: value });
+
+  it("adds the device for whoever asked, once", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    const waiting = await ask(sam.session);
+    expect((await call("GET", "/devices", sam.session)).json().devices).toEqual([]);
+    const reply = await use(waiting);
+    expect(reply.json()).toMatchObject({ name: "laptop" });
+    expect((await call("GET", "/timer-tasks", { authorization: `Bearer ${reply.json().token}` })).statusCode).toBe(200);
+    expect((await call("GET", "/devices", sam.session)).json().devices).toMatchObject([{ name: "laptop" }]);
+    expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);
+    expect(code(await use(waiting))).toEqual([401, "bad_code"]);
+  });
+
+  it("ends after 5 minutes, with a newer code, and with the account", async () => {
+    const zach = await setUp();
+    const sam = await invite(zach);
+    const late = await ask(sam.session);
+    now += 5 * MIN;
+    expect(code(await use(late))).toEqual([401, "bad_code"]);
+    const [first, second] = [await ask(sam.session), await ask(sam.session)];
+    expect(code(await use(first))).toEqual([401, "bad_code"]);
+    await call("PUT", `/people/${sam.id}`, zach, { disabled: true });
+    expect(code(await use(second))).toEqual([401, "bad_code"]);
+    expect(code(await use("made up"))).toEqual([401, "bad_code"]);
+  });
+
+  it("only a signed-in person can ask for one", async () => {
+    const zach = await setUp();
+    const { token } = (await call("POST", "/devices", zach, { name: "x" })).json();
+    expect((await call("POST", "/devices/code", {}, { name: "x" })).statusCode).toBe(401);
+    expect((await call("POST", "/devices/code", { authorization: `Bearer ${token}` }, { name: "x" })).statusCode).toBe(403);
+  });
+});
+
+it("a gap that VS Code fills counts once, between the accepted time around it", async () => {
+  const zach = await setUp();
+  const { token } = (await call("POST", "/devices", zach, { name: "laptop" })).json();
+  const device = { authorization: `Bearer ${token}` };
+  const minutes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => event(`e${from + i}`, from + i));
+  await call("POST", "/events", device, { events: [...minutes(0, 30), ...minutes(75, 100)] });
+  const range = `from=${T0 - DAY / 4}&to=${T0 + DAY / 4}`;
+  const times = async () => {
+    const { drafts, entries } = (await call("GET", `/review?${range}`, zach)).json();
+    return [...drafts, ...entries].map((item) => [item.context.key, Math.round((item.start - T0) / MIN), Math.round((item.end - T0) / MIN)]).sort((a, b) => a[1] - b[1]);
+  };
+  const repo = "github.com/owner/repo";
+  expect(await times()).toEqual([[repo, 0, 30], [repo, 75, 100]]);
+  const mark = { timeZone: "UTC", actor: { type: "person" } };
+  const marks = [
+    { ...mark, id: "a", at: T0 + 30 * MIN + 1, kind: "start", context: { key: "Call" } },
+    { ...mark, id: "b", at: T0 + 75 * MIN - 1, kind: "stop" },
+  ];
+  // Sent again, as after a lost answer.
+  for (let i = 0; i < 2; i++) expect((await call("POST", "/marks", device, { marks })).statusCode).toBe(200);
+  expect(await times()).toEqual([[repo, 0, 30], ["Call", 30, 75], [repo, 75, 100]]);
+});

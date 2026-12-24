@@ -1,5 +1,6 @@
 import {
   defaultSessionOptions,
+  gapKind,
   isWaiting,
   itemsOf,
   shortKey,
@@ -32,10 +33,27 @@ export interface Line {
   source: "activity" | "timer" | "accepted";
 }
 
+/** Time in the day that nothing covers, between two pieces that something does. */
+export interface Gap extends Range {
+  /** Nobody was at the computer. Otherwise nothing says what it was. */
+  away: boolean;
+  /** What came before it, which it may have been more of. */
+  before: { context: WorkContext; taskId?: string | undefined };
+}
+
+export type GapChoice = "same" | "call" | "other" | "leave";
+
+const MINUTE = 60_000;
+/** A shorter gap is not worth a question, and a longer one was hardly work. */
+const GAP_FROM_MS = 10 * MINUTE;
+const GAP_UP_TO_MS = 4 * 60 * MINUTE;
+
 /** Everything the status bar, menu, and sidebar show. */
 export interface View {
   mode: Mode;
   paused: boolean;
+  /** When a pause ends by itself. */
+  pausedUntil?: number | undefined;
   /** Whether work in this window is recorded without a timer. Only means something in automatic mode. */
   recording: "on" | "paused" | "skipped" | "nothing";
   /** Whether this computer tells when it last had input. Without that, breaks are less exact. */
@@ -50,6 +68,10 @@ export interface View {
   tasks: TimerTask[];
   /** Newest first. Empty until the server has answered. */
   lines: Line[];
+  /** The person's notes today, newest first. */
+  notes: { at: number; text: string }[];
+  /** The latest gap that the person may want to count. */
+  gap?: Gap | undefined;
   /** Today's time without the running timer. Undefined until the server has answered. */
   total?: number | undefined;
   dayStart: number;
@@ -60,7 +82,7 @@ export interface View {
 
 /** Only the person's own time. An agent's is never added to it. */
 export function dayView(review: Review | undefined, day: Range, now: number, tasks: readonly TimerTask[] = []) {
-  if (!review) return { lines: [], toReview: 0, dayStart: day.start, busyUntil: 0 };
+  if (!review) return { lines: [], notes: [], toReview: 0, dayStart: day.start, busyUntil: 0 };
   const items = itemsOf(review).filter((item) => item.actor.type === "person" && item.status !== "deleted");
   const lines = items
     .map(
@@ -78,12 +100,41 @@ export function dayView(review: Review | undefined, day: Range, now: number, tas
   const goingOn = last && now - (last.start + last.length) <= idle;
   return {
     lines,
+    notes: review.notes
+      .filter(({ actor, at }) => actor.type === "person" && at >= day.start && at < day.end)
+      .map(({ at, text }) => ({ at, text }))
+      .sort((a, b) => b.at - a.at),
     total: total(items, day),
     dayStart: day.start,
     toReview: items.filter(isWaiting).length,
     session: goingOn ? last : undefined,
     busyUntil: Math.max(0, ...items.map((item) => item.end)),
   };
+}
+
+/**
+ * The latest gap worth asking about. Never one the person made on purpose, by pausing or skipping a repo, nor one next
+ * to time they deleted, which they have already looked at.
+ */
+export function lastGap(review: Review, day: Range, settled: readonly Range[]): Gap | undefined {
+  const items = itemsOf(review)
+    .filter((item) => item.actor.type === "person" && item.end > day.start && item.start < day.end)
+    .sort((a, b) => a.start - b.start);
+  const overlaps = (gap: Range, other: Range) => other.start < gap.end && other.end > gap.start;
+  let found: Gap | undefined;
+  let before: (typeof items)[number] | undefined;
+  for (const item of items) {
+    if (before && before.status !== "deleted" && item.status !== "deleted") {
+      const gap = { start: before.end, end: item.start };
+      const length = gap.end - gap.start;
+      const kind = length >= GAP_FROM_MS && length <= GAP_UP_TO_MS ? gapKind(gap, review.away ?? [], review.returns ?? [], review.stops ?? []) : "off";
+      const onPurpose = kind === "paused" || kind === "manual" || kind === "skipped" || kind === "off";
+      const covered = review.running.some((timer) => timer.actor.type === "person" && timer.start < gap.end) || settled.some((other) => overlaps(gap, other));
+      if (!onPurpose && !covered) found = { ...gap, away: typeof kind === "object", before: { context: before.context, taskId: before.taskId } };
+    }
+    if (!before || item.end >= before.end) before = item;
+  }
+  return found;
 }
 
 export function taskName(tasks: readonly TimerTask[], id: string | undefined): TaskName | undefined {

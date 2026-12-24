@@ -1,6 +1,6 @@
 import type { WorkContext } from "@kavri/core";
 import type { Settings } from "./settings.js";
-import type { Mode, View } from "./view.js";
+import type { GapChoice, Mode, View } from "./view.js";
 
 /** The only commands a page may run. */
 export const PAGE_COMMANDS = [
@@ -13,6 +13,8 @@ export const PAGE_COMMANDS = [
   "kavri.disconnect",
   "kavri.showLog",
   "kavri.showUpdate",
+  "kavri.update",
+  "kavri.retry",
   "kavri.openSettings",
   "kavri.chooseSkippedRepos",
   "kavri.changeServer",
@@ -24,6 +26,7 @@ export type FromPage =
   | { type: "command"; command: string }
   | { type: "start"; context: WorkContext; taskId?: string }
   | { type: "note"; text: string }
+  | { type: "gap"; start: number; choice: GapChoice }
   | { type: "mode"; mode: Mode }
   | { type: "set"; key: keyof Settings; value: unknown };
 

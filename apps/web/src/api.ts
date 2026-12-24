@@ -291,6 +291,11 @@ export class Api {
     return this.#send<{ device: Device; token: string }>("POST", "/v1/devices", { name, ...(agent && { agent }) });
   }
 
+  /** For the link that opens VS Code. The device is added once VS Code uses it. */
+  deviceCode(name: string) {
+    return this.#send<{ code: string; expiresAt: number }>("POST", "/v1/devices/code", { name });
+  }
+
   renameDevice(id: string, name: string) {
     return this.#send("PUT", `/v1/devices/${encodeURIComponent(id)}`, { name });
   }

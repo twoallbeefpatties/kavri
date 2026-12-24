@@ -1,4 +1,4 @@
-import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, sendRepos, type Connection, type RepoId } from "@kavri/client";
+import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, sendRepos, useCode, type Connection, type RepoId } from "@kavri/client";
 import {
   contextForTask,
   dayRange,
@@ -22,11 +22,13 @@ import {
   type WorkContext,
 } from "@kavri/core";
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { OwnCommit } from "./commits.js";
 import { Git } from "./git.js";
 import { idleClock, LastInput, LOOK_AGAIN_MS, noClock, SLEPT_MS } from "./idle-clock.js";
+import { readLink } from "./link.js";
 import { moveOldRecords, OLD_ID } from "./old-name.js";
 import { PAGE_COMMANDS, type FromPage } from "./messages.js";
 import { HEARTBEAT_MS, Recorder } from "./recorder.js";
@@ -34,8 +36,12 @@ import { readSettings, saveSetting, serverUrl } from "./settings.js";
 import { SettingsPage } from "./settings-page.js";
 import { SharedState } from "./shared-state.js";
 import { Sidebar } from "./sidebar.js";
-import { clock, contextFrom, dayView, nameOf, statusLabel, taskName, type Mode, type Problem, type View } from "./view.js";
+import { downloadExtension } from "./update.js";
+import { clock, contextFrom, dayView, lastGap, nameOf, statusLabel, taskName, type Gap, type GapChoice, type Mode, type Problem, type View } from "./view.js";
 
+/** Working this long while paused, the person may have forgotten it. */
+const FORGOT_PAUSE_MINUTES = 30;
+const GAP_CHOICES: readonly GapChoice[] = ["same", "call", "other", "leave"];
 const TOKEN_KEY = "deviceToken";
 const TASKS_KEY = "tasks";
 const IDLE_KEY = "idleMinutes";
@@ -323,7 +329,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     return {
       icon: "cloud-offline",
       text: `${result.message ?? "Could not reach the server"}. Time is kept on this computer.`,
-      fix: { title: "Show log", command: "kavri.showLog" },
+      fix: { title: "Try again", command: "kavri.retry" },
     };
   }
 
@@ -338,10 +344,12 @@ export async function activate(extension: vscode.ExtensionContext) {
     const now = Date.now();
     const day = dayRange(new Date(now));
     // Yesterday's list must not show as today's while the server is out of reach.
-    const { busyUntil: _, ...today } = dayView(loaded?.day.start === day.start ? loaded.review : undefined, day, now, tasks);
+    const review = loaded?.day.start === day.start ? loaded.review : undefined;
+    const { busyUntil: _, ...today } = dayView(review, day, now, tasks);
     return {
       mode,
       paused,
+      pausedUntil: tracker.pausedUntil,
       problem,
       recording: paused ? "paused" : !context ? "nothing" : isSkipped(context) ? "skipped" : "on",
       running: running && { context: running.context, start: running.start, task: taskName(tasks, running.taskId) },
@@ -349,6 +357,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       tasks: openTasks(tasks, context),
       seesBreaks: clockHere.works,
       update: ownUpdate(),
+      gap: review && mode === "automatic" && !running ? lastGap(review, day, tracker.settled) : undefined,
       ...today,
     };
   }
@@ -357,7 +366,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     view = buildView();
     sidebar.show(view);
     settingsPage.update();
-    for (const [key, value] of [["mode", view.mode], ["paused", view.paused], ["running", !!view.running]] as const) {
+    for (const [key, value] of [["mode", view.mode], ["paused", view.paused], ["running", !!view.running], ["canUpdate", !!view.update?.release]] as const) {
       void vscode.commands.executeCommand("setContext", `kavri.${key}`, value);
     }
     const kept = `${waitingCount} waiting to upload${refusedCount ? `, ${refusedCount} refused` : ""}. Nothing is lost.`;
@@ -404,8 +413,13 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   /** The open repo and tasks to choose from, or anything typed instead. */
   async function askAndStart() {
+    const work = await askWork("What are you working on?", "Start");
+    if (work) startTimer(work.context, undefined, work.taskId);
+  }
+
+  async function askWork(title: string, verb: string): Promise<{ context: WorkContext; taskId?: string } | undefined> {
     const here = readSettings().fillLabel ? currentContext() : undefined;
-    const work = await new Promise<{ context: WorkContext; taskId?: string } | undefined>((resolve) => {
+    return new Promise<{ context: WorkContext; taskId?: string } | undefined>((resolve) => {
       type Choice = vscode.QuickPickItem & { work?: { context: WorkContext; taskId?: string } };
       const plain = (text: string) => text.replaceAll("$(", "$ (");
       const pick = vscode.window.createQuickPick<Choice>();
@@ -431,10 +445,10 @@ export async function activate(extension: vscode.ExtensionContext) {
       const show = (typed: string) => {
         const context = contextFrom(typed, here);
         pick.items = context
-          ? [...known, { label: `$(edit) Start "${plain(typed.trim())}"`, alwaysShow: true, work: { context } }]
+          ? [...known, { label: `$(edit) ${verb} "${plain(typed.trim())}"`, alwaysShow: true, work: { context } }]
           : known;
       };
-      pick.title = "What are you working on?";
+      pick.title = title;
       pick.placeholder = "Choose a task, or type a label such as a client or a call";
       pick.matchOnDescription = true;
       pick.onDidChangeValue(show);
@@ -449,7 +463,24 @@ export async function activate(extension: vscode.ExtensionContext) {
       show("");
       pick.show();
     });
-    if (work) startTimer(work.context, undefined, work.taskId);
+  }
+
+  /** Counts a gap as the person says. It is saved as a timer, which is all that a device may add. */
+  async function decideGap(gap: Gap, choice: GapChoice) {
+    const { context, taskId } = gap.before;
+    const work =
+      choice === "same"
+        ? { context, ...(taskId && { taskId }) }
+        : choice === "call"
+          ? { context: { key: "Call" } }
+          : choice === "other"
+            ? await askWork(`What was ${timeOfDay.format(gap.start)} to ${timeOfDay.format(gap.end)}?`, "Count as")
+            : undefined;
+    // The picker was closed, or another window or a second click was first.
+    if ((choice === "other" && !work) || tracker.settled.some(({ start }) => start === gap.start)) return;
+    tracker.settle({ start: gap.start, end: gap.end });
+    if (work) tracker.add(gap, work.context, work.taskId);
+    render();
   }
 
   async function addNote() {
@@ -521,10 +552,17 @@ export async function activate(extension: vscode.ExtensionContext) {
     const { trackingMode, remindAfterMinutes } = readSettings();
     const { focused, active } = vscode.window.state;
     const context = currentContext();
+    if (trackingMode === "automatic" && focused && context && !isSkipped(context) && tracker.forgotPause(FORGOT_PAUSE_MINUTES)) void askAboutPause();
     if (trackingMode !== "manual" || !focused || !active || !context || isSkipped(context)) return;
     const busyUntil = dayView(loaded?.review, dayRange(new Date()), Date.now()).busyUntil;
     const since = tracker.untimedSince(remindAfterMinutes, busyUntil);
     if (since !== undefined) void offerTimer(context, since);
+  }
+
+  async function askAboutPause() {
+    const again = "Resume recording";
+    const answer = await vscode.window.showInformationMessage("Kavri is still paused, so your work is not being recorded.", again, "Stay paused");
+    if (answer === again && tracker.paused) resume();
   }
 
   async function offerTimer(context: WorkContext, since: number) {
@@ -544,9 +582,14 @@ export async function activate(extension: vscode.ExtensionContext) {
     await saveSetting("trackingMode", mode);
   }
 
-  function pause() {
+  async function pause() {
+    const choice = await vscode.window.showQuickPick(
+      [{ label: "Until I resume" }, { label: "For 30 minutes", minutes: 30 }, { label: "For 1 hour", minutes: 60 }],
+      { title: "Pause recording" },
+    );
+    if (!choice) return;
     recorder.recordNow();
-    tracker.pause();
+    tracker.pause(choice.minutes);
     render();
   }
 
@@ -611,6 +654,9 @@ export async function activate(extension: vscode.ExtensionContext) {
       case "note":
         if (typeof message.text === "string" && message.text.trim()) tracker.note(message.text.trim().slice(0, 2000));
         return;
+      case "gap":
+        if (view.gap?.start === message.start && GAP_CHOICES.includes(message.choice)) void decideGap(view.gap, message.choice);
+        return;
       case "mode":
         void setMode(message.mode === "manual" ? "manual" : "automatic");
         return;
@@ -672,7 +718,9 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   async function reviewToday() {
     const url = serverUrl();
-    if (isWebAddress(url)) await vscode.env.openExternal(vscode.Uri.parse(url, true));
+    const now = new Date();
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    if (isWebAddress(url)) await vscode.env.openExternal(vscode.Uri.parse(`${url.replace(/[/#?]+$/, "")}/#timesheet/${today}`, true));
     else void vscode.window.showErrorMessage(`"${url}" is not a web address. Change it in the device settings.`);
   }
 
@@ -702,6 +750,64 @@ export async function activate(extension: vscode.ExtensionContext) {
       void vscode.window.showWarningMessage(
         `Token saved, but not checked: ${check.message}. Time is kept on this computer until ${url} answers.`,
       );
+    }
+  }
+
+  /** The web app's link to VS Code. Any page can open one, so the person has to agree to the address. */
+  async function openLink(uri: vscode.Uri) {
+    const link = readLink(uri.path, uri.query);
+    if (!link) return void vscode.window.showErrorMessage("Kavri could not read that link. Make a new one in the web app, under Devices.");
+    const { url, code } = link;
+    const before = serverUrl();
+    const moves = before !== url && (await extension.secrets.get(TOKEN_KEY)) !== undefined;
+    const agree = "Connect";
+    const answer = await vscode.window.showInformationMessage(
+      `Connect Kavri to ${url}?`,
+      {
+        modal: true,
+        detail: `The time and notes you record in VS Code will be sent there.${moves ? ` It takes the place of ${before}.` : ""} Only agree if you just asked for this in your own Kavri.`,
+      },
+      agree,
+    );
+    if (answer !== agree) return;
+    const found = await useCode(url, code);
+    if ("problem" in found) return void vscode.window.showErrorMessage(`Kavri is not connected: ${found.problem}.`);
+    if (before !== url) {
+      // A token belongs to one server, so the old one must not be sent to the new one.
+      await extension.secrets.delete(TOKEN_KEY);
+      await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
+    }
+    await extension.secrets.store(TOKEN_KEY, found.token);
+    void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
+  }
+
+  async function retry() {
+    await upload();
+    if (problem) vscode.window.setStatusBarMessage(`Kavri: ${problem.text}`, 5000);
+  }
+
+  let updating = false;
+  async function update() {
+    const { release, url } = ownUpdate() ?? {};
+    if (!release || !url || updating) return;
+    updating = true;
+    try {
+      const path = join(extension.globalStorageUri.fsPath, "update.vsix");
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing Kavri ${release}` }, async () => {
+        await downloadExtension(release, path);
+        await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(path));
+      });
+      await rm(path, { force: true });
+      const reload = "Reload window";
+      const answer = await vscode.window.showInformationMessage(`Kavri ${release} is installed. Reload to use it.`, reload);
+      if (answer === reload) await vscode.commands.executeCommand("workbench.action.reloadWindow");
+    } catch (error) {
+      log.error("Could not install the update", error instanceof Error ? error.message : "");
+      const show = "Open its page";
+      const answer = await vscode.window.showErrorMessage(`Kavri ${release} could not be installed.`, show);
+      if (answer === show) await vscode.env.openExternal(vscode.Uri.parse(url));
+    } finally {
+      updating = false;
     }
   }
 
@@ -766,7 +872,10 @@ export async function activate(extension: vscode.ExtensionContext) {
       }
       contextChanged();
     }),
+    vscode.window.registerUriHandler({ handleUri: openLink }),
     vscode.commands.registerCommand("kavri.connect", connect),
+    vscode.commands.registerCommand("kavri.retry", retry),
+    vscode.commands.registerCommand("kavri.update", update),
     vscode.commands.registerCommand("kavri.disconnect", () => extension.secrets.delete(TOKEN_KEY)),
     vscode.commands.registerCommand("kavri.retryRefused", async () => {
       await events.retryRefused();
@@ -814,8 +923,9 @@ async function offerToRemoveOld() {
   if (answer === remove) await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", OLD_ID);
 }
 
-function stateText({ mode, recording }: View): string {
+function stateText({ mode, recording, pausedUntil }: View): string {
   if (mode === "manual") return "No timer";
+  if (recording === "paused" && pausedUntil) return `Paused until ${timeOfDay.format(pausedUntil)}`;
   return { on: "Recording", paused: "Paused", skipped: "Not recorded here", nothing: "No repo open" }[recording];
 }
 

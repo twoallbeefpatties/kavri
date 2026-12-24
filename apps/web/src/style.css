@@ -35,7 +35,7 @@ a { color: var(--highlight-ink); text-underline-offset: 0.15em; }
 .muted { color: var(--muted); font-weight: 400; }
 
 button, input, select { font: inherit; color: inherit; }
-button, select {
+button, select, a.button {
   min-height: 2.15rem;
   padding: 0.25rem 0.85rem;
   border: 1px solid var(--edge);
@@ -47,8 +47,8 @@ button, select {
 }
 button:hover:not(:disabled) { background: var(--raised); }
 button:disabled { opacity: 0.5; cursor: default; }
-button.primary { background: var(--button); border-color: var(--button); color: var(--on-button); }
-button.primary:hover:not(:disabled) { background: var(--button); filter: brightness(1.1); }
+button.primary, a.button.primary { background: var(--button); border-color: var(--button); color: var(--on-button); }
+button.primary:hover:not(:disabled), a.button.primary:hover { background: var(--button); filter: brightness(1.1); }
 button.quiet { border-color: transparent; background: none; color: var(--muted); padding-inline: 0.45rem; }
 button.quiet:hover:not(:disabled) { color: var(--text); background: var(--raised); }
 button.icon { width: 2.15rem; padding-inline: 0; text-align: center; }
@@ -502,6 +502,7 @@ dialog .pair, .fields .pair { display: grid; grid-template-columns: repeat(2, mi
 dialog .pair label, .fields .pair label { align-content: end; }
 dialog .buttons, .card .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .card .buttons { margin-top: 0.75rem; }
+a.button { display: inline-grid; place-items: center; text-decoration: none; }
 dialog .buttons .primary { flex: 1; }
 dialog button { min-height: 2.3rem; }
 

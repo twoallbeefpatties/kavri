@@ -8,7 +8,7 @@ export { folderContext, repoContext, type RepoInfo } from "./context.js";
 export { buildTimers, isClockAhead, type Mark, type NewMark, type Timer } from "./timers.js";
 export { awayPeriods, gapKind, SHORT_SILENCE_MS, WATCH_MS, type PresenceMark, type Stop, type StopReason } from "./presence.js";
 export { newTrackerState, Tracker, type TrackerOptions, type TrackerState } from "./tracker.js";
-export { isNewer, releaseOf, releasePage, RELEASES, updateFor, type Update } from "./release.js";
+export { extensionFile, isNewer, releaseOf, releasePage, RELEASES, updateFor, type Update } from "./release.js";
 export { uploadQueue, type Queue, type SendResult, type UploadResult } from "./upload.js";
 export {
   dayRange,

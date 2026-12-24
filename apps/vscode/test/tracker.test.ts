@@ -268,3 +268,74 @@ describe("telling the server about breaks", () => {
     expect(tracker.takeBreak()).toBeUndefined();
   });
 });
+
+describe("pausing for a while", () => {
+  it("ends by itself, in every window", () => {
+    tracker.pause(30);
+    expect([open().paused, open().pausedUntil]).toEqual([true, now + 30 * MIN]);
+    now += 29 * MIN;
+    expect(tracker.paused).toBe(true);
+    now += MIN;
+    expect([tracker.paused, tracker.pausedUntil]).toEqual([false, undefined]);
+  });
+
+  it("lasts until resumed without a time, also after one that had a time", () => {
+    tracker.pause(30);
+    tracker.pause();
+    now += 600 * MIN;
+    expect(tracker.paused).toBe(true);
+    tracker.resume();
+    expect(tracker.paused).toBe(false);
+  });
+
+  it("is pointed out once, after 30 minutes of work without a break", () => {
+    work(60);
+    tracker.pause();
+    work(29);
+    expect(tracker.forgotPause(30)).toBe(false);
+    now += 20 * MIN;
+    expect(tracker.forgotPause(30)).toBe(false);
+    work(30);
+    expect(tracker.forgotPause(30)).toBe(false);
+    work(1);
+    expect(tracker.forgotPause(30)).toBe(true);
+    work(60);
+    expect(open().forgotPause(30)).toBe(false);
+  });
+
+  it("is not pointed out when it ends by itself", () => {
+    tracker.pause(120);
+    work(60);
+    expect(tracker.forgotPause(30)).toBe(false);
+  });
+});
+
+describe("filling a gap", () => {
+  it("adds a timer that is over, and leaves the running one alone", () => {
+    const running = tracker.start(app);
+    tracker.add({ start: now - 60 * MIN, end: now - 15 * MIN }, { key: "Call" }, "t1");
+    expect(tracker.running).toMatchObject({ context: app, start: running });
+    expect(buildTimers(marks)).toMatchObject([{ context: { key: "Call" }, taskId: "t1", start: now - 60 * MIN + 1, end: now - 15 * MIN - 1 }, { context: app }]);
+  });
+
+  it("fits between a timer that stopped and one that started at those very moments, in any order", () => {
+    tracker.start(app);
+    now += 10 * MIN;
+    tracker.stop();
+    const gap = { start: now, end: now + 30 * MIN };
+    now = gap.end;
+    tracker.start(app);
+    tracker.add(gap, { key: "Call" });
+    for (const order of [marks, [...marks].reverse()]) {
+      expect(buildTimers(order).map((timer) => [timer.context.key, timer.end && Math.round((timer.end - timer.start) / MIN)])).toEqual([["app", 10], ["Call", 30], ["app", undefined]]);
+    }
+  });
+
+  it("remembers what was decided for a day, in every window", () => {
+    tracker.settle({ start: now - 20 * MIN, end: now });
+    expect(open().settled).toHaveLength(1);
+    now += 25 * 60 * MIN;
+    tracker.settle({ start: now - 20 * MIN, end: now });
+    expect(open().settled).toEqual([{ start: now - 20 * MIN, end: now }]);
+  });
+});
