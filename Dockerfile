@@ -1,4 +1,4 @@
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 WORKDIR /app
 # npm needs every workspace's package.json to read the lockfile.
 COPY package.json package-lock.json ./
