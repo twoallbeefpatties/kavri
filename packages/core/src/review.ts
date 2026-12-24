@@ -11,7 +11,7 @@ export interface TimeEntry {
   start: Timestamp;
   end: Timestamp;
   timeZone: string;
-  /** The draft was wrong and had to be merged, relabeled, or deleted. */
+  /** The recording was wrong: it had to be merged, relabeled, moved, or deleted, or the time was added by hand. */
   corrected: boolean;
 }
 

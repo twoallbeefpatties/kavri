@@ -1,0 +1,175 @@
+import type { Draft, Item, Review, TimeEntry } from "@tymora/core";
+import { describe, expect, it } from "vitest";
+import { planSave, undoOf, type SavePlan } from "../src/day.js";
+import { blocksOf, gridOf, hoursShown, keyFrom, liveItems, recentRange, tonesOf, TONES, weekOf } from "../src/week.js";
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const person = { type: "person" as const };
+const base = (start: number, end: number, key: string) => ({
+  id: `${key}${start}`,
+  actor: person,
+  context: { key },
+  start: start * MIN,
+  end: end * MIN,
+  timeZone: "UTC",
+});
+const draft = (start: number, end: number, key = "app", extra: Partial<Draft> = {}): Item => ({
+  status: "draft",
+  source: "activity",
+  ...base(start, end, key),
+  ...extra,
+});
+const entry = (start: number, end: number, key = "app", extra: Partial<TimeEntry> = {}): TimeEntry => ({
+  status: "accepted",
+  corrected: false,
+  ...base(start, end, key),
+  ...extra,
+});
+
+describe("weeks", () => {
+  it("start on Monday and join up, all year", () => {
+    for (let day = 1; day <= 366; day++) {
+      const date = new Date(2026, 0, day, 13);
+      const week = weekOf(date);
+      expect(new Date(week[0]!.start).getDay()).toBe(1);
+      expect(week.slice(1).map(({ start }) => start)).toEqual(week.slice(0, 6).map(({ end }) => end));
+      expect(date.getTime()).toBeGreaterThanOrEqual(week[0]!.start);
+      expect(date.getTime()).toBeLessThan(week[6]!.end);
+    }
+  });
+
+  it("are whole in recent time, along with the month and yesterday", () => {
+    const from = (month: number, day: number) => new Date(recentRange(new Date(2026, month, day, 9)).start);
+    expect(from(5, 1)).toEqual(new Date(2026, 4, 31)); // Monday the 1st
+    expect(from(6, 2)).toEqual(new Date(2026, 5, 29)); // Thursday the 2nd
+    expect(from(5, 24)).toEqual(new Date(2026, 5, 1));
+  });
+});
+
+describe("the calendar", () => {
+  const day = weekOf(new Date(2026, 5, 10))[2]!;
+  const at = (hour: number) => (day.start + hour * HOUR) / MIN;
+
+  it("cuts blocks at midnight", () => {
+    const items = [draft(at(-1), at(1)), draft(at(9), at(10.5)), draft(at(23), at(26)), draft(at(25), at(26))];
+    expect(blocksOf(items, day).map(({ from, to }) => [from, to])).toEqual([[0, 1], [9, 10.5], [23, 24]]);
+  });
+
+  it("shows working hours, and more only when needed", () => {
+    expect(hoursShown([])).toEqual({ from: 8, to: 18 });
+    expect(hoursShown(blocksOf([draft(at(6.5), at(7))], day))).toEqual({ from: 6, to: 18 });
+    expect(hoursShown(blocksOf([draft(at(20), at(21))], day))).toEqual({ from: 8, to: 22 });
+    expect(hoursShown(blocksOf([draft(at(23), at(26))], day))).toEqual({ from: 8, to: 24 });
+  });
+
+  it("adds up each label by day, without deleted time", () => {
+    const days = weekOf(new Date(2026, 5, 10)).slice(2, 4);
+    const items = [
+      draft(at(9), at(10), "a"),
+      entry(at(23), at(25), "b"),
+      entry(at(12), at(13), "gone", { status: "deleted" }),
+    ];
+    expect(gridOf(items, days)).toEqual([
+      { key: "b", days: [HOUR, HOUR], total: 2 * HOUR },
+      { key: "a", days: [HOUR, 0], total: HOUR },
+    ]);
+  });
+});
+
+it("counts a running timer up to now, but not where time was already entered", () => {
+  const review: Review = {
+    drafts: [],
+    entries: [entry(20, 30)],
+    running: [{ id: "t", actor: person, context: { key: "call" }, start: 10 * MIN, timeZone: "UTC" }],
+    notes: [],
+    rejected: 0,
+  };
+  expect(liveItems(review, 40 * MIN).map(({ start, end }) => [start / MIN, end / MIN])).toEqual([[10, 20], [30, 40]]);
+  // A clock behind the server's must not give negative time.
+  expect(liveItems(review, 5 * MIN)).toEqual([]);
+});
+
+it("gives labels different colors until they run out", () => {
+  const keys = Array.from({ length: TONES + 1 }, (_, index) => `label ${index}`);
+  expect(new Set(tonesOf(keys.slice(1)).values()).size).toBe(TONES);
+  expect(tonesOf(keys).size).toBe(TONES + 1);
+  expect(tonesOf([...keys].reverse())).toEqual(tonesOf(keys));
+});
+
+it.each([
+  ["github.com/a/b", "github.com/a/b"],
+  ["A/B", "github.com/a/b"],
+  [" Client call ", "Client call"],
+  ["Plan: next week", "Plan: next week"],
+  ["https://me:secret@github.com/X/Y.git", "github.com/x/y"],
+  ["git@github.com:X/Y.git", "github.com/x/y"],
+  ["ftp://me:secret@example.com/x", undefined],
+  ["  ", undefined],
+])("reads %j as %j", (typed, key) => {
+  expect(keyFrom(typed, ["github.com/a/b"])).toBe(key);
+});
+
+describe("saving time", () => {
+  const options = { now: 1000 * MIN, timeZone: "Europe/Oslo", newId: () => "new" };
+  const save = (target: Item | undefined, start: number, end: number, around: Item[], key = "app"): SavePlan =>
+    planSave(target, { context: { key }, start: start * MIN, end: end * MIN }, around, options);
+
+  it("adds time as the person's own", () => {
+    expect(save(undefined, 10, 20, [], "Call")).toEqual({
+      change: { saved: entry(10, 20, "Call", { id: "new", timeZone: "Europe/Oslo", corrected: true }), before: [] },
+      replaces: [],
+      covered: 0,
+    });
+  });
+
+  it("refuses time that ends before it starts, or has not happened", () => {
+    expect(save(undefined, 20, 20, [])).toEqual({ problem: "order" });
+    expect(save(undefined, 990, 1001, [])).toEqual({ problem: "future" });
+  });
+
+  it("never covers another decision, but leaves agents alone", () => {
+    const other = entry(15, 30);
+    expect(save(undefined, 10, 20, [other])).toEqual({ problem: "overlap", with: other });
+    expect(save(undefined, 10, 15, [other])).toHaveProperty("change");
+    expect(save(undefined, 10, 20, [{ ...other, actor: { type: "agent", id: "bot" } }])).toHaveProperty("change");
+  });
+
+  it("uses deleted time again only when it covers all of it", () => {
+    const gone = entry(12, 18, "gone", { status: "deleted" });
+    expect(save(undefined, 10, 20, [gone])).toMatchObject({ replaces: ["gone12"], change: { before: [gone] } });
+    expect(save(undefined, 15, 20, [gone])).toEqual({ problem: "overlap", with: gone });
+  });
+
+  it("says how much recorded time it takes the place of, apart from its own", () => {
+    const own = draft(10, 20);
+    expect(save(own, 10, 25, [own, draft(20, 60, "b")])).toMatchObject({
+      covered: 5 * MIN,
+      change: { saved: { id: "new", start: 10 * MIN, end: 25 * MIN, corrected: true }, before: [] },
+    });
+    // The draft can have a new ID by the time it is saved.
+    expect(save(own, 10, 15, [{ ...own, id: "other" }])).toMatchObject({ covered: 0 });
+  });
+
+  it("does not call saving an unchanged draft a correction", () => {
+    expect(save(draft(10, 20), 10, 20, [])).toMatchObject({ change: { saved: { corrected: false } } });
+  });
+
+  it("keeps an entry's ID, and what it was", () => {
+    const old = entry(10, 20);
+    expect(save(old, 10, 15, [old])).toMatchObject({ change: { saved: { id: old.id, end: 15 * MIN }, before: [old] } });
+  });
+});
+
+describe("undo", () => {
+  const old = entry(10, 20);
+  const gone = entry(20, 30, "gone", { status: "deleted" });
+  it("removes what was new, and puts back what was there", () => {
+    expect(undoOf({ saved: entry(0, 5), before: [] })).toEqual({ remove: ["app0"], restore: [] });
+    expect(undoOf({ before: [old] })).toEqual({ remove: [], restore: [old] });
+    expect(undoOf({ saved: entry(10, 30, "m"), before: [old, gone] })).toEqual({ remove: ["m10"], restore: [old, gone] });
+  });
+  it("shrinks a changed entry before putting back its neighbors", () => {
+    expect(undoOf({ saved: { ...old, end: 30 * MIN }, before: [gone, old] })).toEqual({ remove: [], restore: [old, gone] });
+  });
+});

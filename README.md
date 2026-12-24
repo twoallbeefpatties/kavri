@@ -2,7 +2,7 @@
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
-So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, a VS Code extension that records it, a page to review each day, and a command line tool for timers and notes.
+So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, a VS Code extension that records it, a timesheet page to review it, run timers, and add time, and a command line tool for timers and notes.
 
 ## Run the server
 
@@ -79,15 +79,19 @@ Times are UTC milliseconds. The `/v1` endpoints need `Authorization: Bearer <tok
 
 See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and connect it.
 
-## Review your day
+## Timesheet
 
 With the server running, open http://127.0.0.1:4170 and paste a device token made with `docker compose run --rm tymora device add browser`.
 
-- **Accept** keeps a session as it is. **Accept all** does the whole day, agents included.
-- **Relabel** changes the repo or branch, and accepts it.
-- **Merge** joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
+**Calendar** shows the week by the hour, **Week** adds it up by repo or label, and **Day** lists one day in full. Recorded time has a dashed outline until you review it.
+
+- **Accept** keeps a session as it is. **Accept all** does the week or day on screen. Agent time is only shown, and accepted, in Day.
+- **Edit** changes the repo, branch, or times, and accepts it. Recorded time you cut off goes back to review, so shorten a session and delete the rest to split it.
+- **Add time** enters time by hand. It takes the place of anything recorded then, but never of time you already reviewed.
+- **Start timer** and **Stop timer** work on the same timer as VS Code and the CLI.
+- **Merge**, in Day, joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
-- **Undo** puts recorded time back up for review.
+- **Undo** takes back your last change. In Day, it also puts any reviewed time back up for review.
 
 Agent time has its own section and total.
 

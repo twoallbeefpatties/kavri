@@ -21,16 +21,16 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `packages/client`: disk queue and server calls for clients that run on Node
 - `apps/server`: Fastify API with Node's built-in SQLite
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `tracker.ts` and `view.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
-- `apps/web`: React and Vite review page, served by the server from `apps/web/dist`
+- `apps/web`: React and Vite timesheet page, served by the server from `apps/web/dist`. `day.ts` and `week.ts` hold its rules and use no browser API
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, each with `--json`
 
 ## Status
 
 We are in the prototype phase. Its goal is to prove that automatic sessions are accurate enough to trust.
 
-The prototype is built: shared core, server, VS Code extension, daily review page, CLI.
+The prototype is built: shared core, server, VS Code extension, timesheet page (calendar, week, and day, with a timer and time added by hand), CLI.
 
-Next is two weeks of real use, checked against the list in the spec. Fix what gets in the way of the trial, and do not start v1 features until it passes.
+Next is two weeks of real use, checked against the list in the spec. Fix what gets in the way of the trial, and do not start v1 features until it passes. Reports and projects are drawn in a mockup and wait for that.
 
 ## Rules
 
@@ -48,6 +48,8 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - A timer takes the place of recorded activity at the same time.
 - A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under 15 minutes.
 - Device settings are `machine` scoped, so a repo cannot change them. Windows share what they must agree on through `state.json`.
+- Time entered by hand replaces recorded time, but never another accepted entry. It counts as a correction, so the trial numbers never look better than they are.
+- The served page allows no inline styles or scripts in HTML. Set styles through React.
 - Two entries for the same person, or the same agent, never overlap.
 - Refuse unknown API fields rather than dropping them.
 
@@ -56,7 +58,7 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - Any active device token can read all sessions. Fine for one person, not for v1.
 - The web app keeps its device token in the browser's local storage. v1 needs real sign-in.
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
-- A timer someone forgets to stop cannot be shortened in review, which has no split yet. The extension can end it when the person left, in manual mode only. Notes cannot be edited or deleted.
+- There is no split button. Shortening time in Edit puts the rest back in review, which does the same in two steps. Notes cannot be edited or deleted.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
 - No HTTPS in the server. Use a VPN or a reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.

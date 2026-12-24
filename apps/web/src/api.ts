@@ -1,4 +1,4 @@
-import type { Review, TimeEntry } from "@tymora/core";
+import type { NewMark, Review, TimeEntry, Timer } from "@tymora/core";
 
 export class SignedOutError extends Error {}
 
@@ -19,6 +19,15 @@ export class Api {
 
   undo(id: string) {
     return this.#send<{ removed: boolean }>("DELETE", `/v1/entries/${encodeURIComponent(id)}`);
+  }
+
+  timer() {
+    return this.#send<{ running?: Timer; last?: Timer }>("GET", "/v1/timer");
+  }
+
+  /** Sending the same mark again is safe. */
+  mark(mark: NewMark) {
+    return this.#send<{ added: number }>("POST", "/v1/marks", { marks: [mark] });
   }
 
   async #send<T>(method: string, path: string, body?: object): Promise<T> {

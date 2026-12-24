@@ -1,0 +1,117 @@
+import {
+  dayRange,
+  draftsFrom,
+  normalizeGitRemote,
+  shortKey,
+  total,
+  type Item,
+  type Range,
+  type Review,
+} from "@tymora/core";
+import { shiftDay } from "./day.js";
+
+/** The seven days of a date's week, Monday first. */
+export function weekOf(date: Date): Range[] {
+  const sinceMonday = (date.getDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, index) => dayRange(shiftDay(date, index - sinceMonday)));
+}
+
+/** This month, this week, and yesterday, up to the end of today. */
+export function recentRange(now: Date): Range {
+  const month = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const yesterday = dayRange(shiftDay(now, -1)).start;
+  return { start: Math.min(month, weekOf(now)[0]!.start, yesterday), end: dayRange(now).end };
+}
+
+export function overlapping(items: readonly Item[], range: Range): Item[] {
+  return items.filter((item) => item.start < range.end && item.end > range.start);
+}
+
+/** Running timers up to now, less any time already decided on. They count, but cannot be reviewed yet. */
+export function liveItems({ running, entries }: Review, now: number): Item[] {
+  const soFar = running.map((timer) => ({ ...timer, end: Math.max(now, timer.start) }));
+  return draftsFrom([], entries, soFar).map((draft) => ({ ...draft, status: "draft" }));
+}
+
+/** Clock time in hours, so blocks line up with the hour labels even on days with a clock change. */
+function hourOf(at: number): number {
+  const date = new Date(at);
+  return date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
+}
+
+export interface Block {
+  item: Item;
+  /** Hours after midnight. */
+  from: number;
+  to: number;
+}
+
+/** The parts of a day that items take up. */
+export function blocksOf(items: readonly Item[], day: Range): Block[] {
+  return overlapping(items, day).map((item) => {
+    const from = item.start <= day.start ? 0 : hourOf(item.start);
+    const to = item.end >= day.end ? 24 : hourOf(item.end);
+    return { item, from, to: Math.max(from, to) };
+  });
+}
+
+/** Hours to draw: working hours, and more when there is time outside them. */
+export function hoursShown(blocks: readonly Block[]): { from: number; to: number } {
+  return {
+    from: Math.floor(Math.min(8, ...blocks.map((block) => block.from))),
+    // Room below the last block, for adding time.
+    to: Math.min(24, Math.ceil(Math.max(18, ...blocks.map((block) => block.to + 0.5)))),
+  };
+}
+
+export interface GridRow {
+  key: string;
+  days: number[];
+  total: number;
+}
+
+/** Time for each repo or label on each day, the most first. */
+export function gridOf(items: readonly Item[], days: readonly Range[]): GridRow[] {
+  const keys = [...new Set(items.filter((item) => item.status !== "deleted").map((item) => item.context.key))];
+  return keys
+    .map((key) => {
+      const own = items.filter((item) => item.context.key === key);
+      const perDay = days.map((day) => total(own, day));
+      return { key, days: perDay, total: perDay.reduce((sum, time) => sum + time, 0) };
+    })
+    .filter((row) => row.total > 0)
+    .sort((a, b) => b.total - a.total);
+}
+
+export const TONES = 6;
+
+/** A color for each repo or label. They repeat only once every color is in use. */
+export function tonesOf(keys: readonly string[]): Map<string, number> {
+  const tones = new Map<string, number>();
+  let free = new Set<number>();
+  // In a fixed order, starting from a color worked out from the name, so colors rarely change.
+  for (const key of [...new Set(keys)].sort()) {
+    if (free.size === 0) free = new Set(Array.from({ length: TONES }, (_, tone) => tone));
+    let hash = 0;
+    for (const letter of key) hash = (hash * 31 + letter.codePointAt(0)!) >>> 0;
+    let tone = hash % TONES;
+    while (!free.has(tone)) tone = (tone + 1) % TONES;
+    free.delete(tone);
+    tones.set(key, tone);
+  }
+  return tones;
+}
+
+/**
+ * Turns what someone typed into a saved label. The page shows short names, so a short name
+ * has to find the full one. Undefined for a web address that could hold a password.
+ */
+export function keyFrom(typed: string, known: readonly string[]): string | undefined {
+  const text = typed.trim();
+  if (!text) return undefined;
+  if (known.includes(text)) return text;
+  const full = known.find((key) => shortKey(key).toLowerCase() === text.toLowerCase());
+  if (full) return full;
+  if (text.includes("://") || /^\S+@\S+:/.test(text)) return normalizeGitRemote(text);
+  return text;
+}

@@ -153,7 +153,7 @@ const entryFields = {
   start: time,
   end: time,
   timeZone: text(100),
-  corrected: { type: "boolean", description: "The draft had to be merged, relabeled, or deleted" },
+  corrected: { type: "boolean", description: "The recording had to be merged, relabeled, moved, or deleted, or the time was added by hand" },
 };
 
 const entryId = {

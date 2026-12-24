@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { Api } from "./api.js";
-import { ReviewPage } from "./review.js";
+import { TimesheetPage } from "./timesheet.js";
 
 const TOKEN_KEY = "tymora.token";
 
@@ -15,7 +15,7 @@ export function App() {
     setToken(null);
   }, []);
 
-  if (api) return <ReviewPage api={api} onSignOut={signOut} />;
+  if (api) return <TimesheetPage api={api} onSignOut={signOut} />;
   return (
     <Connect
       problem={problem}
