@@ -109,6 +109,11 @@ describe("adding a passkey", () => {
     expect(store.passkeysOf(sam.id)).toEqual([]);
   });
 
+  it("asks for the kind of key that every device and password manager can use", async () => {
+    const { pubKeyCredParams } = (await begin(sam)).json();
+    expect(pubKeyCredParams.map(({ alg }: { alg: number }) => alg)).toEqual([-7, -8, -257]);
+  });
+
   it("says when the device did not check the person, or the passkey is not here", async () => {
     const key = await enroll();
     const said = async (credential: object) => (await signIn(credential)).json().error.message as string;

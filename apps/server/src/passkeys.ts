@@ -10,6 +10,11 @@ import type { FastifyRequest } from "fastify";
 import { isIP } from "node:net";
 import type { Passkey, Store } from "./store.js";
 
+/**
+ * ES256, EdDSA, and RS256, the first being what every device can do. The library's own list starts with ML-DSA on newer
+ * versions of Node, and Proton Pass saved such passkeys in a way that it could not sign in with afterwards.
+ */
+const KINDS = [-7, -8, -257];
 const LASTS_MS = 5 * 60_000;
 const MOST_OPEN = 10_000;
 
@@ -60,6 +65,7 @@ export class Passkeys {
       userName: person.email,
       userDisplayName: person.name,
       attestationType: "none",
+      supportedAlgorithmIDs: KINDS,
       excludeCredentials: this.#store.passkeysOf(person.id).filter(({ site: at }) => at === site.name).map(({ id }) => ({ id })),
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
@@ -75,6 +81,7 @@ export class Passkeys {
         expectedChallenge: (challenge) => this.#answered(challenge, person, now),
         expectedOrigin: site.origin,
         expectedRPID: site.name,
+        supportedAlgorithmIDs: KINDS,
         // Checked below, to be able to say that this is what was wrong.
         requireUserVerification: false,
       });

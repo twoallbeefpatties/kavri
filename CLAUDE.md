@@ -78,6 +78,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Only `retention.ts` deletes recorded activity. It must never change time outside its range: refuse when something reaches across an edge, and put back the ends of timers and sessions that relied on what went. Old activity goes only once nothing in that stretch is left to accept, and never on a day the backup failed.
 - While two-factor is required, someone without it gets `two_factor_needed` everywhere except routes with `beforeTwoFactor`. Give that only to what setting it up needs.
 - A right password without a needed code is `code_needed`. Any new way to sign in or set a password must call `checkCode`. A passkey is the one exception, since the device checks its owner first: always require that check. A password set from a link removes all passkeys.
+- Passkeys ask for ES256 first (`KINDS` in `passkeys.ts`). Never use the library's own list: it puts ML-DSA first on newer Node, which some password managers save and then cannot use.
 - Never call `toJSON` on a passkey, or ask for one while a dialog is open. The extensions of some password managers break on both, after saving a passkey that Kavri then never gets. Log why a passkey was refused, never the challenge or the answer.
 - Refuse unknown API fields rather than dropping them.
 - Every endpoint needs a `summary` and a group in `API_GROUPS` (`app.ts`), so `/docs` stays complete.
@@ -107,7 +108,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 
 - A stolen device token can still add activity and timers for any day, and read the last two days.
 - The keys for authenticator codes and people's GitHub tokens are readable in the database, since the server needs them. Backups leave out the GitHub tokens.
-- Passkeys failed on the first real try, on a hosted server. The tests now act like an extension that breaks `toJSON` and needs the dialog closed, but which of these it was is not confirmed. GitHub is untried with a real account.
+- Passkeys made with v0.2.1 or older in Proton Pass cannot sign in, and have to be made again. Whether new ones work is untried on a real device. GitHub is untried with a real account.
 - Sessions of one AI agent that run side by side share a timer.
 - The browser extension keeps its token in the browser's storage, unencrypted. Where the browser cannot tell when the computer was last used, such as on some Linux desktops, an open page can count with nobody there.
 - Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes. A passkey still works then. `deploy/compose.yaml` has an optional limit per address.
