@@ -1,6 +1,6 @@
+import type { RepoInfo } from "@tymora/core";
 import { basename } from "node:path";
 import * as vscode from "vscode";
-import type { RepoInfo } from "./context.js";
 
 /** The parts of VS Code's built-in git extension API that are used here. */
 interface GitRepository {

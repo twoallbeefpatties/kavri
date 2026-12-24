@@ -208,6 +208,94 @@ describe("review", () => {
   });
 });
 
+describe("timers and notes", () => {
+  const mark = (kind: string, minute: number, extra: object = {}) => ({
+    id: `${kind}${minute}`,
+    kind,
+    at: T0 + minute * MIN,
+    timeZone: "America/Chicago",
+    actor: { type: "person" },
+    ...(kind === "start" ? { context: { key: "Client call" } } : {}),
+    ...(kind === "note" ? { text: "Fixed rounding" } : {}),
+    ...extra,
+  });
+  const headers = () => ({ authorization: `Bearer ${token}` });
+  const post = (marks: unknown[]) =>
+    app.inject({ method: "POST", url: "/v1/marks", headers: headers(), payload: { marks } });
+  const timer = async (query = "") => (await app.inject({ url: `/v1/timer${query}`, headers: headers() })).json();
+
+  it("needs a token", async () => {
+    const marks = await app.inject({ method: "POST", url: "/v1/marks", payload: { marks: [mark("stop", 1)] } });
+    expect([marks.statusCode, (await app.inject({ url: "/v1/timer" })).statusCode]).toEqual([401, 401]);
+  });
+
+  it("runs one timer at a time, and a retry changes nothing", async () => {
+    expect(await timer()).toEqual({});
+    expect((await post([mark("start", 0)])).json()).toEqual({ added: 1, duplicates: 0 });
+    expect((await post([mark("start", 0)])).json()).toEqual({ added: 0, duplicates: 1 });
+    await post([mark("start", 10, { context: { key: "Other", branch: "x" } })]);
+    expect(await timer()).toMatchObject({
+      running: { context: { key: "Other", branch: "x" }, start: T0 + 10 * MIN },
+      last: { context: { key: "Client call" }, start: T0, end: T0 + 10 * MIN },
+    });
+    await post([mark("stop", 15)]);
+    const after = await timer();
+    expect(after.running).toBeUndefined();
+    expect(after.last.end).toBe(T0 + 15 * MIN);
+  });
+
+  it("keeps an agent's timer apart", async () => {
+    await post([mark("start", 0, { actor: { type: "agent", id: "a&b" } })]);
+    expect(await timer()).toEqual({});
+    expect((await timer("?agent=a%26b")).running.actor).toEqual({ type: "agent", id: "a&b" });
+  });
+
+  it("offers a stopped timer for review in place of activity, and again after an undo", async () => {
+    await send([event("a", 0), event("b", 10), event("c", 20)]);
+    await post([mark("start", 5), mark("note", 6)]);
+    const running = await review();
+    expect(running.drafts).toEqual([[0, 5]]);
+    expect(running.body.running).toHaveLength(1);
+    expect(running.body.notes).toMatchObject([{ at: T0 + 6 * MIN, text: "Fixed rounding" }]);
+
+    await post([mark("stop", 15)]);
+    const stopped = await review();
+    expect(stopped.drafts).toEqual([[5, 15], [0, 5], [15, 20]]);
+    expect(stopped.body.drafts[0].source).toBe("timer");
+    expect(stopped.body.running).toEqual([]);
+
+    await put("one", accepted(5, 15));
+    expect((await review()).drafts).toEqual([[0, 5], [15, 20]]);
+    await app.inject({ method: "DELETE", url: "/v1/entries/one", headers: headers() });
+    expect((await review()).drafts).toEqual(stopped.drafts);
+  });
+
+  it("does not offer a long timer's reviewed part again on a later day", async () => {
+    const DAY = 24 * 60;
+    await post([mark("start", -5 * DAY), mark("stop", 0)]);
+    await put("first", accepted(-5 * DAY, -4 * DAY));
+    expect((await review(-60, 60)).drafts).toEqual([[-4 * DAY, 0]]);
+  });
+
+  it("sets aside marks from a clock that runs ahead", async () => {
+    await post([mark("start", 400), mark("note", 401)]);
+    expect(await timer()).toEqual({});
+    expect((await review()).body).toMatchObject({ running: [], notes: [], rejected: 2 });
+  });
+
+  it.each([
+    ["a start without a label", mark("start", 0, { context: undefined })],
+    ["a note without text", mark("note", 0, { text: undefined })],
+    ["a stop with a label", mark("stop", 0, { context: { key: "x" } })],
+    ["an unknown kind", mark("pause", 0)],
+    ["an unknown field", mark("stop", 0, { reason: "x" })],
+    ["an agent with no ID", mark("stop", 0, { actor: { type: "agent" } })],
+  ])("refuses %s and saves nothing", async (_name, bad) => {
+    expect((await post([mark("start", 1), bad])).statusCode).toBe(400);
+    expect(await timer()).toEqual({});
+  });
+});
+
 describe("bad requests", () => {
   it.each([
     ["an empty batch", []],
@@ -233,7 +321,7 @@ describe("bad requests", () => {
 
 it("describes itself", async () => {
   const spec = (await app.inject("/openapi.json")).json();
-  expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions", "/v1/review", "/v1/entries/{id}"]));
+  expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/health", "/v1/events", "/v1/sessions", "/v1/review", "/v1/entries/{id}", "/v1/marks", "/v1/timer"]));
   expect(spec.paths["/v1/events"].post.security).toEqual([{ deviceToken: [] }]);
 });
 

@@ -1,11 +1,9 @@
-import { uploadQueue, type NewEvent, type UploadResult, type WorkContext } from "@tymora/core";
+import { checkConnection, DiskQueue, sendEvents } from "@tymora/client";
+import { folderContext, repoContext, uploadQueue, type NewEvent, type UploadResult, type WorkContext } from "@tymora/core";
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import { folderContext, repoContext } from "./context.js";
-import { DiskQueue } from "./disk-queue.js";
 import { Git } from "./git.js";
 import { HEARTBEAT_MS, Recorder } from "./recorder.js";
-import { checkConnection, sendEvents } from "./server.js";
 
 const TOKEN_KEY = "deviceToken";
 
@@ -13,7 +11,7 @@ export async function activate(extension: vscode.ExtensionContext) {
   const log = vscode.window.createOutputChannel("Tymora", { log: true });
   const status = vscode.window.createStatusBarItem("tymora.status", vscode.StatusBarAlignment.Right);
   status.name = "Tymora";
-  const queue = new DiskQueue(extension.globalStorageUri.fsPath);
+  const queue = new DiskQueue<NewEvent>(extension.globalStorageUri.fsPath);
   const git = new Git();
   extension.subscriptions.push(log, status, git);
   await queue.open();

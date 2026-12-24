@@ -1,5 +1,5 @@
 import { sameActor, type Draft, type TimeEntry, type WorkContext } from "@tymora/core";
-import type { Review } from "./api.js";
+import type { Note, Review } from "./api.js";
 
 /** One line on the page: time still to review, or a decision already made. */
 export type Item = ({ status: "draft" } & Draft) | TimeEntry;
@@ -22,6 +22,36 @@ export function shiftDay(date: Date, days: number): Date {
 export function itemsOf(review: Review): Item[] {
   const drafts = review.drafts.map((draft) => ({ ...draft, status: "draft" as const }));
   return [...drafts, ...review.entries].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** One line of a day's list. */
+export type Line =
+  | { type: "item"; item: Item }
+  | { type: "gap"; id: string; length: number }
+  | { type: "note"; note: Note };
+
+/** Idle time shorter than this is not worth a line of its own. */
+export const SHOW_IDLE_MS = 60_000;
+
+/** Items with the gaps between them, and each note after the work it was written in. */
+export function linesOf(items: readonly Item[], notes: readonly Note[]): Line[] {
+  const lines: Line[] = [];
+  let next = 0;
+  const addNotes = (until: number) => {
+    for (; next < notes.length && notes[next]!.at < until; next++) lines.push({ type: "note", note: notes[next]! });
+  };
+  let end: number | undefined;
+  for (const item of items) {
+    if (end !== undefined) addNotes(end);
+    if (end !== undefined && item.start - end >= SHOW_IDLE_MS) {
+      lines.push({ type: "gap", id: item.id, length: item.start - end });
+    }
+    addNotes(item.start);
+    lines.push({ type: "item", item });
+    end = item.end;
+  }
+  addNotes(Infinity);
+  return lines;
 }
 
 /** Counts only the part inside the day. Deleted time never counts. */

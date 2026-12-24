@@ -6,11 +6,14 @@ import {
   decide,
   formatDuration,
   itemsOf,
+  linesOf,
   mergedEntry,
   planMerge,
+  SHOW_IDLE_MS,
   shiftDay,
   total,
   type Item,
+  type Line,
   type MergePlan,
   type Range,
 } from "./day.js";
@@ -20,9 +23,13 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-d
 const timesOf = ({ start, end }: Range) => `${clock.format(start)} – ${clock.format(end)}`;
 /** Saved labels keep the host. Leaving out the usual one makes them easier to scan. */
 const shortKey = (key: string) => key.replace(/^github\.com\//, "");
+const dateAndClock = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
-/** Idle time shorter than this is not worth a line of its own. */
-const SHOW_IDLE_MS = 60_000;
 
 export function ReviewPage({ api, onSignOut }: { api: Api; onSignOut: (message?: string) => void }) {
   const [date, setDate] = useState(() => new Date());
@@ -94,6 +101,8 @@ export function ReviewPage({ api, onSignOut }: { api: Api; onSignOut: (message?:
   const drafts = kept.filter((item) => item.status === "draft");
   const mine = kept.filter((item) => item.actor.type === "person");
   const agents = kept.filter((item) => item.actor.type === "agent");
+  const myNotes = review?.notes.filter((note) => note.actor.type === "person") ?? [];
+  const agentNotes = review?.notes.filter((note) => note.actor.type === "agent") ?? [];
   const decided = items.filter((item): item is TimeEntry => item.status !== "draft");
   const corrected = decided.filter((item) => item.corrected).length;
   const picked = kept.filter((item) => selected.has(item.id));
@@ -126,6 +135,23 @@ export function ReviewPage({ api, onSignOut }: { api: Api; onSignOut: (message?:
       onUndo={() => change(() => api.undo(item.id))}
     />
   );
+
+  const line = (entry: Line) => {
+    if (entry.type === "item") return row(entry.item);
+    if (entry.type === "gap") {
+      return (
+        <li key={`gap-${entry.id}`} className="aside">
+          {formatDuration(entry.length)} gap
+        </li>
+      );
+    }
+    return (
+      <li key={entry.note.id} className="aside note">
+        <span className="times">{clock.format(entry.note.at)}</span> {entry.note.text}
+        {entry.note.actor.type === "agent" && <span className="muted"> by {entry.note.actor.id}</span>}
+      </li>
+    );
+  };
 
   return (
     <main>
@@ -178,31 +204,34 @@ export function ReviewPage({ api, onSignOut }: { api: Api; onSignOut: (message?:
           clock was ahead of the server's. Check the clock on that device.
         </p>
       )}
-      {review && kept.length === 0 && <p className="empty">No time recorded on this day.</p>}
+      {review && kept.length + review.notes.length + review.running.length === 0 && (
+        <p className="empty">No time recorded on this day.</p>
+      )}
 
-      {mine.length > 0 && (
+      {review?.running.map((timer) => (
+        <p key={timer.id} className="notice">
+          <strong>{timer.actor.type === "agent" ? `${timer.actor.id}'s timer` : "Your timer"} is running:</strong>{" "}
+          {shortKey(timer.context.key)} {timer.context.branch && <span className="muted">{timer.context.branch}</span>}{" "}
+          since {(timer.start < day.start ? dateAndClock : clock).format(timer.start)}. It can be reviewed once it stops.
+        </p>
+      ))}
+
+      {(mine.length > 0 || myNotes.length > 0) && (
         <ol className="items" aria-label="Your time">
-          {mine.flatMap((item, index) => {
-            const idle = index > 0 ? item.start - mine[index - 1]!.end : 0;
-            return idle >= SHOW_IDLE_MS
-              ? [
-                  <li key={`idle-${item.id}`} className="idle">
-                    {formatDuration(idle)} gap
-                  </li>,
-                  row(item),
-                ]
-              : [row(item)];
-          })}
+          {linesOf(mine, myNotes).map(line)}
         </ol>
       )}
 
-      {agents.length > 0 && (
+      {(agents.length > 0 || agentNotes.length > 0) && (
         <section>
           <h2>
             Agents <span className="muted">{formatDuration(total(agents, day))}, not part of your time</span>
           </h2>
           <ol className="items" aria-label="Agent time">
-            {agents.map(row)}
+            {linesOf(agents, agentNotes)
+              // Agents can overlap each other, so gaps between them mean nothing.
+              .filter((item) => item.type !== "gap")
+              .map(line)}
           </ol>
         </section>
       )}
@@ -282,6 +311,7 @@ function Row({ item, day, busy, selected, editing, onSelect, onEdit, onDecide, o
             <span className="key">{shortKey(item.context.key)}</span>
             {item.context.branch && <span className="branch">{item.context.branch}</span>}
             {item.actor.type === "agent" && <span className="branch">by {item.actor.id}</span>}
+            {item.status === "draft" && item.source === "timer" && <span className="branch">from a timer</span>}
             {crossesMidnight && <span className="part">Crosses midnight, {formatDuration(inDay)} on this day</span>}
           </span>
           <span className="actions">

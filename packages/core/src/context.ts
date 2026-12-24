@@ -1,4 +1,5 @@
-import { normalizeGitRemote, type WorkContext } from "@tymora/core";
+import { normalizeGitRemote } from "./git.js";
+import type { WorkContext } from "./types.js";
 
 /** Longest key and branch the server accepts. */
 const MAX_LENGTH = 500;

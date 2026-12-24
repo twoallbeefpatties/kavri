@@ -1,4 +1,4 @@
-import { uploadQueue, type NewEvent } from "@tymora/core";
+import { uploadQueue, type NewEvent, type NewMark } from "@tymora/core";
 import type { FastifyInstance } from "fastify";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -6,10 +6,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { buildApp } from "../../server/src/app.js";
-import { Store } from "../../server/src/store.js";
-import { DiskQueue } from "../src/disk-queue.js";
-import { checkConnection, sendEvents, type Connection } from "../src/server.js";
+import { buildApp } from "../../../apps/server/src/app.js";
+import { Store } from "../../../apps/server/src/store.js";
+import { checkConnection, currentTimer, DiskQueue, sendEvents, sendMarks, type Connection } from "../src/index.js";
 
 // These run against the real server, so a change to its API shows up here.
 
@@ -18,7 +17,7 @@ let folder: string;
 let store: Store;
 let app: FastifyInstance;
 let connection: Connection;
-let queue: DiskQueue;
+let queue: DiskQueue<NewEvent>;
 
 const event = (id: string, minute: number, extra: Partial<NewEvent> = {}): NewEvent => ({
   id,
@@ -33,7 +32,7 @@ const stored = () => store.eventsBetween(0, T0 * 2).map((item) => item.id.split(
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "tymora-queue-"));
-  queue = new DiskQueue(folder);
+  queue = new DiskQueue<NewEvent>(folder);
   await queue.open();
   store = new Store(":memory:");
   app = await buildApp({ store });
@@ -50,7 +49,7 @@ afterEach(async () => {
 it("uploads what was saved before a restart, oldest first", async () => {
   await queue.add(event("b", 5));
   await queue.add(event("a", 0));
-  const reopened = new DiskQueue(folder);
+  const reopened = new DiskQueue<NewEvent>(folder);
   await reopened.open();
   expect((await reopened.peek(10)).map((item) => item.id)).toEqual(["a", "b"]);
   expect(await upload(reopened)).toEqual({ status: "done", saved: 2, refused: 0 });
@@ -74,7 +73,7 @@ it("keeps everything when the token is not accepted", async () => {
 
 it("counts events once when several windows upload together", async () => {
   for (let i = 0; i < 40; i++) await queue.add(event(`e${i}`, i));
-  await Promise.all([upload(), upload(new DiskQueue(folder)), upload(new DiskQueue(folder))]);
+  await Promise.all([upload(), upload(new DiskQueue<NewEvent>(folder)), upload(new DiskQueue<NewEvent>(folder))]);
   expect(stored()).toHaveLength(40);
   expect(await queue.counts()).toEqual({ waiting: 0, refused: 0 });
 });
@@ -115,4 +114,16 @@ it("does not mistake another service for a saved upload, or follow it elsewhere"
   } finally {
     await new Promise((resolve) => other.close(resolve));
   }
+});
+
+it("sends timers and notes, and sets aside ones the server refuses", async () => {
+  const person = { type: "person" as const };
+  const marks = new DiskQueue<NewMark>(join(folder, "marks"));
+  await marks.open();
+  await marks.add({ id: "s", kind: "start", at: T0, timeZone: "UTC", actor: person, context: { key: "app" } });
+  await marks.add({ id: "bad", kind: "stop", at: T0 + 1, timeZone: "UTC", actor: person, text: "x" } as NewMark);
+  expect(await uploadQueue(marks, (items) => sendMarks(connection, items))).toMatchObject({ saved: 1, refused: 1 });
+  expect(await currentTimer(connection, person)).toMatchObject({ running: { start: T0, context: { key: "app" } } });
+  expect(await currentTimer(connection, { type: "agent", id: "a&b" })).toEqual({});
+  expect(await currentTimer({ ...connection, token: "wrong" }, person)).toEqual({ status: "unauthorized" });
 });

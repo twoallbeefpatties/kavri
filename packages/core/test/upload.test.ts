@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { uploadQueue, type EventQueue, type NewEvent, type SendResult } from "../src/index.js";
+import { uploadQueue, type Queue, type NewEvent, type SendResult } from "../src/index.js";
 
 const event = (id: string): NewEvent => ({
   id,
@@ -12,7 +12,7 @@ const event = (id: string): NewEvent => ({
 function memoryQueue(ids: string[]) {
   let waiting = ids.map(event);
   const aside: string[] = [];
-  const queue: EventQueue = {
+  const queue: Queue<NewEvent> = {
     peek: async (limit) => waiting.slice(0, limit),
     remove: async (events) => {
       waiting = waiting.filter((e) => !events.some((sent) => sent.id === e.id));

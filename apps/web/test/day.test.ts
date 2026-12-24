@@ -1,6 +1,6 @@
 import type { Draft, TimeEntry } from "@tymora/core";
 import { describe, expect, it } from "vitest";
-import { dayRange, decide, formatDuration, itemsOf, mergedEntry, planMerge, total, type Item } from "../src/day.js";
+import { dayRange, decide, formatDuration, itemsOf, linesOf, mergedEntry, planMerge, total, type Item } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -14,6 +14,7 @@ const base = (start: number, end: number, key: string) => ({
 });
 const draft = (start: number, end: number, key = "app", extra: Partial<Draft> = {}): Item => ({
   status: "draft",
+  source: "activity",
   ...base(start, end, key),
   ...extra,
 });
@@ -35,12 +36,28 @@ it("covers whole local days, including those with a clock change", () => {
 
 it("orders the day and counts only time inside it, without deleted time", () => {
   const items = itemsOf({
-    drafts: [base(50, 70, "late"), base(-10, 5, "early")],
+    drafts: [
+      { ...base(50, 70, "late"), source: "timer" },
+      { ...base(-10, 5, "early"), source: "activity" },
+    ],
     entries: [entry(10, 20), entry(30, 40, "gone", { status: "deleted" })],
+    running: [],
+    notes: [],
     rejected: 0,
   });
   expect(items.map((item) => item.context.key)).toEqual(["early", "app", "gone", "late"]);
   expect(total(items, { start: 0, end: 60 * MIN })).toBe(25 * MIN);
+});
+
+it("places gaps between items, and notes with the work they belong to", () => {
+  const note = (at: number) => ({ id: `n${at}`, at: at * MIN, actor: { type: "person" as const }, text: "" });
+  const lines = linesOf([draft(10, 20), draft(20, 30, "b"), draft(60, 70, "c")], [5, 15, 25, 40, 65, 90].map(note));
+  expect(
+    lines.map((line) =>
+      line.type === "item" ? line.item.context.key : line.type === "gap" ? line.length / MIN : line.note.id,
+    ),
+  ).toEqual(["n5", "app", "n15", "b", "n25", 30, "n40", "c", "n65", "n90"]);
+  expect(linesOf([], [note(5)])).toHaveLength(1);
 });
 
 describe("decide", () => {

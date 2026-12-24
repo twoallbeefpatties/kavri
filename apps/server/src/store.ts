@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { ActivityEvent, Actor, NewEvent, TimeEntry, WorkContext } from "@tymora/core";
+import type { ActivityEvent, Actor, Mark, NewEvent, NewMark, TimeEntry, WorkContext } from "@tymora/core";
 
 export interface Device {
   id: string;
@@ -44,6 +44,20 @@ const migrations = [
      updated_at INTEGER NOT NULL
    ) STRICT;
    CREATE INDEX entries_start ON entries(start_at);`,
+  `CREATE TABLE marks (
+     device_id TEXT NOT NULL REFERENCES devices(id),
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('start', 'stop', 'note')),
+     at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL,
+     time_zone TEXT NOT NULL,
+     agent_id TEXT,
+     context_key TEXT,
+     branch TEXT,
+     text TEXT,
+     PRIMARY KEY (device_id, id)
+   ) STRICT;
+   CREATE INDEX marks_at ON marks(at);`,
 ];
 
 export class Store {
@@ -133,6 +147,61 @@ export class Store {
         timeZone: String(row.time_zone),
         ...actorAndContext(row),
       }));
+  }
+
+  /** Saves all or none, like addEvents. */
+  addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number): number {
+    const insert = this.#db.prepare(
+      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+    );
+    return this.#transaction(() => {
+      let added = 0;
+      for (const mark of marks) {
+        const result = insert.run(
+          deviceId,
+          mark.id,
+          mark.kind,
+          mark.at,
+          receivedAt,
+          mark.timeZone,
+          mark.actor.type === "agent" ? mark.actor.id : null,
+          mark.kind === "start" ? mark.context.key : null,
+          mark.kind === "start" ? (mark.context.branch ?? null) : null,
+          mark.kind === "note" ? mark.text : null,
+        );
+        added += Number(result.changes);
+      }
+      return added;
+    });
+  }
+
+  /** Every start and stop, since a timer may have started long before the day being read. */
+  timerMarks(): Mark[] {
+    return this.#marks("kind <> 'note'");
+  }
+
+  notesBetween(from: number, to: number): (Mark & { kind: "note" })[] {
+    return this.#marks("kind = 'note' AND at >= ? AND at < ?", from, to).filter((mark) => mark.kind === "note");
+  }
+
+  #marks(where: string, ...values: number[]): Mark[] {
+    return this.#db
+      .prepare(`SELECT * FROM marks WHERE ${where} ORDER BY at, rowid`)
+      .all(...values)
+      .map((row) => {
+        const { actor, context } = actorAndContext(row);
+        const shared = {
+          id: `${row.device_id}:${row.id}`,
+          at: Number(row.at),
+          receivedAt: Number(row.received_at),
+          timeZone: String(row.time_zone),
+          actor,
+        };
+        if (row.kind === "start") return { ...shared, kind: "start", context };
+        if (row.kind === "note") return { ...shared, kind: "note", text: String(row.text) };
+        return { ...shared, kind: "stop" };
+      });
   }
 
   /** Entries that share any time with the range. */

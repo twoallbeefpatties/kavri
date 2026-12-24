@@ -1,9 +1,19 @@
-import type { Draft, TimeEntry } from "@tymora/core";
+import type { Actor, Draft, TimeEntry, Timer } from "@tymora/core";
+
+export interface Note {
+  id: string;
+  at: number;
+  actor: Actor;
+  text: string;
+}
 
 export interface Review {
   drafts: Draft[];
   entries: TimeEntry[];
-  /** Events set aside because the device clock ran ahead. */
+  /** Timers that have not stopped, so they cannot be reviewed yet. */
+  running: Timer[];
+  notes: Note[];
+  /** Records set aside because the device clock ran ahead. */
   rejected: number;
 }
 

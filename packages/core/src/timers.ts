@@ -1,0 +1,60 @@
+import { defaultSessionOptions } from "./sessions.js";
+import type { Actor, Timestamp, WorkContext } from "./types.js";
+
+/**
+ * Something a person or agent said, as opposed to activity that was noticed.
+ * Marks are only ever added. Timers are worked out from them, so marks saved
+ * offline can arrive late and in any order.
+ */
+export type Mark = NewMark & { receivedAt?: Timestamp };
+
+export type NewMark = {
+  /** Unique per mark, so a retried upload is counted once. */
+  id: string;
+  at: Timestamp;
+  timeZone: string;
+  actor: Actor;
+} & ({ kind: "start"; context: WorkContext } | { kind: "stop" } | { kind: "note"; text: string });
+
+export interface Timer {
+  /** ID of the mark that started it. */
+  id: string;
+  actor: Actor;
+  context: WorkContext;
+  start: Timestamp;
+  /** Missing while the timer runs. */
+  end?: Timestamp;
+  timeZone: string;
+}
+
+/**
+ * Timers in order of their start. Starting one stops the last, so a person has one at a time,
+ * and so does each agent. A stop with nothing running does nothing.
+ */
+export function buildTimers(marks: readonly Mark[]): Timer[] {
+  const timers: Timer[] = [];
+  const running = new Map<string, Timer>();
+
+  for (const mark of [...marks].sort((a, b) => a.at - b.at)) {
+    if (mark.kind === "note") continue;
+    const who = mark.actor.type === "agent" ? `agent:${mark.actor.id}` : "person";
+    const current = running.get(who);
+    if (current) current.end = mark.at;
+    running.delete(who);
+    if (mark.kind === "start") {
+      const { id, actor, context, at, timeZone } = mark;
+      const timer: Timer = { id, actor, context, start: at, timeZone };
+      timers.push(timer);
+      running.set(who, timer);
+    }
+  }
+  return timers;
+}
+
+/** The device clock was ahead of the server's by more than is normal, so the time is wrong. */
+export function isClockAhead(
+  item: { at: Timestamp; receivedAt?: Timestamp },
+  toleranceMs = defaultSessionOptions.clockToleranceMs,
+): boolean {
+  return item.receivedAt !== undefined && item.at > item.receivedAt + toleranceMs;
+}

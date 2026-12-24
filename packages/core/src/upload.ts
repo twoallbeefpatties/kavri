@@ -1,12 +1,10 @@
-import type { NewEvent } from "./types.js";
-
-/** Events saved on this device that the server has not confirmed yet. */
-export interface EventQueue {
-  /** The oldest events, up to the limit. */
-  peek(limit: number): Promise<NewEvent[]>;
-  remove(events: readonly NewEvent[]): Promise<void>;
-  /** Keeps an event the server will not take, out of the way of the others. */
-  setAside(event: NewEvent): Promise<void>;
+/** Records saved on this device that the server has not confirmed yet. */
+export interface Queue<T> {
+  /** The oldest records, up to the limit. */
+  peek(limit: number): Promise<T[]>;
+  remove(items: readonly T[]): Promise<void>;
+  /** Keeps a record the server will not take, out of the way of the others. */
+  setAside(item: T): Promise<void>;
 }
 
 export type SendResult =
@@ -27,32 +25,32 @@ export interface UploadResult {
 }
 
 /**
- * Uploads the queue, oldest first. An event leaves it only once the server confirms it.
- * The server refuses a batch whole, so a refused batch is halved until the bad event is alone.
+ * Uploads the queue, oldest first. A record leaves it only once the server confirms it.
+ * The server refuses a batch whole, so a refused batch is halved until the bad record is alone.
  */
-export async function uploadQueue(
-  queue: EventQueue,
-  send: (events: readonly NewEvent[]) => Promise<SendResult>,
+export async function uploadQueue<T>(
+  queue: Queue<T>,
+  send: (items: readonly T[]) => Promise<SendResult>,
   batchSize = 100,
 ): Promise<UploadResult> {
   const totals = { saved: 0, refused: 0 };
 
   /** Returns a result only when uploading has to stop. */
-  async function upload(events: readonly NewEvent[]): Promise<UploadResult | undefined> {
-    const result = await send(events);
+  async function upload(items: readonly T[]): Promise<UploadResult | undefined> {
+    const result = await send(items);
     switch (result.status) {
       case "saved":
-        await queue.remove(events);
-        totals.saved += events.length;
+        await queue.remove(items);
+        totals.saved += items.length;
         return undefined;
       case "refused": {
-        if (events.length === 1) {
-          await queue.setAside(events[0]!);
+        if (items.length === 1) {
+          await queue.setAside(items[0]!);
           totals.refused += 1;
           return undefined;
         }
-        const middle = Math.ceil(events.length / 2);
-        return (await upload(events.slice(0, middle))) ?? (await upload(events.slice(middle)));
+        const middle = Math.ceil(items.length / 2);
+        return (await upload(items.slice(0, middle))) ?? (await upload(items.slice(middle)));
       }
       default:
         return { ...result, ...totals };
@@ -60,9 +58,9 @@ export async function uploadQueue(
   }
 
   for (;;) {
-    const events = await queue.peek(batchSize);
-    if (events.length === 0) return { status: "done", ...totals };
-    const stopped = await upload(events);
+    const items = await queue.peek(batchSize);
+    if (items.length === 0) return { status: "done", ...totals };
+    const stopped = await upload(items);
     if (stopped) return stopped;
   }
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { folderContext, repoContext } from "../src/context.js";
+import { folderContext, repoContext } from "../src/index.js";
 
 const repo = { folder: "app", branch: "main" };
 

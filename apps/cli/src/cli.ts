@@ -1,0 +1,296 @@
+import { checkConnection, currentTimer, DiskQueue, sendMarks, type CurrentTimer } from "@tymora/client";
+import { buildTimers, sameActor, uploadQueue, type Actor, type NewMark, type Timer, type WorkContext } from "@tymora/core";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { configFolder, DEFAULT_URL, readConnection, saveConnection, type Env } from "./config.js";
+import { gitContext } from "./git.js";
+
+export const usage = `Usage:
+  tymora connect [url]      Save the server address and a device token
+  tymora start [label]      Start a timer, and stop the last one
+  tymora stop               Stop the timer
+  tymora status             Show the timer
+  tymora note <text>        Add a note to your day
+
+Without a label, start uses the git repo and branch you are in.
+
+Options:
+  --branch <name>   Branch to go with a label
+  --agent <name>    Track an agent's time instead of yours
+  --json            Print one JSON object. Times are UTC milliseconds
+  --help            Show this help
+
+Settings (environment variables, used before saved ones):
+  TYMORA_URL     Server address  (default ${DEFAULT_URL})
+  TYMORA_TOKEN   Device token
+  TYMORA_HOME    Folder for the saved token and records waiting to upload
+
+If the server cannot be reached, records are saved here and sent by the next command.`;
+
+export interface Io {
+  env: Env;
+  cwd: string;
+  out: (text: string) => void;
+  err: (text: string) => void;
+  /** Reads the token without showing it. */
+  readToken: (prompt: string) => Promise<string>;
+  now?: () => number;
+}
+
+class UsageError extends Error {}
+
+/** Returns the exit code: 0 done or saved, 1 failed, 2 used wrongly. */
+export async function run(args: string[], io: Io): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    return await dispatch(args, io);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Something went wrong";
+    const wrong = error instanceof UsageError;
+    if (json) io.out(JSON.stringify({ error: { code: wrong ? "usage" : "failed", message } }));
+    else io.err(`${message.split("\n").map(clean).join("\n")}${wrong ? "\nRun tymora --help to see how it works." : ""}`);
+    return wrong ? 2 : 1;
+  }
+}
+
+async function dispatch(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parse(args);
+  const [command, ...words] = positionals;
+  if (values.help) {
+    io.out(usage);
+    return 0;
+  }
+  const text = words.join(" ").trim();
+  if (values.branch !== undefined && (command !== "start" || !text)) {
+    throw new UsageError("--branch goes with a label: tymora start <label> --branch <name>");
+  }
+  const actor: Actor = values.agent === undefined ? { type: "person" } : { type: "agent", id: limit(values.agent, 200, "--agent") };
+  const say = (data: object, lines: string[]) =>
+    io.out(values.json ? JSON.stringify(data) : lines.map(clean).join("\n"));
+
+  switch (command) {
+    case "connect":
+      return connect(text, io, say);
+    case "start":
+      return record(io, say, actor, {
+        kind: "start",
+        context: text
+          ? {
+              key: limit(text, 500, "The label"),
+              ...(values.branch === undefined ? {} : { branch: limit(values.branch, 500, "--branch") }),
+            }
+          : await repoHere(io.cwd),
+      });
+    case "note":
+      return record(io, say, actor, { kind: "note", text: limit(text, 2000, "The note") });
+    case "stop":
+    case "status":
+      if (text) throw new UsageError(`tymora ${command} takes no other words`);
+      return command === "stop" ? record(io, say, actor, { kind: "stop" }) : status(io, say, actor);
+    case undefined:
+      throw new UsageError(usage);
+    default:
+      throw new UsageError(`There is no command called "${command}"`);
+  }
+}
+
+type Say = (data: object, lines: string[]) => void;
+type MarkBody = { kind: "start"; context: WorkContext } | { kind: "stop" } | { kind: "note"; text: string };
+
+/** Saves the mark on this computer first, so nothing after that can lose it. */
+async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<number> {
+  const at = (io.now ?? Date.now)();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const mark: NewMark = { id: randomUUID(), at, timeZone, actor, ...body };
+  const queue = await openQueue(io.env);
+  await queue.add(mark);
+
+  const { timers, waiting, refused, problem } = await sync(io, queue, actor);
+  const uploaded = !problem;
+  const shared = { uploaded, waiting, ...(problem ? { problem } : {}) };
+  const lines: string[] = [];
+  let code = 0;
+
+  if (refused > 0) {
+    code = 1;
+    lines.push(`The server refused ${refused} record(s). They are kept in ${join(queueFolder(io.env), "refused")}`);
+  }
+
+  if (body.kind === "note") {
+    lines.push("Noted");
+    say({ note: { at, text: body.text }, ...shared }, [...lines, ...saved(problem)]);
+    return code;
+  }
+
+  const stopped = timers.last?.end === at ? timers.last : undefined;
+  if (stopped) lines.push(`Stopped ${name(stopped.context)} after ${duration(stopped.end - stopped.start)}`);
+  if (body.kind === "stop") {
+    if (!stopped) lines.push(uploaded ? "No timer was running" : "Stop saved");
+    say({ stopped: stopped ? describe(stopped) : null, ...shared }, [...lines, ...saved(problem)]);
+    return code;
+  }
+
+  const running = timers.running;
+  if (running?.start === at) lines.push(`Started ${name(running.context)}`);
+  else {
+    code = 1;
+    lines.push("The server is not using this start. Check that this computer's clock is right.");
+  }
+  say({ timer: running ? describe(running) : null, stopped: stopped ? describe(stopped) : null, ...shared }, [
+    ...lines,
+    ...saved(problem),
+  ]);
+  return code;
+}
+
+async function status(io: Io, say: Say, actor: Actor): Promise<number> {
+  const { timers, waiting, problem } = await sync(io, await openQueue(io.env), actor);
+  const now = (io.now ?? Date.now)();
+  const { running } = timers;
+  const lines = running
+    ? [`${name(running.context)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
+    : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
+  if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
+  say({ timer: running ? describe(running, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}) }, lines);
+  return problem ? 1 : 0;
+}
+
+type Problem = "not_connected" | "unauthorized" | "unavailable";
+
+/** Uploads what is waiting, then asks for the timer. Offline, works the timer out from what is waiting. */
+async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
+  const connection = await readConnection(io.env);
+  let problem: Problem | undefined;
+  let timers: CurrentTimer | undefined;
+  let refused = 0;
+
+  if (!connection) problem = "not_connected";
+  else {
+    const upload = await uploadQueue(queue, (marks) => sendMarks(connection, marks));
+    refused = upload.refused;
+    if (upload.status !== "done") problem = upload.status;
+    else {
+      const reply = await currentTimer(connection, actor);
+      if ("status" in reply) problem = reply.status;
+      else timers = reply;
+    }
+  }
+
+  const waiting = await queue.peek(Infinity);
+  timers ??= fromMarks(waiting, actor);
+  return { timers, waiting: waiting.length, refused, problem };
+}
+
+function fromMarks(marks: NewMark[], actor: Actor): CurrentTimer {
+  const mine = buildTimers(marks).filter((timer) => sameActor(timer.actor, actor));
+  const running = mine.find((timer) => timer.end === undefined);
+  const last = mine.filter((timer): timer is Timer & { end: number } => timer.end !== undefined).at(-1);
+  return { ...(running && { running }), ...(last && { last }) };
+}
+
+async function connect(address: string, io: Io, say: Say): Promise<number> {
+  const url = address || io.env.TYMORA_URL || DEFAULT_URL;
+  const parsed = URL.canParse(url) ? new URL(url) : undefined;
+  if (!parsed || !/^https?:$/.test(parsed.protocol)) {
+    throw new UsageError(`"${url}" is not a web address, such as https://tymora.example.com`);
+  }
+  if (parsed.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
+    io.err("This address is not encrypted, so the token can be read on the way. Use HTTPS or a VPN.");
+  }
+  const token = (await io.readToken(`Device token for ${clean(url)}: `)).trim();
+  if (!token) throw new UsageError("No token given");
+
+  const check = await checkConnection({ url, token, timeoutMs: 5_000 });
+  if (check.status === "unauthorized") throw new Error(`${url} did not accept that token. It may be mistyped or revoked.`);
+  await saveConnection(io.env, { url, token });
+  const connected = check.status === "ok";
+  say({ connected, url }, [connected ? `Connected to ${url}` : `Token saved, but not checked. ${check.message}.`]);
+  return 0;
+}
+
+async function repoHere(folder: string): Promise<WorkContext> {
+  const context = await gitContext(folder);
+  if (!context) throw new UsageError('This folder is not in a git repo. Give a label: tymora start "Client call"');
+  return context;
+}
+
+const queueFolder = (env: Env) => join(configFolder(env), "marks");
+
+async function openQueue(env: Env) {
+  const queue = new DiskQueue<NewMark>(queueFolder(env));
+  await queue.open();
+  return queue;
+}
+
+function parse(args: string[]) {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        branch: { type: "string" },
+        agent: { type: "string" },
+        json: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : "Unknown option");
+  }
+}
+
+function limit(value: string, max: number, what: string): string {
+  const text = value.trim();
+  if (!text) throw new UsageError(`${what} is empty`);
+  if (text.length > max) throw new UsageError(`${what} can be ${max} characters at most`);
+  return text;
+}
+
+function saved(problem: Problem | undefined): string[] {
+  return problem ? [`${explain(problem)} Saved here, and sent by the next command that gets through.`] : [];
+}
+
+function explain(problem: Problem): string {
+  if (problem === "not_connected") return "Not connected to a server yet. Run tymora connect.";
+  if (problem === "unauthorized") return "The server did not accept the device token. Run tymora connect.";
+  return "Could not reach the server.";
+}
+
+function describe(timer: Timer, now?: number) {
+  const { context, actor, start, end, timeZone } = timer;
+  const until = end ?? now;
+  return {
+    label: context.key,
+    ...(context.branch === undefined ? {} : { branch: context.branch }),
+    actor,
+    start,
+    ...(end === undefined ? {} : { end }),
+    ...(until === undefined ? {} : { durationMs: until - start }),
+    timeZone,
+  };
+}
+
+function name({ key, branch }: WorkContext): string {
+  return branch === undefined ? key : `${key} (${branch})`;
+}
+
+function duration(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "less than a minute";
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+function clock(at: number, now: number): string {
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  return new Intl.DateTimeFormat(undefined, {
+    ...(sameDay ? {} : { weekday: "short", month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+}
+
+/** Labels can come from other devices and agents. Control characters could drive the terminal. */
+function clean(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}

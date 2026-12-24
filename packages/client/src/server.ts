@@ -1,25 +1,34 @@
-import type { NewEvent, SendResult } from "@tymora/core";
+import type { Actor, NewEvent, NewMark, SendResult, Timer } from "@tymora/core";
 
 const TIMEOUT_MS = 15_000;
-/** Errors about the events themselves. Any other failure may be temporary, so it is retried. */
-const REFUSED = new Set(["invalid_request", "invalid_time_zone", "invalid_actor"]);
+/** Errors about the records themselves. Any other failure may be temporary, so it is retried. */
+const REFUSED = new Set(["invalid_request", "invalid_time_zone", "invalid_actor", "invalid_mark"]);
 
 export interface Connection {
   url: string;
   token: string;
+  timeoutMs?: number;
 }
 
-export async function sendEvents(connection: Connection, events: readonly NewEvent[]): Promise<SendResult> {
-  const reply = await request(connection, "v1/events", {
+export function sendEvents(connection: Connection, events: readonly NewEvent[]): Promise<SendResult> {
+  return send(connection, "events", events);
+}
+
+export function sendMarks(connection: Connection, marks: readonly NewMark[]): Promise<SendResult> {
+  return send(connection, "marks", marks);
+}
+
+async function send(connection: Connection, kind: "events" | "marks", items: readonly object[]): Promise<SendResult> {
+  const reply = await request(connection, `v1/${kind}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ events }),
+    body: JSON.stringify({ [kind]: items }),
   });
   if ("status" in reply) return reply;
 
   const { code, body } = reply;
   // Check the counts, so a login page or another service cannot pass for a saved upload.
-  if (code === 200 && body?.added + body?.duplicates === events.length) return { status: "saved" };
+  if (code === 200 && body?.added + body?.duplicates === items.length) return { status: "saved" };
   if (code === 400 && REFUSED.has(body?.error?.code)) {
     return { status: "refused", message: String(body.error.message) };
   }
@@ -36,10 +45,25 @@ export async function checkConnection(
   return { status: "unavailable", message: `That address does not look like a Tymora server (${reply.code})` };
 }
 
-type Failure = Extract<SendResult, { status: "unauthorized" | "unavailable" }>;
+export interface CurrentTimer {
+  /** Undefined when no timer is running. */
+  running?: Timer;
+  /** The last timer that ended. */
+  last?: Timer & { end: number };
+}
+
+export async function currentTimer(connection: Connection, actor: Actor): Promise<Failure | CurrentTimer> {
+  const query = actor.type === "agent" ? `?${new URLSearchParams({ agent: actor.id })}` : "";
+  const reply = await request(connection, `v1/timer${query}`, {});
+  if ("status" in reply) return reply;
+  if (reply.code === 200 && reply.body) return reply.body;
+  return { status: "unavailable", message: `Unexpected answer from the server (${reply.code})` };
+}
+
+export type Failure = Extract<SendResult, { status: "unauthorized" | "unavailable" }>;
 
 async function request(
-  { url, token }: Connection,
+  { url, token, timeoutMs = TIMEOUT_MS }: Connection,
   path: string,
   init: RequestInit,
 ): Promise<Failure | { code: number; body: any }> {
@@ -49,7 +73,7 @@ async function request(
       headers: { ...init.headers, authorization: `Bearer ${token}` },
       // Never carry the token or activity to an address the user did not enter.
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status === 401) return { status: "unauthorized" };
     return { code: response.status, body: await response.json().catch(() => undefined) };

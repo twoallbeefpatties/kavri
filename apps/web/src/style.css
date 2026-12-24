@@ -68,7 +68,9 @@ nav { display: flex; gap: 0.4rem; }
 .actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.15rem; }
 .done { color: var(--accent); padding-inline: 0.45rem; white-space: nowrap; }
 .item.accepted .times, .item.accepted .duration, .item.accepted .label, .item.deleted { color: var(--muted); }
-.idle { color: var(--muted); font-size: 0.87rem; padding: 0.3rem 0 0.3rem 2rem; border-bottom: 1px solid var(--line); }
+.aside { color: var(--muted); font-size: 0.87rem; padding: 0.3rem 0 0.3rem 2rem; border-bottom: 1px solid var(--line); }
+.note { color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
+.note .times { color: var(--muted); margin-right: 0.5rem; }
 .relabel { grid-column: 4 / -1; display: flex; gap: 0.4rem; }
 .relabel input { flex: 1 1 8rem; }
 

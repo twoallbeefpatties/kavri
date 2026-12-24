@@ -1,3 +1,4 @@
+import { isClockAhead } from "./timers.js";
 import type {
   ActivityEvent,
   IdleGap,
@@ -58,7 +59,7 @@ function screen(events: readonly ActivityEvent[], toleranceMs: number) {
     seen.add(event.id);
     if (!Number.isFinite(event.at)) {
       rejected.push({ event, reason: "invalid-time" });
-    } else if (event.receivedAt !== undefined && event.at > event.receivedAt + toleranceMs) {
+    } else if (isClockAhead(event, toleranceMs)) {
       rejected.push({ event, reason: "clock-ahead" });
     } else {
       accepted.push(event);

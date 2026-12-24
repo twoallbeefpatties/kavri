@@ -1,12 +1,17 @@
-import type { EventQueue, NewEvent } from "@tymora/core";
+import type { Queue } from "@tymora/core";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+interface Item {
+  id: string;
+  at: number;
+}
+
 /**
- * One small file per event. Every VS Code window shares the folder, and any of them may
- * upload any event, so nothing needs a lock and a closed window leaves nothing behind.
+ * One small file per record. Every window or command shares the folder, and any of them may
+ * upload any record, so nothing needs a lock and a closed window leaves nothing behind.
  */
-export class DiskQueue implements EventQueue {
+export class DiskQueue<T extends Item> implements Queue<T> {
   readonly #waiting: string;
   readonly #refused: string;
 
@@ -20,33 +25,33 @@ export class DiskQueue implements EventQueue {
     await mkdir(this.#refused, { recursive: true, mode: 0o700 });
   }
 
-  async add(event: NewEvent) {
-    const path = join(this.#waiting, fileName(event));
-    // Renaming is atomic, so another window never reads half an event.
-    await writeFile(`${path}.tmp`, JSON.stringify(event), { mode: 0o600 });
+  async add(item: T) {
+    const path = join(this.#waiting, fileName(item));
+    // Renaming is atomic, so another window never reads half a record.
+    await writeFile(`${path}.tmp`, JSON.stringify(item), { mode: 0o600 });
     await rename(`${path}.tmp`, path);
   }
 
-  async peek(limit: number): Promise<NewEvent[]> {
-    const events: NewEvent[] = [];
+  async peek(limit: number): Promise<T[]> {
+    const items: T[] = [];
     for (const name of await list(this.#waiting)) {
-      if (events.length === limit) break;
+      if (items.length === limit) break;
       const text = await ignoreMissing(readFile(join(this.#waiting, name), "utf8"));
       if (text === undefined) continue;
-      const event = parse(text);
-      // The name must match, or the event could not be removed after its upload.
-      if (event && fileName(event) === name) events.push(event);
+      const item = parse<T>(text);
+      // The name must match, or the record could not be removed after its upload.
+      if (item && fileName(item) === name) items.push(item);
       else await this.#moveAside(name);
     }
-    return events;
+    return items;
   }
 
-  async remove(events: readonly NewEvent[]) {
-    for (const event of events) await rm(join(this.#waiting, fileName(event)), { force: true });
+  async remove(items: readonly T[]) {
+    for (const item of items) await rm(join(this.#waiting, fileName(item)), { force: true });
   }
 
-  async setAside(event: NewEvent) {
-    await this.#moveAside(fileName(event));
+  async setAside(item: T) {
+    await this.#moveAside(fileName(item));
   }
 
   async retryRefused(): Promise<number> {
@@ -65,15 +70,15 @@ export class DiskQueue implements EventQueue {
 }
 
 /** Starts with the time, so sorting by name puts the oldest first. */
-function fileName(event: NewEvent) {
-  return `${String(event.at).padStart(16, "0")}-${event.id}.json`;
+function fileName(item: Item) {
+  return `${String(item.at).padStart(16, "0")}-${item.id}.json`;
 }
 
 async function list(folder: string) {
   return (await readdir(folder)).filter((name) => name.endsWith(".json")).sort();
 }
 
-function parse(text: string): NewEvent | undefined {
+function parse<T>(text: string): T | undefined {
   try {
     const value = JSON.parse(text);
     return typeof value?.id === "string" && typeof value.at === "number" ? value : undefined;
@@ -82,7 +87,7 @@ function parse(text: string): NewEvent | undefined {
   }
 }
 
-/** Another window may have uploaded the same event first. */
+/** Another window may have uploaded the same record first. */
 async function ignoreMissing<T>(work: Promise<T>): Promise<T | undefined> {
   try {
     return await work;
