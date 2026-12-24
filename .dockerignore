@@ -1,0 +1,12 @@
+# Only what the image is built from. This keeps data, tokens, and git history out.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages
+!apps
+**/node_modules
+**/dist
+**/test
+**/.env*
+**/*.sqlite*

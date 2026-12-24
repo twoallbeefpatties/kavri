@@ -7,7 +7,9 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 ## Commands
 
 - `npm install`, then `npm run check` (build, types, tests). Run it before calling work done.
-- `npm run server -- device add <name>` creates a device token. `npm run server` starts the server.
+- `docker compose up --build --detach` runs the server in the background, with its data in the `tymora_data` volume. This is the live copy. Never run `down --volumes` on it, and use another project name (`-p`) and `TYMORA_PORT` for tests.
+- `docker compose run --rm tymora device add <name>` creates a device token for it.
+- `npm run server -- device add <name>` creates a device token. `npm run server` starts the server. These use the separate `data` folder.
 - `npm run dev -w @tymora/web` runs the page with live reload, using the server on port 4170.
 - `npm run package -w @tymora/cli` makes a standalone `apps/cli/dist/tymora` with Bun, fetched by `npx`.
 - `npm run package -w tymora-vscode` makes the installable `apps/vscode/dist/tymora.vsix`.
@@ -54,7 +56,7 @@ Next is two weeks of real use, checked against the list in the spec. Fix what ge
 - The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
 - A timer someone forgets to stop cannot be shortened, since review has no split yet. Notes cannot be edited or deleted.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
-- No HTTPS in the server. Use a VPN or a reverse proxy before changing `TYMORA_HOST`.
+- No HTTPS in the server. Use a VPN or a reverse proxy before changing `TYMORA_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.
 - VS Code keeps a window "active" for up to about 100 seconds after the last input, and longer during progress notifications, so sessions can end late. Check this in the two-week trial.
 - In remote VS Code windows the extension runs on the remote machine, which must be able to reach the server.

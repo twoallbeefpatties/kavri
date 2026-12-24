@@ -48,10 +48,13 @@ function Connect({ problem, onConnect }: { problem: string; onConnect: (token: s
     <main className="connect">
       <h1>Connect to Tymora</h1>
       <p>
-        Make a device token for this browser on the server, then paste it here. It stays in this browser until you
+        In the Tymora folder on the server, make a device token for this browser, then paste it here. It stays in this browser until you
         disconnect.
       </p>
-      <pre>npm run server -- device add browser</pre>
+      <pre>docker compose run --rm tymora device add browser</pre>
+      <p className="muted">
+        Without Docker: <code>npm run server -- device add browser</code>
+      </p>
       <form onSubmit={submit}>
         <label htmlFor="token">Device token</label>
         <input id="token" name="token" type="password" autoComplete="off" required autoFocus />

@@ -112,7 +112,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     const token = (
       await vscode.window.showInputBox({
         title: "Connect to Tymora",
-        prompt: `Device token for ${url}. Make one with "npm run server -- device add <name>".`,
+        prompt: `Device token for ${url}. Make one with "docker compose run --rm tymora device add <name>".`,
         password: true,
         ignoreFocusOut: true,
       })

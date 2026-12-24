@@ -32,3 +32,13 @@ jobs:
         with:
           node-version: 22
       - run: npm audit --audit-level=high
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach --wait
+      - run: docker compose run --rm tymora device add ci
+      - run: curl --fail --silent --show-error http://127.0.0.1:4170/
+      - if: failure()
+        run: docker compose logs

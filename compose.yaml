@@ -1,0 +1,23 @@
+name: tymora
+
+services:
+  tymora:
+    build: .
+    image: tymora
+    restart: unless-stopped
+    ports:
+      # This computer only. The server has no HTTPS, so put a VPN or HTTPS proxy in front before opening it up.
+      - "127.0.0.1:${TYMORA_PORT:-4170}:4170"
+    volumes:
+      # A Docker volume, not a folder: SQLite is not safe on folders shared from macOS or Windows.
+      - data:/data
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  data:

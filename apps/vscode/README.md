@@ -13,7 +13,7 @@ npm run package -w tymora-vscode
 In VS Code, run **Extensions: Install from VSIX...** and pick `apps/vscode/dist/tymora.vsix`. Then:
 
 1. Set `tymora.serverUrl` if the server is not at `http://127.0.0.1:4170`.
-2. Create a token with `npm run server -- device add <name>`.
+2. Create a token with `docker compose run --rm tymora device add <name>`, or `npm run server -- device add <name>` without Docker.
 3. Run **Tymora: Connect to Server** and paste it.
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.

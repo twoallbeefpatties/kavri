@@ -4,21 +4,59 @@ A self-hosted time tracker that captures dev work automatically. Early prototype
 
 So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, a VS Code extension that records it, a page to review each day, and a command line tool for timers and notes.
 
-## Get started
+## Run the server
 
-Needs Node 22.13 or newer.
+With Docker, from this folder:
+
+```sh
+docker compose up --build --detach
+docker compose run --rm tymora device add laptop   # shows a token once; save it
+```
+
+The server is then at http://127.0.0.1:4170. It keeps running in the background and starts again whenever Docker does. Use a separate token for each client, such as `laptop`, `browser`, and `cli`.
+
+| To | Run |
+| --- | --- |
+| Update after changing or pulling code | `docker compose up --build --detach` |
+| List or stop devices | `docker compose run --rm tymora device list`, or `device revoke <id>` |
+| See the log | `docker compose logs --follow` |
+| Stop it | `docker compose down` |
+
+Your data is in a Docker volume called `tymora_data`, which `down` keeps. **`docker compose down --volumes` deletes it.**
+
+To use another port, put `TYMORA_PORT=<port>` in a file called `.env` next to `compose.yaml`.
+
+### Back up and restore
+
+Stop the server first, so the copy is complete:
+
+```sh
+docker compose stop
+docker compose cp tymora:/data/tymora.sqlite tymora-backup.sqlite
+docker compose start
+```
+
+Restoring replaces everything recorded since the backup. It also brings in a `data/tymora.sqlite` made without Docker:
+
+```sh
+docker compose down
+docker compose run --rm -T --entrypoint sh tymora -c 'rm -f /data/tymora.sqlite-*; cat > /data/tymora.sqlite' < tymora-backup.sqlite
+docker compose up --detach
+```
+
+### Without Docker
+
+Needs Node 22.13 or newer. This keeps its own data, in the `data` folder.
 
 ```sh
 npm install
-npm run check   # build, types, and tests
+npm run server -- device add laptop
+npm run server
 ```
 
-## Run the server
+`TYMORA_DB`, `TYMORA_HOST`, and `TYMORA_PORT` change the database file, address, and port. Node prints a warning that its built-in SQLite is experimental. That is expected.
 
-```sh
-npm run server -- device add laptop   # shows a token once; save it
-npm run server                        # http://127.0.0.1:4170
-```
+## API
 
 | Endpoint | What it does |
 | --- | --- |
@@ -34,12 +72,8 @@ npm run server                        # http://127.0.0.1:4170
 
 Times are UTC milliseconds. The `/v1` endpoints need `Authorization: Bearer <token>`.
 
-- `npm run server -- device list` and `device revoke <id>` manage devices.
-- `TYMORA_DB`, `TYMORA_HOST`, and `TYMORA_PORT` change the database file, address, and port.
-- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change `TYMORA_HOST`.
+- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `TYMORA_HOST`.
 - Any active token can read all sessions. This prototype is for one person.
-- To back up, stop the server and copy the `data` folder.
-- Node prints a warning that its built-in SQLite is experimental. That is expected.
 
 ## Record from VS Code
 
@@ -47,7 +81,7 @@ See [apps/vscode/README.md](apps/vscode/README.md) to install the extension and 
 
 ## Review your day
 
-With the server running, open http://127.0.0.1:4170 and paste a device token made with `npm run server -- device add browser`.
+With the server running, open http://127.0.0.1:4170 and paste a device token made with `docker compose run --rm tymora device add browser`.
 
 - **Accept** keeps a session as it is. **Accept all** does the whole day, agents included.
 - **Relabel** changes the repo or branch, and accepts it.
@@ -59,9 +93,11 @@ Agent time has its own section and total.
 
 ## Timers and notes
 
-Install the command, then connect it with a token from `npm run server -- device add cli`:
+Install the command, then connect it with a token from `docker compose run --rm tymora device add cli`:
 
 ```sh
+npm install
+npm run build
 npm install -g ./apps/cli
 tymora connect
 ```
@@ -98,6 +134,13 @@ The command links to this folder, so keep it. `npm run package -w @tymora/cli` m
 The defaults are in `packages/core/src/sessions.ts`.
 
 `packages/core` must stay free of Node, browser, and VS Code code, so every client can use it.
+
+## Develop
+
+```sh
+npm install
+npm run check   # build, types, and tests
+```
 
 ## Next
 
