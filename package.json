@@ -1,0 +1,24 @@
+{
+  "name": "tymora",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "check": "npm run build && npm run typecheck && npm test",
+    "server": "npm run build && node apps/server/dist/main.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
