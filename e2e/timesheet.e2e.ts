@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { at, expect, MONDAY, test, TUESDAY } from "./server.js";
+import { at, expect, MONDAY, NOW, test, TUESDAY } from "./server.js";
 
 const row = (page: Page, times: string) => page.locator(".item", { hasText: times });
 const total = (page: Page) => page.locator(".day-total strong");
@@ -166,4 +166,20 @@ test("time that a pause cut in two joins up again", async ({ page, server, open 
   await expect(row(page, "9:00 AM – 10:30 AM")).toContainText("Accepted");
   await undo(page);
   await expect(row(page, "9:30 AM – 10:30 AM")).toBeVisible();
+});
+
+test("a short entry in the calendar is as tall as its time, and never covers the next", async ({ page, open, server }) => {
+  const { device } = server.store.createDevice("desk", server.me);
+  const shared = { timeZone: "UTC", actor: { type: "person" as const } };
+  const starts: [string, string][] = [["14:00", "kavri"], ["14:12", "other"], ["14:15", "kavri"], ["14:30", "kavri"]];
+  server.store.addMarks(device.id, [
+    ...starts.map(([time, key], index) => ({ ...shared, id: `s${index}`, kind: "start" as const, at: at("2026-01-07", time), context: { key } })),
+    { ...shared, id: "stop", kind: "stop" as const, at: at("2026-01-07", "14:51") },
+  ], NOW);
+  await open("timesheet");
+  const boxes = await page.locator(".column").nth(2).locator(".block").evaluateAll((blocks) => blocks.map((block) => block.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })).sort((a, b) => a.top - b.top));
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/cal-${process.env.TAG}.png` });
+  expect(boxes.length).toBeGreaterThanOrEqual(3);
+  // The shortest are drawn a little taller, or there would be nothing to see.
+  for (const [index, { bottom }] of boxes.slice(0, -1).entries()) expect(bottom).toBeLessThanOrEqual(boxes[index + 1]!.top + 3);
 });

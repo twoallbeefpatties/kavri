@@ -27,6 +27,28 @@ export function App() {
     return () => window.removeEventListener("hashchange", follow);
   }, [load]);
 
+  // The first look failed. Keep looking, so the page opens by itself once the server or the network is back.
+  const waiting = !auth && problem !== "";
+  useEffect(() => {
+    if (!waiting) return;
+    const look = () => void api.auth().then(setAuth, () => {});
+    const timer = setInterval(look, 5_000);
+    window.addEventListener("online", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", look);
+    };
+  }, [waiting]);
+
+  // Someone may have signed in from another tab since. Then there is nothing to ask for here.
+  const signedOut = auth !== undefined && !auth.me && !auth.needsSetup;
+  useEffect(() => {
+    if (!signedOut) return;
+    const look = () => void api.auth().then((found) => found.me && setAuth(found), () => {});
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [signedOut]);
+
   const enter = (me: Me) => {
     if (link) history.replaceState(null, "", location.pathname);
     setLink(undefined);

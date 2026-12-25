@@ -4,6 +4,9 @@ import type { Catalog, Column, PersonHours, Plan, ProjectReview, Rate, SharedEnt
 export class SignedOutError extends Error {}
 
 /** What the server refused, with its short name for why. */
+/** Kavri did not answer, or something in front of it did. Trying again can help. */
+export class UnreachableError extends Error {}
+
 export class RefusedError extends Error {
   constructor(
     message: string,
@@ -458,22 +461,46 @@ export class Api {
     return this.#send("PUT", `/v1/time-off/${encodeURIComponent(id)}`, { status });
   }
 
-  async #send<T>(method: string, path: string, body?: object): Promise<T> {
+  async #send<T>(method: string, path: string, body?: object, again = true): Promise<T> {
+    const unreachable = () => {
+      throw new UnreachableError("Could not reach the server. Check that it is running, then try again.");
+    };
     const response = await fetch(path, {
       method,
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(15_000),
-    }).catch(() => {
-      throw new Error("Could not reach the server. Check that it is running, then try again.");
-    });
-    const reply = await response.json().catch(() => undefined);
-    if (reply?.error?.code === "unauthorized") throw new SignedOutError("You were signed out. Sign in again.");
+    }).catch(unreachable);
+    // The connection can also end in the middle of an answer, which must not pass for an empty one.
+    const text = await response.text().catch(unreachable);
+    const reply = parsed(text);
+    if (reply === undefined && response.status !== 204) {
+      throw new UnreachableError(
+        response.ok
+          ? "Something other than Kavri answered, such as a sign-in page in front of it. Reload the page to see it."
+          : `The server answered with an error (${response.status}).`,
+      );
+    }
+    if (reply?.error?.code === "unauthorized") {
+      // Asked once more, since signing in from another tab ends the sign-in this request was sent with.
+      // The server refuses before it does anything, so nothing can happen twice.
+      if (again) return this.#send(method, path, body, false);
+      throw new SignedOutError("You were signed out. Sign in again.");
+    }
     // Turned on for everyone while this page was open. Signing in again leads to setting it up.
     if (reply?.error?.code === "two_factor_needed") throw new SignedOutError(reply.error.message);
     if (!response.ok) {
       throw new RefusedError(reply?.error?.message ?? `The server answered with an error (${response.status}).`, reply?.error?.code ?? "");
     }
     return reply as T;
+  }
+}
+
+/** Undefined for an answer without a body, or one from a proxy that is not JSON. */
+function parsed(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }
 

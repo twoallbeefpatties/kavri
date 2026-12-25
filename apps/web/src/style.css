@@ -301,6 +301,8 @@ kbd { display: inline-block; min-width: 1.6rem; padding: 0 0.35rem; border: 1px 
 .block {
   display: flex;
   flex-direction: column;
+  /* As tall as its time, not as a button, or a short one would lie under the next. */
+  min-height: 0;
   padding: 0 0.4rem;
   overflow: hidden;
   border: 1px solid var(--solid);

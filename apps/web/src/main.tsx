@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.js";
+import { Crash } from "./crash.js";
 import { applyLook, savedLook } from "./use-look.js";
 import "@fontsource-variable/figtree";
 import "./style.css";
@@ -10,6 +11,8 @@ applyLook(savedLook());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Crash>
+      <App />
+    </Crash>
   </StrictMode>,
 );

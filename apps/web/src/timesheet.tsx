@@ -17,7 +17,7 @@ import {
 } from "@kavri/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountMenu } from "./account-menu.js";
-import { newId, SignedOutError, type Api, type Me } from "./api.js";
+import { newId, SignedOutError, UnreachableError, type Api, type Me } from "./api.js";
 import { Calendar, DayStrip, WeekTable } from "./calendar.js";
 import { DayList } from "./day-list.js";
 import {
@@ -69,6 +69,9 @@ type View = "calendar" | "week" | "day";
 const VIEWS = { calendar: "Calendar", week: "Week", day: "Day" };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+/** A network that is just waking up gets this long before anything is said. */
+const PATIENCE_MS = 6_000;
+const RETRY_MS = 2_000;
 
 interface Loaded {
   weekStart: number;
@@ -160,7 +163,8 @@ export function TimesheetPage(props: {
 
   const signOut = () => void api.signOut().then(() => onSignOut(), fail);
 
-  const load = useCallback(async () => {
+  /** False if the server could not be reached. `patient` says whether to keep that quiet for now. */
+  const load = useCallback(async (patient?: () => boolean): Promise<boolean> => {
     const request = ++latest.current;
     try {
       const monday = mondayText(new Date(askedWeek.start));
@@ -172,26 +176,54 @@ export function TimesheetPage(props: {
         api.reviews(monday, monday),
       ]);
       // Moving quickly between weeks can bring answers back out of order.
-      if (request !== latest.current) return;
+      if (request !== latest.current) return true;
       setLoaded({ weekStart: askedWeek.start, week: weekReview, recent: recentReview, ...timer, catalog, reviews: reviews.filter((one) => one.personId === me.id) });
       setNow(Date.now());
       setProblem("");
     } catch (error) {
-      if (request === latest.current) fail(error);
+      if (request !== latest.current) return true;
+      const away = error instanceof UnreachableError;
+      if (!away || !patient?.()) fail(error);
+      return !away;
     }
+    return true;
   }, [api, askedWeek.start, askedWeek.end, recent.start, recent.end, me.id, fail]);
 
   useEffect(() => {
-    void load();
-    const refresh = () => {
-      if (document.visibilityState === "visible") void load();
+    let since: number | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const look = async () => {
+      clearTimeout(retry);
+      const began = (since ??= Date.now());
+      const reached = await load(() => Date.now() - began < PATIENCE_MS);
+      if (over) return;
+      if (reached) {
+        since = undefined;
+        return;
+      }
+      clearTimeout(retry);
+      retry = setTimeout(refresh, RETRY_MS);
     };
+    const refresh = () => {
+      if (document.visibilityState === "visible") void look();
+    };
+    /** Someone is back, perhaps after hours of sleep, so what failed before that says nothing. */
+    const back = () => {
+      since = undefined;
+      refresh();
+    };
+    void look();
     // Other devices record time and stop timers too.
     const poll = setInterval(refresh, MINUTE);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", back);
+    window.addEventListener("online", back);
     return () => {
+      over = true;
       clearInterval(poll);
-      window.removeEventListener("focus", refresh);
+      clearTimeout(retry);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("online", back);
     };
   }, [load]);
 
@@ -474,6 +506,7 @@ export function TimesheetPage(props: {
     </p>
   );
 
+  const refresh = async () => void (await load());
   const shared: Shared = {
     api,
     me,
@@ -481,7 +514,7 @@ export function TimesheetPage(props: {
     catalog: loaded?.catalog ?? NOTHING,
     known,
     stamp: loaded,
-    refresh: load,
+    refresh,
     onFail: fail,
     tell,
     startTimer,

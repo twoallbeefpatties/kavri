@@ -179,8 +179,13 @@ test("a reminder shows once, and only after it was turned on", async ({ page, op
   await open("settings/reminders");
   expect(await shown()).toEqual([]);
   await page.getByLabel("Remind me in this browser").check();
-  await page.clock.runFor(5 * 60_000);
-  await expect.poll(shown).toEqual(["Reminders are on", "Your timer is still running"]);
+  // Running the clock this far can also end a request that is on its way. The next look asks again.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(5 * 60_000);
+      return shown();
+    })
+    .toEqual(["Reminders are on", "Your timer is still running"]);
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/reminders.png` });
   await page.clock.runFor(5 * 60_000);
   expect(await shown()).toHaveLength(2);

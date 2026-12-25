@@ -1017,6 +1017,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
       const token = readCookie(request);
       const found = token && store.callerForSignIn(token, now());
       if (!found) {
+        // Says which it was, never the sign-in itself.
+        request.log.info({ reason: token ? "the sign-in is not known, or has ended" : "no sign-in was sent" }, "Not signed in");
         reply.header("www-authenticate", "Bearer");
         throw new ApiError(401, "unauthorized", "Sign in, or send a device token as 'Authorization: Bearer <token>'.");
       }
