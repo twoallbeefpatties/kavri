@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.js";
 import { DEFAULT_LOOK, movePage, neighborOf, PAGES, sidebarOf, SWATCHES, THEMES, type Look, type PageId, type Theme } from "./look.js";
 
@@ -74,7 +73,7 @@ function ColorChoice(props: { name: string; hint?: string; value: string; onChan
   );
 }
 
-function SidebarChoice({ look, permissions, onChange }: LookProps & { permissions: readonly string[] }) {
+export function SidebarChoice({ look, permissions, onChange }: LookProps & { permissions: readonly string[] }) {
   const toggle = (list: readonly PageId[], id: PageId) =>
     list.includes(id) ? list.filter((other) => other !== id) : [...list, id];
   return (
@@ -142,34 +141,5 @@ function SidebarChoice({ look, permissions, onChange }: LookProps & { permission
         Reset sidebar
       </button>
     </div>
-  );
-}
-
-const PARTS = { appearance: "Appearance", sidebar: "Sidebar" };
-type Part = keyof typeof PARTS;
-
-export function Customize(props: LookProps & { permissions: readonly string[]; onClose: () => void }) {
-  const [part, setPart] = useState<Part>("appearance");
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-  return (
-    <dialog ref={dialog} className="wide" aria-labelledby="customize-title" onClose={props.onClose}>
-      <div className="title">
-        <h2 id="customize-title">Customize</h2>
-        <button type="button" onClick={() => dialog.current?.close()}>
-          Done
-        </button>
-      </div>
-      <div className="parts">
-        <div className="part-names" role="group" aria-label="Part">
-          {(Object.keys(PARTS) as Part[]).map((name) => (
-            <button key={name} type="button" aria-pressed={part === name} onClick={() => setPart(name)}>
-              {PARTS[name]}
-            </button>
-          ))}
-        </div>
-        {part === "appearance" ? <Appearance {...props} /> : <SidebarChoice {...props} />}
-      </div>
-    </dialog>
   );
 }

@@ -102,7 +102,7 @@ docker compose up --detach
 
 Everyone signs in again after a restore. Passwords and devices are as they were at the time of the backup, so stop again any device you had stopped since. Restoring also brings in a `data/kavri.sqlite` made without Docker.
 
-To keep a copy of only your own data, use **Settings → Download all your data**. It is a JSON file for you to read or use elsewhere, not a backup.
+To keep a copy of only your own data, use **Settings → Your data → Download all your data**. It is a JSON file for you to read or use elsewhere, not a backup.
 
 ### Two-factor sign-in
 
@@ -125,14 +125,14 @@ docker compose run --rm kavri user two-factor-off you@example.com
 **Delete** in the timesheet only hides time, so you can undo it. To remove it completely:
 
 - **Delete for good**, on deleted time in Day, also removes the activity, notes, and commits recorded in it.
-- **Settings → Delete days for good** removes everything on the days you choose. You see how much first.
-- **Settings → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
+- **Settings → Your data → Delete days for good** removes everything on the days you choose. You see how much first.
+- **Settings → Your data → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
 
 Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`kavri.sqlite.before-v8`) and a restore (`kavri.sqlite.before-restore-…`) stay until you remove them.
 
 ### Import from another time tracker
 
-**Settings → Import time** reads a CSV file with one line for each piece of time. Detailed exports from Harvest, Toggl, Clockify, and Kavri's own Reports work.
+**Settings → Import** reads a CSV file with one line for each piece of time. Detailed exports from Harvest, Toggl, Clockify, and Kavri's own Reports work.
 
 - You see what will be added before anything is saved, and can undo it right after.
 - Lines at the same time as an entry you already have are left out. Importing the same file again adds nothing.
@@ -286,7 +286,7 @@ Agent time has its own section and total.
 
 ## Projects and tasks
 
-All of this is optional, and time never needs a project. Hide pages you do not use in **Customize**.
+All of this is optional, and time never needs a project. Hide pages you do not use in **Settings**, under **Sidebar**.
 
 - **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners and admins add clients and projects.
 - **Probably the same repo** appears on the Projects page when one repo has several names, such as `local/app` before it moved to GitHub and `github.com/you/app` after. Put them in one project, or keep them apart. Nothing is combined until you choose, since a fork looks the same. Time from before devices sent this, or from a folder that no longer exists, has to be added to the project by hand.
@@ -304,7 +304,13 @@ When it is on, each person submits a week of their accepted time on that project
 
 ## Look
 
-**Customize** in the sidebar sets a light or dark theme, or matches your system. It also sets the color of buttons and highlights, and which pages the sidebar shows. The button at the top of the sidebar collapses it to icons. These choices stay in the browser you set them in.
+**Settings** sets a light or dark theme, or matches your system. It also sets the color of buttons and highlights, and which pages the sidebar shows. The button at the top of the sidebar collapses it to icons. These choices stay in the browser you set them in.
+
+On a phone, the timesheet is a simple screen: start, switch, and stop a timer, add time or a note, and fix today's time. **Full site** opens everything else, and the phone remembers that. To go back, open the menu under your initials and choose **Simple timer**. Kavri needs a connection there, and says so if a tap did not reach the server.
+
+Press `Ctrl+K`, or `Command+K` on a Mac, to go to any page, project, or task, or to start and stop a timer. Hidden pages are there too.
+
+**Settings → Reminders** shows a notification when your timer has run for 2, 3, 5, or 8 hours, or when a device that usually records has stopped for two working days. Kavri has to be open in a tab, over HTTPS or on the same computer. It is off by default, says nothing about what you work on, and uses no push service. Most phones cannot show these.
 
 ## Timers and notes
 
@@ -331,6 +337,7 @@ kavri connect
 - A stopped timer's time is saved by itself, unless its project needs review. It takes the place of recorded activity at the same time.
 - If the server cannot be reached, commands are saved and sent by the next one. `status` then ends with code 1. You can still pick a task this computer has seen before.
 - `--json` prints one JSON object. `--agent <name>` keeps an agent's timer and notes apart from yours.
+- On Linux and macOS, `connect` keeps the token in the system's keychain. Linux needs `secret-tool`, which many desktops have (`libsecret-tools` on Debian and Ubuntu). Without one, and on Windows, the token is in a file that only you can read. `kavri connect --no-keychain` always uses the file, which suits a computer you only reach over SSH. A token saved by an older version stays in its file, and `status` says so. Run `connect` with the same address and press Enter to move it.
 - Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`.
 
 The command links to this folder, so keep it. `npm run package -w @kavri/cli` makes a standalone file for another computer of the same kind.

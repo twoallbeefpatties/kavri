@@ -71,6 +71,8 @@ test("an admin manages users only", async ({ page, context, server }) => {
   await page.getByLabel(/^Email/).fill("uma.new@example.com");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => store.userByEmail("uma.new@example.com")?.role).toBe("user");
-  await page.goto(`${url}/#settings`);
+  // An address for owners only shows the first section instead.
+  await page.goto(`${url}/#settings/server`);
+  await expect(page.locator("#appearance")).toBeVisible();
   await expect(page.locator("#server")).toHaveCount(0);
 });

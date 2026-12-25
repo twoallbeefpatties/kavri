@@ -27,7 +27,7 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `updates.ts` looks for newer releases; `repos.ts` notices one repo under several names; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `pairing.ts` has the one-time codes that connect VS Code; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, time off, and review
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `commits.ts`, `view.ts`, `link.ts`, and `update.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
 - `apps/browser`: Chromium extension that records chosen sites. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
-- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `link-changer.tsx` changes many entries, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
+- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `link-changer.tsx` changes many entries, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `phone.ts`, `reminders.ts`, `switcher.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
 - `docs/brand`: the logo, drawn once as SVG in `logo/`, and every icon made from it. Never change a PNG, an icon, or an app's copy by hand: change the drawing and run `node scripts/make-brand.mjs` (needs `rsvg-convert`), which writes them all. Its README says which goes where
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`, and `mcp` for AI agents (`mcp.ts`, no SDK)
 
@@ -58,6 +58,9 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - `edit`, `remove`, and `restore` marks change a note or commit, named by `target`. The last to arrive counts, not the latest by its own clock. Anything that deletes a note for good must delete the marks that name it too, since an edit holds its words.
 - `isLong` only points at recorded time. It never changes whether time counts, and long time is still accepted by itself.
 - A timer takes the place of recorded activity at the same time.
+- `PhoneScreen` replaces only the plain timesheet, on small touch screens (`onPhone`). Every other address opens the full page, so links keep working. Keep it to the timer and today.
+- A reminder never says what time is for, or which device it is about: it can show on a locked screen.
+- The CLI takes its keychain through `Io`, so tests never reach the real one. Never pass a token to a program as an argument. A locked keychain is the problem `locked`, and records still wait on disk.
 - A `pause` mark ends a recorded session and does nothing to timers. Send one whenever recording is turned off on purpose, or the server joins the session across any break under the person's idle time.
 - Idle time and the away limit belong to a person and are kept as a history in `idle_times` and `away_limits`. Never apply a new one to earlier time, or weeks already accepted get new drafts.
 - A pause can say why (`reason`), and a `closed` mark says when VS Code was last seen open. Both only explain a gap: `closed` never ends or changes a session.
@@ -121,7 +124,9 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Calendar addresses are readable in the database, and calendars on a private network cannot be read.
 - macOS is not tested or built on GitHub, since its Macs were never free. To turn it back on, see `ci.yml` and `release.yml`.
 - Release files are not signed, so Windows may warn about the `kavri` command.
-- The CLI keeps its token in a file only the user can read. v1 should use the OS keychain.
+- The CLI keeps its token in the OS keychain on Linux and macOS, untried on a real Mac. On Windows, or without a working keychain, it is in a file only the user can read.
+- The simple screen for phones needs the server: it neither opens nor keeps a tap offline. It is untried on a real phone.
+- Reminders need the page open in a tab, and most phones cannot show them.
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.

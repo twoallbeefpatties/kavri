@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
-import { Appearance } from "./customize.js";
+import { Appearance, SidebarChoice } from "./customize.js";
 import { ImportCard } from "./import-card.js";
 import type { Look } from "./look.js";
 import { CalendarCard, GitHubCard, ServerCard } from "./server-card.js";
 import { useShared } from "./shared.js";
 import { NewPassword } from "./sign-in.js";
+import { RemindersCard } from "./reminder-card.js";
 import { PasskeysCard } from "./passkeys.js";
 import { TwoFactorCard } from "./two-factor.js";
 import { BackupsCard, EraseDays, KeepActivity } from "./your-data.js";
@@ -42,7 +43,9 @@ export function ProfilePage(props: {
 
 const SECTIONS = {
   appearance: "Appearance",
+  sidebar: "Sidebar",
   recording: "Recording",
+  reminders: "Reminders",
   keyboard: "Keyboard",
   calendar: "Calendar",
   github: "GitHub",
@@ -51,33 +54,34 @@ const SECTIONS = {
   server: "Server",
   backups: "Backups",
 } as const;
+type Section = keyof typeof SECTIONS;
 /** Only for owners. */
-const FOR_OWNERS = ["server", "backups"];
+const FOR_OWNERS: readonly Section[] = ["server", "backups"];
+export const sectionsFor = (permissions: readonly string[]) =>
+  (Object.entries(SECTIONS) as [Section, string][]).filter(([id]) => permissions.includes("server.manage") || !FOR_OWNERS.includes(id));
 
-/** `section` comes from the address, such as #settings/import, and is scrolled to. */
+/** One section at a time. `section` comes from the address, such as #settings/import. */
 export function SettingsPage(props: { look: Look; section: string; onChange: (changes: Partial<Look>) => void; onMe: (me: Me) => void }) {
-  const { look, section, onChange, onMe } = props;
-  const owns = useShared().me.permissions.includes("server.manage");
-  useEffect(() => {
-    if (section in SECTIONS) document.getElementById(section)?.scrollIntoView();
-  }, [section]);
-  return (
-    <>
-      <div className="page-head">
-        <h1>Settings</h1>
-      </div>
-      <nav className="tabs" aria-label="Sections">
-        {Object.entries(SECTIONS).filter(([id]) => owns || !FOR_OWNERS.includes(id)).map(([id, name]) => (
-          <a key={id} href={`#settings/${id}`}>
-            {name}
-          </a>
-        ))}
-      </nav>
+  const { look, onChange, onMe } = props;
+  const { permissions } = useShared().me;
+  const sections = sectionsFor(permissions);
+  const shown = sections.find(([id]) => id === props.section)?.[0] ?? "appearance";
+  const cards: Record<Section, ReactNode> = {
+    appearance: (
       <section className="card" id="appearance">
         <h2>Appearance</h2>
         <p className="muted">Saved in this browser only.</p>
         <Appearance look={look} onChange={onChange} />
       </section>
+    ),
+    sidebar: (
+      <section className="card" id="sidebar">
+        <h2>Sidebar</h2>
+        <p className="muted">Saved in this browser only.</p>
+        <SidebarChoice look={look} permissions={permissions} onChange={onChange} />
+      </section>
+    ),
+    recording: (
       <section className="card" id="recording">
         <h2>Recording</h2>
         <p className="muted">
@@ -86,10 +90,17 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
         </p>
         <IdleTime onMe={onMe} />
       </section>
+    ),
+    reminders: <RemindersCard />,
+    keyboard: (
       <section className="card" id="keyboard">
         <h2>Keyboard</h2>
-        <p className="muted">On the Timesheet, when you are not typing in a field.</p>
+        <p className="muted">The arrows and T work on the Timesheet, when you are not typing in a field.</p>
         <dl className="keys">
+          <dt>
+            <kbd>Ctrl</kbd> <kbd>K</kbd>
+          </dt>
+          <dd>Go to any page, project, or task, or start and stop a timer. On a Mac, press Command and K.</dd>
           <dt>
             <kbd>←</kbd> <kbd>→</kbd>
           </dt>
@@ -100,8 +111,10 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
           <dd>Back to today.</dd>
         </dl>
       </section>
-      <CalendarCard onMe={onMe} />
-      <GitHubCard onMe={onMe} />
+    ),
+    calendar: <CalendarCard onMe={onMe} />,
+    github: <GitHubCard onMe={onMe} />,
+    data: (
       <section className="card" id="data">
         <h2>Your data</h2>
         <p>
@@ -116,13 +129,24 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
         <KeepActivity onMe={onMe} />
         <EraseDays />
       </section>
-      <div id="import">
-        <ImportCard />
+    ),
+    import: <ImportCard />,
+    server: <ServerCard />,
+    backups: <BackupsCard />,
+  };
+  return (
+    <>
+      <div className="page-head">
+        <h1>Settings</h1>
       </div>
-      {owns && <ServerCard />}
-      <div id="backups">
-        <BackupsCard />
-      </div>
+      <nav className="tabs" aria-label="Sections">
+        {sections.map(([id, name]) => (
+          <a key={id} href={`#settings/${id}`} aria-current={id === shown ? "page" : undefined}>
+            {name}
+          </a>
+        ))}
+      </nav>
+      {cards[shown]}
     </>
   );
 }

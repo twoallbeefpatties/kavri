@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 import { PAGES, sidebarOf, type Look } from "./look.js";
 import type { Place } from "./use-look.js";
 
-export function Sidebar(props: { place: Place; look: Look; permissions: readonly string[]; onCollapse: (collapsed: boolean) => void; onCustomize: () => void; children: ReactNode }) {
+export function Sidebar(props: { place: Place; look: Look; permissions: readonly string[]; onCollapse: (collapsed: boolean) => void; timer: ReactNode; children: ReactNode }) {
   const { place } = props;
   const { collapsed } = props.look;
   const toggle = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -14,6 +14,9 @@ export function Sidebar(props: { place: Place; look: Look; permissions: readonly
   useEffect(() => {
     pages.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [place]);
+  // Settings cannot be hidden, so its group stays even when the rest of it is hidden or starred.
+  const groups = sidebarOf(props.look, props.permissions);
+  if (!groups.some(({ name }) => name === "Manage")) groups.push({ name: "Manage", pages: [] });
   return (
     <aside>
       <div className="side-head">
@@ -24,8 +27,9 @@ export function Sidebar(props: { place: Place; look: Look; permissions: readonly
           <Icon name={collapsed ? "expand" : "collapse"} />
         </button>
       </div>
+      {props.timer}
       <nav ref={pages} className="pages" aria-label="Pages">
-        {sidebarOf(props.look, props.permissions).map((group) => (
+        {groups.map((group) => (
           <div key={group.name} className="page-group">
             <p>{group.name}</p>
             {group.pages.map((id) => (
@@ -33,14 +37,13 @@ export function Sidebar(props: { place: Place; look: Look; permissions: readonly
                 <Icon name={id} /> <span>{PAGES[id].name}</span>
               </a>
             ))}
+            {group.name === "Manage" && (
+              <a className="settings-link" href="#settings" title={tip("Settings")} aria-current={place === "settings" ? "page" : undefined}>
+                <Icon name="settings" /> <span>Settings</span>
+              </a>
+            )}
           </div>
         ))}
-        <button className="customize" title={tip("Customize")} onClick={props.onCustomize}>
-          <Icon name="customize" /> <span>Customize</span>
-        </button>
-        <a className="settings-link" href="#settings" title={tip("Settings")} aria-current={place === "settings" ? "page" : undefined}>
-          <Icon name="settings" /> <span>Settings</span>
-        </a>
       </nav>
       {props.children}
     </aside>

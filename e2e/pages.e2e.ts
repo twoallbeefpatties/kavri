@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, MONDAY, test } from "./server.js";
+import { expect, MONDAY, NOW, test } from "./server.js";
 
 const PAGES = ["timesheet", `timesheet/${MONDAY}`, "timeoff", "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "devices", "settings", "profile"];
 const SIZES = {
@@ -34,7 +34,6 @@ test.describe("dialogs open and close", () => {
     ["Add device", "devices", (page) => button(page, "Add device")],
     ["Rename device", "devices", (page) => button(page, "Rename")],
     ["Remove laptop?", "devices", (page) => button(page, "Remove")],
-    ["Customize", "timesheet", (page) => page.getByRole("button", { name: "Customize" })],
   ];
   for (const [title, hash, opener] of DIALOGS) {
     test(title, async ({ page, open }) => {
@@ -117,4 +116,103 @@ test("the page, a phone's home screen, and the API docs all get Kavri's icon", a
   await page.goto(`${server.url}/docs/`);
   const icon = await page.locator("head link[rel=icon]").first().evaluate((link: HTMLLinkElement) => link.href);
   expect(await (await page.request.get(icon)).text()).toBe(await (await page.request.get(`${server.url}/icon.svg`)).text());
+});
+
+test("the timer sits above the pages, its form opens over them, and Settings stays under Manage", async ({ page, open }) => {
+  await open("timesheet");
+  const pages = page.getByRole("navigation", { name: "Pages" });
+  const timer = page.getByRole("button", { name: "Timer", exact: true });
+  expect((await timer.boundingBox())!.y).toBeLessThan((await pages.boundingBox())!.y);
+  await timer.click();
+  // A click only lands when nothing covers the button.
+  await page.getByLabel("What are you working on?").fill("sidebar");
+  await page.getByRole("button", { name: "Start timer" }).click({ trial: true });
+  await page.keyboard.press("Escape");
+
+  await open("settings/sidebar");
+  for (const name of ["Clients", "Projects", "Tasks", "Team", "Devices"]) await page.getByRole("button", { name: `Hide ${name}` }).click();
+  await expect(pages.locator(".page-group").last()).toHaveText(/Manage\s*Settings/);
+});
+
+test("Ctrl+K opens pages, starts and stops a timer, and leaves an open form alone", async ({ page, open }) => {
+  await open("timesheet");
+  const box = page.getByRole("combobox", { name: "Go to a page" });
+  await page.keyboard.press("Control+k");
+  await box.fill("forec");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/switcher.png` });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main h1")).toHaveText("Forecast");
+  await expect(box).toHaveCount(0);
+
+  await page.keyboard.press("Control+k");
+  await box.fill("start reminder");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Stop timer" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/switcher-all.png` });
+  await page.getByRole("option", { name: "Stop timer" }).click();
+  await expect(page.getByRole("button", { name: "Stop timer" })).toHaveCount(0);
+
+  await page.keyboard.press("Control+k");
+  await box.fill("add time");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("dialog[open]").getByRole("heading", { name: "Add time" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(box).toHaveCount(0);
+});
+
+test("a reminder shows once, and only after it was turned on", async ({ page, open, server }) => {
+  await page.addInitScript(() => {
+    const shown: string[] = ((window as any).shown = []);
+    (window as any).Notification = class {
+      static permission = "granted";
+      static requestPermission = async () => "granted";
+      constructor(title: string) {
+        shown.push(title);
+      }
+    };
+  });
+  const shown = () => page.evaluate(() => (window as any).shown as string[]);
+  const { device } = server.store.createDevice("desk", server.me);
+  const start = NOW - 6 * 3_600_000;
+  server.store.addMarks(device.id, [{ id: "long", kind: "start", at: start, timeZone: "UTC", actor: { type: "person" }, context: { key: "app" } }], start);
+  await open("settings/reminders");
+  expect(await shown()).toEqual([]);
+  await page.getByLabel("Remind me in this browser").check();
+  await page.clock.runFor(5 * 60_000);
+  await expect.poll(shown).toEqual(["Reminders are on", "Your timer is still running"]);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/reminders.png` });
+  await page.clock.runFor(5 * 60_000);
+  expect(await shown()).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByLabel("Remind me in this browser")).toBeChecked();
+  expect(await shown()).toEqual([]);
+});
+
+test("the sidebar fits a short window, also with a long timer for a task", async ({ page, open, server }) => {
+  const { device } = server.store.createDevice("desk", server.me);
+  const start = NOW - 6 * 3_600_000;
+  const [task] = server.store.work.catalog(server.me).tasks;
+  server.store.addMarks(device.id, [{ id: "long", kind: "start", at: start, timeZone: "UTC", actor: { type: "person" }, context: { key: "github.com/acme/site" }, taskId: task!.id }], start);
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await open("timesheet");
+  await expect(page.getByText("Long: check this").first()).toBeVisible();
+  const hidden = () => page.locator(".pages").evaluate((pages) => pages.scrollHeight - pages.clientHeight);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/sh1.png` });
+  expect(await hidden()).toBe(0);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/sh2.png` });
+  expect(await hidden()).toBe(0);
+});
+
+test("settings show one section at a time", async ({ page, open }) => {
+  await open("settings");
+  const cards = page.locator("main .card");
+  await expect(cards.getByRole("heading", { level: 2 })).toHaveText(["Appearance"]);
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Keyboard" }).click();
+  await expect(cards.getByRole("heading", { level: 2 })).toHaveText(["Keyboard"]);
+  await expect(page.getByRole("link", { name: "Keyboard" })).toHaveAttribute("aria-current", "page");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/sh3.png` });
+  await page.goBack();
+  await expect(cards.getByRole("heading", { level: 2 })).toHaveText(["Appearance"]);
 });

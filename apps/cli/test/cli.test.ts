@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../../server/src/app.js";
 import { Store } from "../../server/src/store.js";
 import { run } from "../src/cli.js";
+import { systemKeychain, type Keychain } from "../src/keychain.js";
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 0, 5, 15);
@@ -34,7 +35,7 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function kavri(args: string[], extra: { cwd?: string; typed?: string; version?: string } = {}) {
+async function kavri(args: string[], extra: { cwd?: string; typed?: string; version?: string; keychain?: Keychain } = {}) {
   let out = "";
   let err = "";
   const code = await run(args, {
@@ -44,6 +45,7 @@ async function kavri(args: string[], extra: { cwd?: string; typed?: string; vers
     err: (text) => (err += text),
     readToken: async () => extra.typed ?? "",
     now: () => now,
+    keychain: extra.keychain,
     ...(extra.version && { version: extra.version }),
   });
   return { code, out, err, json: args.includes("--json") ? JSON.parse(out) : undefined };
@@ -192,12 +194,88 @@ describe("connect", () => {
 
   it("saves a token that works, privately, and never prints it", async () => {
     const { code, out, err } = await kavri(["connect", url], { typed: ` ${token}\n` });
-    expect([code, out]).toEqual([0, `Connected to ${url}`]);
+    expect([code, out]).toEqual([0, `Connected to ${url}\nThe token is in ${join(folder, "home")}, in a file for your user only.`]);
     expect(out + err).not.toContain(token);
     const path = join(folder, "home", "config.json");
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, token });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: false, token });
     if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect((await kavri(["status"])).out).toBe("No timer is running");
+  });
+
+  it("keeps the token in the keychain, and loses nothing while it is locked", async () => {
+    const kept = new Map<string, string>();
+    let locked = false;
+    const keychain: Keychain = {
+      read: async (account) => {
+        if (locked) throw new Error("locked");
+        return kept.get(account);
+      },
+      write: async (account, secret) => void kept.set(account, secret),
+    };
+    expect((await kavri(["connect", url], { typed: token, keychain })).out).toContain("in this computer's keychain");
+    const path = join(folder, "home", "config.json");
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: true });
+    expect([...kept.values()]).toEqual([token]);
+
+    locked = true;
+    expect((await kavri(["start", "app", "--json"], { keychain })).json).toMatchObject({ uploaded: false, waiting: 1, problem: "locked" });
+    expect((await kavri(["tasks"], { keychain })).err).toContain("Unlock it");
+    locked = false;
+    later(1);
+    expect((await kavri(["status", "--json"], { keychain })).json).toMatchObject({ online: true, waiting: 0, timer: { label: "app" } });
+
+    expect((await kavri(["connect", url, "--no-keychain"], { typed: token, keychain })).code).toBe(0);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: false, token });
+    expect((await kavri(["status", "--no-keychain"])).code).toBe(2);
+  });
+
+  it("points out a token from an older version, and moves it without asking for it again", async () => {
+    const kept = new Map<string, string>();
+    const keychain: Keychain = { read: async (account) => kept.get(account), write: async (account, secret) => void kept.set(account, secret) };
+    const path = join(folder, "home", "config.json");
+    await mkdir(join(folder, "home"), { recursive: true });
+    await writeFile(path, JSON.stringify({ url, token }));
+    const hint = `run kavri connect ${url} and press Enter`;
+    expect((await kavri(["status"], { keychain })).out).toContain(hint);
+    expect((await kavri(["status"])).out).not.toContain(hint);
+
+    // Never sent to another address.
+    expect((await kavri(["connect", "http://127.0.0.1:1"], { keychain })).code).toBe(2);
+    expect((await kavri(["connect", url], { keychain })).code).toBe(0);
+    expect([...kept.values()]).toEqual([token]);
+    expect(await readFile(path, "utf8")).not.toContain(token);
+    expect((await kavri(["status"], { keychain })).out).toBe("No timer is running");
+
+    // Someone who chose the file is left alone.
+    expect((await kavri(["connect", url, "--no-keychain"], { typed: token, keychain })).code).toBe(0);
+    expect((await kavri(["status"], { keychain })).out).toBe("No timer is running");
+  });
+
+  it("uses the file when the keychain fails, or does not give the token back", async () => {
+    const broken: Keychain[] = [
+      { read: async () => undefined, write: async () => {} },
+      { read: async () => token, write: async () => { throw new Error("no"); } },
+    ];
+    for (const keychain of broken) {
+      expect((await kavri(["connect", url], { typed: token, keychain })).code).toBe(0);
+      expect(JSON.parse(await readFile(join(folder, "home", "config.json"), "utf8"))).toEqual({ url, keychain: false, token });
+    }
+  });
+
+  it("never gives the system's program a token as an argument", async () => {
+    for (const platform of ["linux", "darwin"]) {
+      const asked: { args: string[]; input?: string }[] = [];
+      const keychain = systemKeychain(platform, async (_program, args, input) => {
+        asked.push({ args, ...(input !== undefined && { input }) });
+        return `${token}\n`;
+      })!;
+      await keychain.write("/home/me", token);
+      expect(await keychain.read("/home/me")).toBe(token);
+      expect(asked[0]!.input).toContain(token);
+      expect(asked.flatMap(({ args }) => args).join()).not.toContain(token);
+    }
+    await expect(systemKeychain("darwin", async () => "")!.write('a"b', token)).rejects.toThrow();
+    expect(systemKeychain("win32")).toBeUndefined();
   });
 
   it("does not save a token the server refuses", async () => {

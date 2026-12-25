@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { run } from "./cli.js";
+import { systemKeychain } from "./keychain.js";
 
 process.exitCode = await run(process.argv.slice(2), {
   env: process.env,
@@ -8,6 +9,7 @@ process.exitCode = await run(process.argv.slice(2), {
   out: (text) => console.log(text),
   err: (text) => console.error(text),
   readToken,
+  keychain: systemKeychain(),
   lines: () => createInterface({ input: process.stdin }),
 });
 

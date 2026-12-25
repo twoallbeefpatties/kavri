@@ -18,7 +18,6 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountMenu } from "./account-menu.js";
 import { newId, SignedOutError, type Api, type Me } from "./api.js";
-import { Customize } from "./customize.js";
 import { Calendar, DayStrip, WeekTable } from "./calendar.js";
 import { DayList } from "./day-list.js";
 import {
@@ -49,9 +48,12 @@ import { QuietNotice } from "./quiet-notice.js";
 import { UpdateNotice } from "./update-notice.js";
 import { ReportsPage } from "./reports.js";
 import { ReviewBar, ReviewPage } from "./review.js";
+import { onPhone, PhoneScreen, useSimple } from "./phone-screen.js";
 import { ProfilePage, SettingsPage } from "./settings.js";
 import { SharedProvider, type Shared } from "./shared.js";
+import { Reminders } from "./reminder-card.js";
 import { Sidebar } from "./sidebar.js";
+import { Switcher } from "./switcher-dialog.js";
 import { SplitForm } from "./split-form.js";
 import { TasksPage } from "./tasks.js";
 import { TeamPage } from "./team.js";
@@ -112,7 +114,9 @@ export function TimesheetPage(props: {
   const { api, me, look, onLook, onSignOut } = props;
   const { place: asked, item } = usePlace();
   const place = asked !== "settings" && asked !== "profile" && !mayOpen(asked, me.permissions) ? "timesheet" : asked;
-  const [customizing, setCustomizing] = useState(false);
+  const [simple, setSimple] = useSimple();
+  // Links to anything else, such as one day or a project, still open it.
+  const onSimple = simple && place === "timesheet" && !item;
   // Seven columns do not fit a phone.
   const [view, setView] = useState<View>(() => (window.matchMedia("(max-width: 44rem)").matches ? "day" : "calendar"));
   const [date, setDate] = useState(() => new Date());
@@ -456,6 +460,12 @@ export function TimesheetPage(props: {
     edit({ start, end: shown.start >= today.start ? minute : start + HOUR });
   };
 
+  /** On the simple screen it is always about today, whichever day the timesheet was left on. */
+  const addToday = () => {
+    const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
+    edit({ start: Math.max(dayRange(new Date()).start, minute - HOUR), end: minute });
+  };
+
   const weekProps = { days, items: mine, live, tones, now, onOpenDay: (to: Range) => go(new Date(to.start), "day") };
 
   const alert = problem && (
@@ -488,24 +498,41 @@ export function TimesheetPage(props: {
   };
 
   const page = (
-    <div className={look.collapsed ? "app collapsed" : "app"}>
+    <div className={onSimple ? "phone" : look.collapsed ? "app collapsed" : "app"}>
+      {onSimple ? (
+        <PhoneScreen
+          running={loaded?.running}
+          items={recentMine.filter((item) => item.status !== "deleted")}
+          today={today}
+          busy={busy}
+          loaded={loaded !== undefined}
+          alert={alert}
+          account={<AccountMenu me={me} place={place} onSignOut={signOut} />}
+          onStop={stopTimer}
+          onAdd={addToday}
+          onEdit={(item) => edit({ item })}
+          onFull={() => setSimple(false)}
+        />
+      ) : (
+      <>
       <Sidebar
         place={place}
         look={look}
         permissions={me.permissions}
         onCollapse={(collapsed) => onLook({ collapsed })}
-        onCustomize={() => setCustomizing(true)}>
-        <TimerPanel
-          running={loaded?.running}
-          last={loaded?.last}
-          now={now}
-          known={known}
-          busy={busy || !loaded}
-          onStart={startTimer}
-          onStop={stopTimer}
-          onAdd={addTime}
-        />
-        <AccountMenu me={me} place={place} onSignOut={signOut} />
+        timer={
+          <TimerPanel
+            running={loaded?.running}
+            last={loaded?.last}
+            now={now}
+            known={known}
+            busy={busy || !loaded}
+            onStart={startTimer}
+            onStop={stopTimer}
+            onAdd={addTime}
+          />
+        }>
+        <AccountMenu me={me} place={place} onSignOut={signOut} onSimple={onPhone ? () => setSimple(true) : undefined} />
       </Sidebar>
 
       <main>
@@ -683,6 +710,8 @@ export function TimesheetPage(props: {
           </>
         )}
       </main>
+      </>
+      )}
 
       <div className="message" role="status">
         {message && (
@@ -715,7 +744,9 @@ export function TimesheetPage(props: {
         )}
       </div>
 
-      {customizing && <Customize look={look} permissions={me.permissions} onChange={onLook} onClose={() => setCustomizing(false)} />}
+      <Reminders api={api} />
+      <Switcher running={loaded?.running} items={recentMine.filter((item) => item.status !== "deleted")} onAdd={addTime} onStop={stopTimer} onStart={startTimer} />
+
       {editing && (
         <TimeForm
           editing={editing}

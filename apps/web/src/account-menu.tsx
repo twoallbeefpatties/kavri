@@ -8,7 +8,7 @@ import { roleName } from "./work.js";
 const LINKS = { profile: "My profile", reports: "My time report", devices: "Devices" } as const;
 
 /** Who is signed in, at the bottom of the sidebar, and what they can do with their account. */
-export function AccountMenu({ me, place, onSignOut }: { me: Me; place: Place; onSignOut: () => void }) {
+export function AccountMenu({ me, place, onSignOut, onSimple }: { me: Me; place: Place; onSignOut: () => void; onSimple?: (() => void) | undefined }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -48,6 +48,17 @@ export function AccountMenu({ me, place, onSignOut }: { me: Me; place: Place; on
               {LINKS[id]}
             </a>
           ))}
+          {onSimple && (
+            <a
+              href="#timesheet"
+              onClick={() => {
+                close();
+                onSimple();
+              }}
+            >
+              Simple timer
+            </a>
+          )}
           <div className="leave">
             <button
               className="sign-out"

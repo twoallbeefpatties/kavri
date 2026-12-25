@@ -207,7 +207,7 @@ Everything is written in TypeScript, in one repo, so all clients share the same 
 | CLI | TypeScript, compiled to standalone executables with Bun | Prototype |
 | Browser extension | TypeScript and the shared core | Built |
 | Desktop app | The web app inside Tauri 2 | Phase 3 |
-| Phones | The same web app, added to the home screen | Basics in v1, polish in phase 2 |
+| Phones | The same web app, added to the home screen. Small touch screens get a simple timer screen first, with the full site one tap away | Basics in v1, polish in phase 2 |
 
 **Rules**
 
@@ -277,7 +277,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Device keys:** each device creates a key pair when it is paired and signs its requests, so a stolen token is useless alone
 - **Device tokens, as built:** a token adds activity, timers, and notes. It cannot change or delete time, notes, or commits, and it reads its person's time only from the last two days, for the sidebar and the CLI
 - **Connecting VS Code:** the web app's link holds a code that works once, for 5 minutes, and never a token, since links end up in histories. Any page can open such a link, so VS Code names the address and asks first, or a stranger's page could have someone's time sent elsewhere
-- **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available
+- **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available. Built for the CLI on Linux and macOS, through the system's own program. Elsewhere, and where the keychain does not work, it is in a file only the user can read
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
 - **Sign-in:** passkeys or two-factor sign-in, and no default passwords. Built: passkeys, and a password, plus codes from an authenticator app that each person can turn on, and that an owner can require of everyone. Someone without it then has to set it up before anything else opens. Devices keep recording
@@ -287,6 +287,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Restore test:** `check-backup` restores the newest backup, and its copy, into a temporary place, and says what they hold
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
 - **Browser-facing headers:** every response sets a strict content security policy (own origin only, no framing, no inline scripts or styles), `nosniff`, `no-referrer`, a locked-down permissions policy, and `same-origin` opener policy. Once a browser arrives over HTTPS it is sent HSTS for that host, so it never falls back to plain HTTP. They are set in one place, the server's `onSend` hook
+- **Reminders, as built:** a timer that ran 5 hours, or 2, 3, or 8 if the person chose that, and a device that stopped recording, each once. The open page shows them, so no push service is involved, and they are off until a person turns them on in a browser. They follow the rule below too
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
 - **Updates:** clients and server are released together with one version. The server tells its version only to a valid token, and the client compares. The server asks GitHub for a newer release only if an owner turned that on, once a day, and says nothing about itself
 - **Releases:** signed, with dependency scanning in CI
@@ -336,11 +337,11 @@ Entries record whether a person or an agent did the work, and agent runs link to
 
 ## Web app plan
 
-The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, and colors. Mint is the default color. The sidebar is Kavri’s own: grouped pages, the timer docked at the bottom, and a button that collapses it to icons.
+The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, and colors. Mint is the default color. The sidebar is Kavri’s own: the timer under the logo, grouped pages with Settings under Manage, and a button that collapses it to icons.
 
 | Stage | Pages | Starts |
 | --- | --- | --- |
-| 1. Look and reports | New look, light and dark themes, custom colors, Customize, Settings, Reports | Built |
+| 1. Look and reports | New look, light and dark themes, custom colors, a sidebar each person arranges, Settings, Reports | Built |
 | 2. Organize | Clients, Projects, Tasks, and rules that match repos to projects | Built |
 | 3. Plan | Dashboards, Time off, Forecast | Built |
 | 4. People | Review | Built |

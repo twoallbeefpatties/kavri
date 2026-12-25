@@ -86,17 +86,19 @@ aside {
 main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; }
 /* A week by the hour gets clearer with more room. */
 @media (min-width: 90rem) { main:has(.calendar) { padding-inline: 1.75rem; } }
-.side-head { display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.5rem 0.5rem 1rem; }
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 0.9rem 0.5rem 0.5rem 1rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-size: 1.25rem; font-weight: 700; }
 
 .pages { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 0 0.5rem 0.6rem; }
-.page-group p { margin: clamp(0.4rem, 1.2vh, 0.9rem) 0.5rem 0.15rem; font-size: 0.87rem; color: var(--muted); }
+/* A line above each group, with the same space on both sides of it. */
+.page-group { padding-block: clamp(0.3rem, 2.5vh - 0.85rem, 0.9rem); border-top: 1px solid color-mix(in srgb, var(--highlight) 15%, var(--line)); }
+.page-group p { margin: 0 0.5rem clamp(0rem, 1.5vh - 0.6rem, 0.3rem); font-size: 0.87rem; color: var(--muted); }
 /* Rows grow with the window, so the sidebar fills a tall one and still fits a short one. */
-.pages a, .customize {
+.pages a {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  min-height: clamp(1.9rem, 3.9vh, 2.4rem);
+  min-height: clamp(1.65rem, 6.5vh - 1.45rem, 2.4rem);
   padding: 0 0.5rem;
   border: 0;
   border-radius: 8px;
@@ -106,14 +108,12 @@ main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; 
   text-decoration: none;
 }
 .pages svg { width: 1.25rem; height: 1.25rem; margin: 0; }
-.pages a:hover, .customize:hover:not(:disabled) { background: color-mix(in srgb, var(--highlight) 9%, var(--side)); }
+.pages a:hover { background: color-mix(in srgb, var(--highlight) 9%, var(--side)); }
 .pages a[aria-current] { background: var(--tint); font-weight: 500; }
 .pages a[aria-current] svg { color: var(--highlight-ink); }
-.customize { margin-top: 0.6rem; }
-.settings-link { margin-top: auto; }
 
-/* The timer sits at the bottom, and its form opens above it. */
-.timer { position: relative; padding: 0.65rem 0.5rem; border-top: 1px solid color-mix(in srgb, var(--highlight) 15%, var(--line)); }
+/* The timer sits under the logo, and its form opens below it, over the pages. */
+.timer { --above: clamp(0.5rem, 3vh - 0.9rem, 1.2rem); position: relative; padding: var(--above) 0.5rem; }
 .shortcuts { display: flex; gap: 0.4rem; }
 .pill, .round { height: 2.15rem; border-radius: 2rem; }
 .pill { flex: 1; background: var(--highlight); border-color: var(--highlight); color: var(--on-highlight); }
@@ -129,7 +129,8 @@ main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; 
 .timer-form label { font-weight: 500; }
 .timer-form.open {
   position: absolute;
-  bottom: calc(100% - 0.25rem);
+  z-index: 1;
+  top: calc(var(--above) + 2.55rem);
   left: 0.5rem;
   display: grid;
   gap: 0.6rem;
@@ -141,7 +142,7 @@ main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; 
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
 }
 .timer-form .primary { justify-self: start; }
-.account { position: relative; padding: 0 0.5rem 0.5rem; }
+.account { position: relative; padding: 0.5rem; border-top: 1px solid color-mix(in srgb, var(--highlight) 15%, var(--line)); }
 .who { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.4rem 0.5rem; border: 0; background: none; text-align: left; line-height: 1.25; }
 .who:hover:not(:disabled), .who[aria-expanded="true"] { background: var(--tint); }
 .who-text { flex: 1; min-width: 0; }
@@ -229,6 +230,8 @@ main { min-width: 0; padding: 1rem max(1.75rem, calc((100% - 88rem) / 2)) 6rem; 
 .tabs button[aria-pressed="true"] { border-color: var(--highlight-ink); font-weight: 600; }
 .tabs a { display: flex; align-items: center; min-height: 2.15rem; padding: 0.25rem; color: inherit; text-decoration: none; }
 .tabs a:hover { color: var(--highlight-ink); }
+.tabs a { border-bottom: 2px solid transparent; }
+.tabs a[aria-current] { border-color: var(--highlight-ink); font-weight: 600; }
 .card[id], div[id] > .card { scroll-margin-top: 1rem; }
 .keys { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.5rem 1rem; margin: 0.75rem 0 0; }
 .keys dd { margin: 0; }
@@ -254,7 +257,7 @@ kbd { display: inline-block; min-width: 1.6rem; padding: 0 0.35rem; border: 1px 
 .swatch[aria-pressed="true"], .own.chosen { outline: 2px solid var(--text); outline-offset: 2px; }
 .own { display: flex; grid-auto-flow: column; align-items: center; gap: 0.4rem; margin-left: 0.25rem; padding: 0.15rem 0.6rem 0.15rem 0.25rem; border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
 .own input { width: 1.9rem; height: 1.6rem; padding: 0; border: 0; background: none; cursor: pointer; }
-.page-list { margin: 0; padding: 0; list-style: none; }
+.page-list { max-width: 36rem; margin: 0; padding: 0; list-style: none; }
 .page-list li { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; padding: 0.25rem 0.5rem 0.25rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; }
 .page-list li > span { flex: 1; }
 .page-list .off > span, .page-list .off > svg { opacity: 0.5; }
@@ -481,20 +484,22 @@ dialog {
   background: var(--page);
   color: var(--text);
 }
-dialog.wide { width: min(44rem, calc(100vw - 2rem)); padding: 0; }
-dialog.wide .title { padding: 0.9rem 1.25rem; border-bottom: 1px solid var(--line); }
-.parts { display: grid; grid-template-columns: 11rem minmax(0, 1fr); min-height: 24rem; }
-.parts > .options { align-content: start; padding: 1.25rem; }
-.part-names { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem; border-right: 1px solid var(--line); }
-.part-names button { border: 0; text-align: left; font-weight: 400; }
-.part-names button[aria-pressed="true"] { background: var(--tint); font-weight: 500; }
+.switcher { width: min(36rem, calc(100vw - 2rem)); margin-top: 12vh; padding: 0.6rem; }
+.switcher input { width: 100%; }
+.switcher ul { max-height: min(24rem, 60vh); margin: 0.5rem 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.switcher li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.45rem 0.6rem; border-radius: 6px; cursor: pointer; }
+.switcher li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.switcher li .sub { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.switcher li:hover { background: var(--raised); }
+.switcher li[aria-selected="true"] { background: var(--tint); }
+.switcher > .muted { padding: 0.6rem; }
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 dialog form, dialog form label { display: grid; gap: 0.35rem; min-width: 0; }
 dialog form { gap: 0.9rem; }
 dialog .title { display: flex; align-items: center; justify-content: space-between; }
 dialog h2, dialog p { margin: 0; }
 /* The heading stands clear of the first field, and Close lines up with the fields' right edge. */
-dialog:not(.wide) > .title { margin-bottom: 0.9rem; }
+dialog > .title { margin-bottom: 0.9rem; }
 dialog .title .quiet { margin-right: -0.45rem; }
 dialog form p.muted { font-size: 0.87rem; }
 dialog h2 { font-size: 1.1rem; }
@@ -638,15 +643,14 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
   .collapsed .side-head { flex-direction: column; gap: 0.5rem; padding: 0.9rem 0 0.4rem; }
   .collapsed .page-group p, .collapsed .what { display: none; }
-  .collapsed .brand span, .collapsed .pages a span, .collapsed .customize span, .collapsed .timer .pill > span:not(.clock) {
+  .collapsed .brand span, .collapsed .pages a span, .collapsed .timer .pill > span:not(.clock) {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .collapsed .pages a, .collapsed .customize { position: relative; justify-content: center; width: 100%; min-height: 2.15rem; }
-  .collapsed .page-group + .page-group { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid color-mix(in srgb, var(--highlight) 15%, var(--line)); }
+  .collapsed .pages a { position: relative; justify-content: center; width: 100%; }
   .collapsed .who { justify-content: center; padding: 0.3rem 0; }
   .collapsed .who > .who-text { display: none; }
   .collapsed .timer { padding-inline: 0.25rem; }
@@ -670,23 +674,21 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   aside { position: relative; height: auto; margin: 0; border-width: 0 0 1px; border-radius: 0; flex-flow: row wrap; align-items: center; padding: 0.4rem 0.5rem; }
   .side-head { padding: 0.25rem 0.5rem; }
   .collapse { display: none; }
-  .account { position: absolute; top: 0.3rem; right: 0.5rem; padding: 0; }
+  .account { position: absolute; top: 0.3rem; right: 0.5rem; padding: 0; border: 0; }
   .who { min-height: 2.75rem; }
   .who > .who-text { display: none; }
   .account-menu { inset: calc(100% + 0.25rem) 0 auto auto; }
   .account-menu a, .sign-out { min-height: 2.75rem; }
   .brand img { margin-right: -0.2rem; }
   .pages { flex: 1 1 100%; min-width: 0; flex-flow: row; align-items: center; gap: 0.15rem; scrollbar-width: none; padding: 0; border: 0; overflow-x: auto; }
-  .page-group { display: flex; }
+  .page-group { display: contents; }
   .page-group p { display: none; }
-  .pages a, .customize { white-space: nowrap; }
-  /* The pages scroll sideways under these two. */
-  .customize, .pages .settings-link { position: sticky; flex: none; justify-content: center; width: 2.75rem; margin: 0; background: var(--side); }
-  .customize { right: 2.75rem; margin-left: auto; box-shadow: 0.2rem 0 var(--side); }
-  .pages .settings-link { right: 0; }
+  .pages a { white-space: nowrap; }
+  /* The pages scroll sideways under this one. */
+  .pages .settings-link { position: sticky; order: 1; right: 0; flex: none; justify-content: center; width: 2.75rem; margin-left: auto; background: var(--side); }
   .pages .settings-link[aria-current] { background: var(--tint); }
-  .customize span, .settings-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .pages a, .customize { min-height: 2.75rem; padding-inline: 0.75rem; }
+  .settings-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pages a { min-height: 2.75rem; padding-inline: 0.75rem; }
   main { padding: 0.75rem 1rem 11rem; }
   button, input:not([type="checkbox"], [type="color"]), select { min-height: 2.75rem; }
   button.icon { width: 2.75rem; }
@@ -731,9 +733,35 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   /* The bar for selected time takes the timer's place. */
   body:has(.merge) .timer { display: none; }
   body:has(.merge) .message { bottom: 9rem; }
-  .parts { grid-template-columns: minmax(0, 1fr); }
-  .part-names { flex-direction: row; border: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* --- The simple screen for phones, one column whichever way it is held */
+.phone { max-width: 32rem; margin: 0 auto; padding: 0 1rem max(6rem, env(safe-area-inset-bottom)); }
+.phone main { padding: 0; }
+.phone button { min-height: 2.75rem; }
+.phone-head { display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 0; }
+.phone .account { position: relative; inset: auto; padding: 0; border: 0; }
+.phone .who { padding-right: 0; }
+.phone .who > .who-text { display: none; }
+.phone .account-menu { z-index: 3; inset: calc(100% + 0.25rem) 0 auto auto; }
+.phone-timer { padding: 1.5rem 1rem; border: 1px solid color-mix(in srgb, var(--highlight) 15%, var(--line)); border-radius: 14px; background: var(--side); text-align: center; overflow-wrap: anywhere; }
+.phone-timer .clock { display: block; font-size: 3rem; line-height: 1.15; }
+.phone-timer .stop { width: 100%; min-height: 3.5rem; margin-top: 1.1rem; border-color: var(--strong); border-radius: 2rem; background: var(--strong); color: #ffffff; font-size: 1.15rem; font-weight: 600; }
+.phone h2 { margin: 1.5rem 0 0.5rem; }
+.phone-switches { display: grid; gap: 0.5rem; }
+.phone-switches button { display: flex; align-items: center; gap: 0.7rem; min-height: 3.25rem; border-radius: 10px; text-align: left; white-space: normal; }
+.phone-switches svg { flex: none; margin: 0; color: var(--highlight-ink); }
+.phone-switches button > span { min-width: 0; overflow-wrap: anywhere; }
+.phone-more { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 1.25rem; }
+.phone-today { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.phone-items { margin: 0; padding: 0; list-style: none; }
+.phone-items li { border-top: 1px solid var(--line); }
+.phone-items li > * { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; min-height: 3.25rem; padding: 0.4rem 0; border: 0; border-radius: 0; background: none; font-weight: 400; text-align: left; white-space: normal; }
+.phone-items li > * > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.phone-items li > * > span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.phone .phone-full { display: block; margin: 1.5rem auto 0; }
+/* Nothing is fixed at the bottom here, so a message can sit there. */
+.phone .message { bottom: max(1.25rem, env(safe-area-inset-bottom)); }
 
 /* --- Two-factor */
 /* Scanners need dark on light, whatever the theme. */

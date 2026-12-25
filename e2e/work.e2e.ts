@@ -132,7 +132,7 @@ test("nothing opens until a required two-factor is set up", async ({ page, conte
 });
 
 test("GitHub shows merged pull requests beside time, and names a task after its issue", async ({ page, open }) => {
-  await open("settings");
+  await open("settings/github");
   const card = page.locator("#github");
   await card.getByLabel("Personal access token").fill("github_pat_1");
   await card.getByRole("button", { name: "Add GitHub" }).click();

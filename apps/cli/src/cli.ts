@@ -15,8 +15,9 @@ import {
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { configFolder, DEFAULT_URL, readConnection, saveConnection, savedTasks, saveTasks, type Env } from "./config.js";
+import { configFolder, DEFAULT_URL, oldTokenFor, readConnection, saveConnection, savedTasks, savedToken, saveTasks, type Env } from "./config.js";
 import { gitContext } from "./git.js";
+import { KeychainError, type Keychain } from "./keychain.js";
 import { createMcp } from "./mcp.js";
 import about from "../package.json" with { type: "json" };
 
@@ -38,6 +39,7 @@ Options:
   --task <key>      Start the timer for a task, such as BOOK-12
   --branch <name>   Branch to go with a label
   --agent <name>    Track an agent's time instead of yours
+  --no-keychain     With connect, keep the token in a private file instead
   --json            Print one JSON object. Times are UTC milliseconds
   --version         Show the version
   --help            Show this help
@@ -45,7 +47,7 @@ Options:
 Settings (environment variables, used before saved ones):
   KAVRI_URL     Server address  (default ${DEFAULT_URL})
   KAVRI_TOKEN   Device token
-  KAVRI_HOME    Folder for the saved token and records waiting to upload
+  KAVRI_HOME    Folder for the saved settings and records waiting to upload
 
 If the server cannot be reached, records are saved here and sent by the next command.`;
 
@@ -57,6 +59,8 @@ export interface Io {
   /** Reads the token without showing it. */
   readToken: (prompt: string) => Promise<string>;
   now?: () => number;
+  /** Where to keep the token. Without one, it goes in a file. */
+  keychain?: Keychain | undefined;
   /** Standard input, line by line. */
   lines?: () => AsyncIterable<string>;
   /** Another version than the built one, for tests. */
@@ -95,13 +99,14 @@ async function dispatch(args: string[], io: Io): Promise<number> {
     throw new UsageError("--branch goes with a label: kavri start <label> --branch <name>");
   }
   if (values.task !== undefined && command !== "start") throw new UsageError("--task goes with start: kavri start --task <key>");
+  if (values["no-keychain"] && command !== "connect") throw new UsageError("--no-keychain goes with connect");
   const actor: Actor = values.agent === undefined ? { type: "person" } : { type: "agent", id: limit(values.agent, 200, "--agent") };
   const say = (data: object, lines: string[]) =>
     io.out(values.json ? JSON.stringify(data) : lines.map(clean).join("\n"));
 
   switch (command) {
     case "connect":
-      return connect(text, io, say);
+      return connect(text, values["no-keychain"] ? { ...io, keychain: undefined } : io, say);
     case "start": {
       const task = values.task === undefined ? undefined : await findTask(io, limit(values.task, 100, "--task"));
       const here = text ? undefined : await gitContext(io.cwd);
@@ -209,23 +214,30 @@ async function status(io: Io, say: Say, actor: Actor): Promise<number> {
     ? [`${name(running, tasks)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
     : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
   if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
+  const old = io.keychain && (await oldTokenFor(io.env));
+  if (old) lines.push(`Your token is in a plain file. To move it to the keychain, run kavri connect ${old} and press Enter.`);
   if (update) lines.push(`${update.text} See ${update.url}`);
   say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}), ...(update && { update }) }, lines);
   return problem ? 1 : 0;
 }
 
-type Problem = "not_connected" | "unauthorized" | "unavailable";
+type Problem = "not_connected" | "locked" | "unauthorized" | "unavailable";
 
 /** Uploads what is waiting, then asks for the timer. Offline, works the timer out from what is waiting. */
 async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
-  const saved = await readConnection(io.env);
+  let problem: Problem | undefined;
+  const saved = await readConnection(io.env, io.keychain).catch((error: unknown) => {
+    // The record is saved by now, and waits like it does when the server is away.
+    if (!(error instanceof KeychainError)) throw error;
+    problem = "locked";
+    return undefined;
+  });
   let release: string | undefined;
   const connection = saved && { ...saved, onRelease: (server: string) => (release = server) };
-  let problem: Problem | undefined;
   let timers: CurrentTimer | undefined;
   let refused = 0;
 
-  if (!connection) problem = "not_connected";
+  if (!connection) problem ??= "not_connected";
   else {
     const upload = await uploadQueue(queue, (marks) => sendMarks(connection, marks));
     refused = upload.refused;
@@ -258,7 +270,7 @@ async function freshTasks(io: Io, connection: Connection): Promise<TimerTask[] |
 
 /** The server's tasks, or the ones last seen if it cannot be reached. */
 async function knownTasks(io: Io): Promise<{ tasks: TimerTask[]; online: boolean }> {
-  const connection = await readConnection(io.env);
+  const connection = await readConnection(io.env, io.keychain);
   if (!connection) throw new Error(explain("not_connected"));
   const fresh = await freshTasks(io, connection);
   return { tasks: fresh ?? (await savedTasks(io.env, connection.url)), online: fresh !== undefined };
@@ -307,20 +319,24 @@ async function connect(address: string, io: Io, say: Say): Promise<number> {
   if (parsed.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
     io.err("This address is not encrypted, so the token can be read on the way. Use HTTPS or a VPN.");
   }
-  const token = (await io.readToken(`Device token for ${clean(url)}: `)).trim();
+  const before = await savedToken(io.env, url, io.keychain);
+  const token = (await io.readToken(`Device token for ${clean(url)}${before ? " (Enter keeps the saved one)" : ""}: `)).trim() || before;
   if (!token) throw new UsageError("No token given");
 
   const check = await checkConnection({ url, token, timeoutMs: 5_000 });
   if (check.status === "unauthorized") throw new Error(`${url} did not accept that token. It may be mistyped or revoked.`);
-  await saveConnection(io.env, { url, token });
+  const keychain = await saveConnection(io.env, { url, token }, io.keychain);
   const connected = check.status === "ok";
-  say({ connected, url }, [connected ? `Connected to ${url}` : `Token saved, but not checked. ${check.message}.`]);
+  say({ connected, url, keychain }, [
+    connected ? `Connected to ${url}` : `Token saved, but not checked. ${check.message}.`,
+    keychain ? "The token is in this computer's keychain." : `The token is in ${configFolder(io.env)}, in a file for your user only.`,
+  ]);
   return 0;
 }
 
 /** Lets the server notice this repo under another name. Only a hint, so nothing is said if it fails. */
 async function tellRepo(io: Io, { key }: WorkContext) {
-  const connection = await readConnection(io.env);
+  const connection = await readConnection(io.env, io.keychain).catch(() => undefined);
   const id = connection && (await firstCommit("git", io.cwd, 2_000));
   if (id) await sendRepos({ ...connection, timeoutMs: 2_000 }, [{ key, firstCommit: id }]);
 }
@@ -348,6 +364,7 @@ function parse(args: string[]) {
         task: { type: "string" },
         agent: { type: "string" },
         json: { type: "boolean" },
+        "no-keychain": { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean" },
       },
@@ -370,6 +387,7 @@ function saved(problem: Problem | undefined): string[] {
 
 function explain(problem: Problem): string {
   if (problem === "not_connected") return "Not connected to a server yet. Run kavri connect.";
+  if (problem === "locked") return new KeychainError().message;
   if (problem === "unauthorized") return "The server did not accept the device token. Run kavri connect.";
   return "Could not reach the server.";
 }
