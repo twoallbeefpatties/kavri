@@ -106,6 +106,22 @@ describe("two-factor sign-in", () => {
     expect((await enter()).statusCode).toBe(200);
   });
 
+  it("is needed to change the password", async () => {
+    const zach = await setUp();
+    const next = "a much better password";
+    const change = (more: object = {}) => call("POST", "/me/password", zach, { current: PASSWORD, password: next, ...more });
+    const { secret } = await turnOn(zach);
+    expect(code(await change())).toEqual([401, "code_needed"]);
+    expect(code(await change({ code: "000000" }))).toEqual([401, "wrong_code"]);
+    // A wrong password says nothing about the code, and does not use it up.
+    expect(code(await change({ current: "wrong", code: codeNow(secret) }))).toEqual([400, "wrong_password"]);
+    // None of these changed it.
+    expect(code(await enter())).toEqual([401, "code_needed"]);
+    expect((await change({ code: codeNow(secret) })).statusCode).toBe(200);
+    expect(code(await signIn("zach@example.com"))).toEqual([401, "wrong_password"]);
+    expect(code(await signIn("zach@example.com", next))).toEqual([401, "code_needed"]);
+  });
+
   it("can be turned off for someone else only by an owner", async () => {
     const zach = await setUp();
     const sam = await invite(zach);

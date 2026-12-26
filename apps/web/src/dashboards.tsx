@@ -4,8 +4,7 @@ import { WhoseTime } from "./clients.js";
 import { fullDate } from "./format.js";
 import { Figure, Meter, Missing, PageHead, Table, To, useLoad, useShared } from "./shared.js";
 import { TaskTable } from "./tasks.js";
-import { TimeOffTable } from "./time-off.js";
-import { addDays, daysAway, find, mondayText, nameOf, timeBy, timeIn, weekRange } from "./work.js";
+import { addDays, find, mondayText, nameOf, timeBy, timeIn, weekRange } from "./work.js";
 
 const HOUR = 3_600_000;
 
@@ -152,7 +151,6 @@ function Person({ id }: { id: string }) {
   const { catalog, me } = useShared();
   const { monday, stepper } = useWeekStepper();
   const { range, entries, plans } = useWeek(monday);
-  const away = useLoad("time-off", (api) => api.timeOff());
   const person = plans && find(plans.people, id);
   const own = entries.filter((entry) => entry.personId === id);
   const times = new Map(timeBy(own, range, (entry) => entry.projectId).map(({ key, time }) => [key, time]));
@@ -160,9 +158,6 @@ function Person({ id }: { id: string }) {
   const hoursOn = (projectId: string) => planned.find((plan) => plan.projectId === projectId)?.hours ?? 0;
   const projects = catalog.projects.filter((project) => times.has(project.id) || hoursOn(project.id) > 0);
   const tasks = catalog.tasks.filter((task) => task.personId === id && !task.archived);
-  const timeOff = away?.timeOff.filter((item) => item.personId === id) ?? [];
-  const year = monday.slice(0, 4);
-  const allowed = away && find(away.people, id)?.daysOff;
   return (
     <>
       <PageHead title={nameOf(catalog.people, id)} back={["dashboards", "All dashboards"]}>
@@ -174,10 +169,6 @@ function Person({ id }: { id: string }) {
           <div className="card figures">
             <Figure name="Accepted time" value={formatDuration(timeIn(own, range))} />
             <Figure name="Planned" value={`${planned.reduce((sum, plan) => sum + plan.hours, 0)}h of ${person.weeklyHours}h`} />
-            <Figure
-              name={`Days off in ${year}`}
-              value={`${daysAway(timeOff, id, `${year}-01-01`, `${year}-12-31`)}${allowed == null ? "" : ` of ${allowed}`}`}
-            />
           </div>
           {id !== me.id && <p className="muted">You see only time they submitted on projects that need review.</p>}
         </>
@@ -202,11 +193,6 @@ function Person({ id }: { id: string }) {
               ))}
             </Table>
           )}
-          <div className="section-head">
-            <h2>Time off</h2>
-            <To to="timeoff">All time off</To>
-          </div>
-          {timeOff.length > 0 ? <TimeOffTable items={timeOff} /> : <p className="muted">No time off yet.</p>}
         </>
       )}
     </>

@@ -119,6 +119,14 @@ it("reads Kavri's own file back, without agents or time to accept", () => {
   expect(result.skipped).toEqual({ waiting: 1 });
 });
 
+it("reads back a day that is full from midnight to midnight", () => {
+  const long = existing(at(4, 20), at(7, 5));
+  const file = read(csvOf(partsOf([long], { start: at(1, 0), end: at(30, 0) }), catalog));
+  const result = plan(file);
+  expect(result.skipped).toEqual({});
+  expect(result.entries.map(({ start, end }) => [start, end])).toEqual([[at(4, 20), at(5, 0)], [at(5, 0), at(6, 0)], [at(6, 0), at(7, 0)], [at(7, 0), at(7, 5)]]);
+});
+
 it("knows which days to look at", () => {
   expect(spanOf(read("Date,Hours\n2026-03-04,1\n2026-03-09,1"), "mdy")).toEqual({ start: at(4, 0), end: at(10, 0) });
 });

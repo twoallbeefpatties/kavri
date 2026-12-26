@@ -79,15 +79,6 @@ export interface ProjectReview {
   decidedAt: number | null;
   decidedBy: string | null;
 }
-export interface TimeOff {
-  id: string;
-  personId: string;
-  kind: string;
-  firstDay: string;
-  lastDay: string;
-  status: "waiting" | "approved" | "declined";
-  decidedBy: string | null;
-}
 export interface SharedEntry extends Links {
   id: string;
   personId: string;
@@ -122,7 +113,7 @@ interface Access {
   had: { projects: ReadonlySet<string>; tasks: ReadonlySet<string> };
 }
 
-/** Clients, projects, tasks, plans, time off, and reviews: everything that time links to. */
+/** Clients, projects, tasks, plans, and reviews: everything that time links to. */
 export class Work {
   readonly #db: DatabaseSync;
   readonly #transaction: <T>(work: () => T) => T;
@@ -645,7 +636,10 @@ export class Work {
     }));
   }
 
-  /** Submits the person's week on every project that asks for review. Time on other projects is never part of it. */
+  /**
+   * Submits the person's week on every project that asks for review. Time on other projects is never part of it.
+   * A reviewed week can go again only when it has time outside what was reviewed, saved while review was off.
+   */
   submitWeek(person: string, { week, start, end }: { week: string; start: number; end: number }, now: number) {
     const { changes } = this.#run(
       `INSERT INTO reviews (user_id, project_id, week, start_at, end_at, status, submitted_at)
@@ -655,7 +649,11 @@ export class Work {
          AND entries.start_at >= ? AND entries.start_at < ?
        ON CONFLICT (user_id, project_id, week) DO UPDATE SET start_at = excluded.start_at, end_at = excluded.end_at,
          status = 'submitted', note = '', submitted_at = excluded.submitted_at, decided_at = NULL, decided_by = NULL
-         WHERE reviews.status = 'returned'`,
+         WHERE reviews.status = 'returned' OR (reviews.status = 'reviewed' AND EXISTS (
+           SELECT 1 FROM entries WHERE entries.user_id = reviews.user_id AND entries.project_id = reviews.project_id
+           AND entries.status = 'accepted' AND entries.agent_id IS NULL
+           AND entries.start_at >= excluded.start_at AND entries.start_at < excluded.end_at
+           AND (entries.start_at < reviews.start_at OR entries.start_at >= reviews.end_at)))`,
       week,
       start,
       end,
@@ -704,7 +702,7 @@ export class Work {
     if (Number(changes) === 0) throw new ApiError(409, "review_changed", "This changed since you opened it. Look at it again.");
   }
 
-  // --- Plans and time off
+  // --- Plans
 
   plans(person: string | undefined, from: string, to: string) {
     return this.#all(
@@ -740,60 +738,9 @@ export class Work {
     });
   }
 
-  timeOff(person: string | undefined): TimeOff[] {
-    return this.#all("SELECT * FROM time_off WHERE ? IS NULL OR user_id = ? ORDER BY first_day, id", person ?? null, person ?? null).map(
-      (row) => ({
-        id: String(row.id),
-        personId: String(row.user_id),
-        kind: String(row.kind),
-        firstDay: String(row.first_day),
-        lastDay: String(row.last_day),
-        status: row.status as TimeOff["status"],
-        decidedBy: textOrNull(row.decided_by),
-      }),
-    );
-  }
-
-  /** A reviewer's own time off needs no one else. */
-  askTimeOff({ id: person, reviewer }: Viewer, fields: { kind: string; firstDay: string; lastDay: string }, now: number) {
-    const id = randomUUID();
-    this.#transaction(() => {
-      const clash = this.#get(
-        "SELECT 1 FROM time_off WHERE user_id = ? AND status <> 'declined' AND first_day <= ? AND last_day >= ?",
-        person,
-        fields.lastDay,
-        fields.firstDay,
-      );
-      if (clash) throw new ApiError(409, "overlap", "You already have time off on some of those days.");
-      this.#run(
-        `INSERT INTO time_off (id, user_id, kind, first_day, last_day, status, decided_by, decided_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        person,
-        fields.kind.trim(),
-        fields.firstDay,
-        fields.lastDay,
-        reviewer ? "approved" : "waiting",
-        reviewer ? person : null,
-        reviewer ? now : null,
-        now,
-      );
-    });
-    return id;
-  }
-
-  decideTimeOff(decider: string, id: string, status: "approved" | "declined", now: number) {
-    this.#need("time_off", id);
-    this.#run("UPDATE time_off SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?", status, decider, now, id);
-  }
-
-  removeTimeOff(person: string, id: string) {
-    if (Number(this.#run("DELETE FROM time_off WHERE id = ? AND user_id = ?", id, person).changes) === 0) missing();
-  }
-
   hours(person: string | undefined) {
     return this.#all(
-      `SELECT id, name, weekly_hours, days_off FROM users
+      `SELECT id, name, weekly_hours FROM users
        WHERE disabled_at IS NULL AND (? IS NULL OR id = ?) ORDER BY name COLLATE NOCASE, id`,
       person ?? null,
       person ?? null,
@@ -801,12 +748,11 @@ export class Work {
       id: String(row.id),
       name: String(row.name),
       weeklyHours: Number(row.weekly_hours),
-      daysOff: row.days_off === null ? null : Number(row.days_off),
     }));
   }
 
-  setHours(id: string, { weeklyHours, daysOff }: { weeklyHours?: number; daysOff?: number | null }) {
-    this.#update("users", id, { weekly_hours: weeklyHours, days_off: daysOff });
+  setHours(id: string, { weeklyHours }: { weeklyHours: number }) {
+    this.#update("users", id, { weekly_hours: weeklyHours });
   }
 
   // --- Shared
@@ -821,7 +767,7 @@ export class Work {
     return this.#db.prepare(sql).run(...values);
   }
 
-  #need(table: "clients" | "projects" | "work_types" | "tasks" | "users" | "time_off", id: string): Row {
+  #need(table: "clients" | "projects" | "work_types" | "tasks" | "users", id: string): Row {
     return this.#get(`SELECT * FROM ${table} WHERE id = ?`, id) ?? missing();
   }
 

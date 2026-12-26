@@ -65,17 +65,7 @@ const review = object({
   decidedBy: orNull(string),
   total: integer,
 });
-const person = object({ id, name: string, weeklyHours: { type: "number" }, daysOff: orNull(integer) });
-const timeOff = object({
-  id,
-  personId: id,
-  kind: string,
-  firstDay: date,
-  lastDay: date,
-  status: { type: "string", enum: ["waiting", "approved", "declined"] },
-  decidedBy: orNull(string),
-});
-
+const person = object({ id, name: string, weeklyHours: { type: "number" } });
 interface Options {
   store: Store;
   now: () => number;
@@ -97,7 +87,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       if (!may(request, permission)) throw new ApiError(403, "not_allowed", `Only an owner or admin can ${what}.`);
     };
     const managing = need("projects.manage", "change clients, projects, work types, and plans");
-    const reviewing = need("time.review", "review time and decide on time off");
+    const reviewing = need("time.review", "review time");
     const viewer = (request: FastifyRequest): Viewer => ({ id: me(request), reviewer: may(request, "time.review") });
     const reply = (ok: object) => ({ 200: ok, "4xx": errorBody });
     const made = object({ id });
@@ -451,7 +441,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
     );
 
-    // --- Forecast and time off
+    // --- Forecast
 
     own.get<{ Querystring: { from: string; to: string } }>(
       "/plans",
@@ -464,7 +454,6 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
             object({
               people: list(person),
               plans: list(object({ personId: id, projectId: id, week: date, hours: { type: "number" } })),
-              timeOff: list(timeOff),
             }),
           ),
         },
@@ -474,7 +463,6 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         return {
           people: work.hours(who),
           plans: work.plans(who, day(request.query.from), day(request.query.to)).filter(({ projectId }) => work.isOn(me(request), projectId)),
-          timeOff: work.timeOff(who).filter((item) => item.status === "approved"),
         };
       },
     );
@@ -494,81 +482,20 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         return {};
       },
     );
-    own.put<{ Params: { id: string }; Body: { weeklyHours?: number; daysOff?: number | null } }>(
+    own.put<{ Params: { id: string }; Body: { weeklyHours: number } }>(
       "/people/:id/hours",
       {
         onRequest: managing,
         schema: {
-          summary: "Set how many hours someone works in a week, and their days off in a year",
+          summary: "Set how many hours someone works in a week",
           security: signedIn,
           params: idParams,
-          body: object(
-            { weeklyHours: { type: "number", minimum: 0, maximum: 168 }, daysOff: { type: "integer", minimum: 0, maximum: 366, nullable: true } },
-            [],
-          ),
+          body: object({ weeklyHours: { type: "number", minimum: 0, maximum: 168 } }),
           response: reply(done),
         },
       },
       (request) => {
         work.setHours(request.params.id, request.body);
-        return {};
-      },
-    );
-
-    own.get(
-      "/time-off",
-      {
-        schema: {
-          summary: "Time off: yours, and for reviewers, everyone's",
-          security: signedIn,
-          response: reply(object({ people: list(person), timeOff: list(timeOff) })),
-        },
-      },
-      (request) => {
-        const who = may(request, "time.review") ? undefined : me(request);
-        return { people: work.hours(who), timeOff: work.timeOff(who) };
-      },
-    );
-    own.post<{ Body: { kind: string; firstDay: string; lastDay: string } }>(
-      "/time-off",
-      {
-        schema: {
-          summary: "Ask for time off. A reviewer's own is approved at once",
-          security: signedIn,
-          body: object({ kind: { ...text(50), pattern: "\\S" }, firstDay: date, lastDay: date }),
-          response: reply(made),
-        },
-      },
-      (request) => {
-        const { kind } = request.body;
-        const [firstDay, lastDay] = [day(request.body.firstDay), day(request.body.lastDay)];
-        if (lastDay < firstDay) throw new ApiError(400, "invalid_range", "The last day must be on or after the first.");
-        if (Date.parse(lastDay) - Date.parse(firstDay) > 366 * DAY) throw new ApiError(400, "range_too_long", "Choose a year or less.");
-        return { id: work.askTimeOff(viewer(request), { kind, firstDay, lastDay }, now()) };
-      },
-    );
-    own.put<{ Params: { id: string }; Body: { status: "approved" | "declined" } }>(
-      "/time-off/:id",
-      {
-        onRequest: reviewing,
-        schema: {
-          summary: "Approve or decline time off",
-          security: signedIn,
-          params: idParams,
-          body: object({ status: { type: "string", enum: ["approved", "declined"] } }),
-          response: reply(done),
-        },
-      },
-      (request) => {
-        work.decideTimeOff(me(request), request.params.id, request.body.status, now());
-        return {};
-      },
-    );
-    own.delete<{ Params: { id: string } }>(
-      "/time-off/:id",
-      { schema: { summary: "Cancel your time off", security: signedIn, params: idParams, response: reply(done) } },
-      (request) => {
-        work.removeTimeOff(me(request), request.params.id);
         return {};
       },
     );

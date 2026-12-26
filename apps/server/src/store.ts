@@ -431,6 +431,9 @@ export const migrations = [
      used_at INTEGER
    ) STRICT;
    CREATE INDEX passkeys_user ON passkeys(user_id);`,
+  // Kavri no longer keeps days off.
+  `DROP TABLE time_off;
+   ALTER TABLE users DROP COLUMN days_off;`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -871,9 +874,9 @@ export class Store {
   // --- Devices
 
   /** The token is returned once. Only its hash is stored. */
-  createDevice(name: string, person: Person = null, agent: Device["agent"] = null): { device: Device; token: string } {
+  createDevice(name: string, person: Person = null, agent: Device["agent"] = null, now = Date.now()): { device: Device; token: string } {
     const token = newToken("kavri");
-    const device: Device = { id: randomUUID(), name, createdAt: Date.now(), lastSeenAt: null, revokedAt: null, agent };
+    const device: Device = { id: randomUUID(), name, createdAt: now, lastSeenAt: null, revokedAt: null, agent };
     this.#db
       .prepare("INSERT INTO devices (id, name, token_hash, created_at, user_id, agent_id, for_person, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(device.id, name, hash(token), device.createdAt, person, agent?.id ?? null, agent?.forPerson ? 1 : 0, agent?.expiresAt ?? null);
@@ -924,12 +927,12 @@ export class Store {
   }
 
   /** Left out, `person` means any device, which is for the command line only. */
-  revokeDevice(id: string, person?: Person): boolean {
+  revokeDevice(id: string, person?: Person, now = Date.now()): boolean {
     const mine = person === undefined ? "" : "AND user_id IS ?";
     return (
       this.#db
         .prepare(`UPDATE devices SET revoked_at = ? WHERE id = ? AND kind = 'client' AND revoked_at IS NULL ${mine}`)
-        .run(Date.now(), id, ...(person === undefined ? [] : [person])).changes > 0
+        .run(now, id, ...(person === undefined ? [] : [person])).changes > 0
     );
   }
 
@@ -1240,7 +1243,6 @@ export class Store {
       repos: this.repos.of(person),
       reviews: this.work.reviews({ id: person, reviewer: false }, "", "9"),
       plans: this.work.plans(person, "", "9"),
-      timeOff: this.work.timeOff(person),
       ...this.work.catalog(person),
     };
   }

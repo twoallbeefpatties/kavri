@@ -2,7 +2,6 @@ import type { PageId } from "./look.js";
 
 const PATHS = {
   timesheet: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM10 6v4.3l2.8 1.7",
-  timeoff: "M3 5h14v12H3zM3 8.6h14M7 3v3.2M13 3v3.2M8.2 11.2l3.6 3.4M11.8 11.2l-3.6 3.4",
   review: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM6.8 10.2l2.2 2.2 4.3-4.6",
   dashboards: "M3 3h6v8H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 13h6v4H3z",
   forecast: "M3 5h8M6 10h9M9 15h8",

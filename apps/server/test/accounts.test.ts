@@ -522,3 +522,22 @@ it("a gap that VS Code fills counts once, between the accepted time around it", 
   for (let i = 0; i < 2; i++) expect((await call("POST", "/marks", device, { marks })).statusCode).toBe(200);
   expect(await times()).toEqual([[repo, 0, 30], ["Call", 30, 75], [repo, 75, 100]]);
 });
+
+it("devices are added and removed by the server's clock", async () => {
+  const zach = await setUp();
+  const sam = await invite(zach);
+  const times = (id: string) => store.listDevices().filter((device) => device.id === id).map(({ createdAt, revokedAt }) => [createdAt, revokedAt]);
+  const added = now;
+
+  const own = (await call("POST", "/devices", sam.session, { name: "laptop" })).json().device.id as string;
+  const { code: once } = (await call("POST", "/devices/code", sam.session, { name: "desktop" })).json();
+  expect((await call("POST", "/auth/device", {}, { code: once })).statusCode).toBe(200);
+  const paired = store.listDevices().find(({ name }) => name === "desktop")!.id;
+  expect([times(own), times(paired)]).toEqual([[[added, null]], [[added, null]]]);
+
+  now += 5 * MIN;
+  expect((await call("DELETE", `/devices/${own}`, sam.session)).statusCode).toBe(200);
+  now += 5 * MIN;
+  expect((await call("DELETE", `/people/${sam.id}/devices/${paired}`, zach)).statusCode).toBe(200);
+  expect([times(own), times(paired)]).toEqual([[[added, added + 5 * MIN]], [[added, added + 10 * MIN]]]);
+});

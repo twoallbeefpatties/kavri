@@ -58,7 +58,6 @@ import { SplitForm } from "./split-form.js";
 import { TasksPage } from "./tasks.js";
 import { TeamPage } from "./team.js";
 import { TimeForm, type Editing } from "./time-form.js";
-import { TimeOffPage } from "./time-off.js";
 import { correctionMark, TimerPanel, useTimerMarks, type Correction } from "./timer.js";
 import { Dialog, fieldsOf, messageOf, Problem, useAction } from "./ui.js";
 import { usePlace } from "./use-look.js";
@@ -329,6 +328,9 @@ export function TimesheetPage(props: {
   ];
 
   const tones = tonesOf(known);
+  // Repos of a project have full names too, even before any time is recorded there. Only those shown shorter need one.
+  const repos = (loaded?.catalog.projects ?? []).flatMap((project) => project.repos.filter((repo) => shortKey(repo) !== repo));
+  const names = [...new Set([...known, ...repos])];
 
   const acceptAll = (all: readonly Item[]) =>
     change(async () => {
@@ -512,7 +514,7 @@ export function TimesheetPage(props: {
     me,
     now,
     catalog: loaded?.catalog ?? NOTHING,
-    known,
+    known: names,
     stamp: loaded,
     refresh,
     onFail: fail,
@@ -524,7 +526,6 @@ export function TimesheetPage(props: {
     reports: <ReportsPage key={item} week={item} />,
     dashboards: <DashboardsPage key={item} item={item} />,
     forecast: <ForecastPage />,
-    timeoff: <TimeOffPage />,
     clients: <ClientsPage key={item} item={item} />,
     projects: <ProjectsPage key={item} item={item} />,
     tasks: <TasksPage item={item} />,
@@ -558,7 +559,7 @@ export function TimesheetPage(props: {
             running={loaded?.running}
             last={loaded?.last}
             now={now}
-            known={known}
+            known={names}
             busy={busy || !loaded}
             onStart={startTimer}
             onStop={stopTimer}
@@ -783,7 +784,7 @@ export function TimesheetPage(props: {
       {editing && (
         <TimeForm
           editing={editing}
-          known={known}
+          known={names}
           busy={busy}
           problem={formProblem}
           fixed={editing.item?.status === "accepted" && reviewOf(editing.item) !== undefined}
@@ -800,7 +801,7 @@ export function TimesheetPage(props: {
       {splitting && (
         <SplitForm
           item={splitting}
-          known={known}
+          known={names}
           busy={busy}
           onSplit={(at, second) => void split(splitting, at, second)}
           onClose={() => setSplitting(undefined)}
@@ -820,7 +821,7 @@ export function TimesheetPage(props: {
         />
       )}
       <datalist id="labels">
-        {known.map((key) => (
+        {names.map((key) => (
           <option key={key} value={shortKey(key)} />
         ))}
       </datalist>

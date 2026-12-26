@@ -84,7 +84,7 @@ function People() {
         <dt>User</dt>
         <dd>Tracks their own time.</dd>
         <dt>Admin</dt>
-        <dd>Also manages users, clients, projects, and plans, reviews time, and decides on time off.</dd>
+        <dd>Also manages users, clients, projects, and plans, and reviews time.</dd>
         <dt>Owner</dt>
         <dd>Also manages admins, other owners, and the server itself.</dd>
       </dl>

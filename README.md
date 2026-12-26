@@ -38,7 +38,7 @@ To use another port, put `KAVRI_PORT=<port>` in a file called `.env` next to `co
 | Role | Can |
 | --- | --- |
 | User | Track their own time |
-| Admin | Also manage users, clients, projects, rates, and plans, review time, and decide on time off |
+| Admin | Also manage users, clients, projects, rates, and plans, and review time |
 | Owner | Also manage admins and other owners, backups, and server settings |
 
 Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. **What was changed** lists who did what. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
@@ -106,7 +106,7 @@ To keep a copy of only your own data, use **Settings → Your data → Download 
 
 ### Two-factor sign-in
 
-Turn it on in **My profile**. Signing in then takes your password and a code from an authenticator app. Save the recovery codes, since each one gets you in once without your phone. Devices keep using their own tokens.
+Turn it on in **My profile**. Signing in then takes your password and a code from an authenticator app. Changing your password takes a code too. Save the recovery codes, since each one gets you in once without your phone. Devices keep using their own tokens.
 
 Owners can require it of everyone, in **Settings → Server**. People without it then have to set it up before they can do anything else there. Their devices keep recording.
 
@@ -213,7 +213,7 @@ npm run server
 | `POST /v1/entries/:id/erase` | Deletes an entry for good, with what was recorded in it |
 | `POST /v1/erase` | Deletes everything of yours in a time range for good, or counts it with `preview` |
 
-The docs also cover sign-in, devices, people, clients, projects, tasks, plans, time off, and review. "Try it out" there changes your real data.
+The docs also cover sign-in, devices, people, clients, projects, tasks, plans, and review. "Try it out" there changes your real data.
 
 Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>` from a device, or a signed-in browser.
 
@@ -294,7 +294,7 @@ All of this is optional, and time never needs a project. Hide pages you do not u
 - **Members** are the people who can see a project. Everyone can, unless an owner or admin limits it.
 - **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, links its time to the task. You can also start a timer from a task, or choose one in **Edit**.
 - **Dashboards** compares accepted time by project, client, work type, and person.
-- **Forecast** plans hours for each person and project by week. **Time off** lowers the hours they have free.
+- **Forecast** plans hours for each person and project by week.
 
 ### Review
 

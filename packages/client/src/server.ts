@@ -139,10 +139,13 @@ export interface RepoId {
 
 /** Lets the server notice one repo under two names. Returns false if it is worth trying again later. */
 export async function sendRepos(connection: Connection, repos: readonly RepoId[]): Promise<boolean> {
+  // The server refuses the whole list over one name like these, such as a folder with an "@" in it.
+  const named = repos.filter(({ key }) => !key.includes("@") && !key.includes("://") && key.trim() === key);
+  if (named.length === 0) return true;
   const reply = await request(connection, "v1/repos", {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ repos }),
+    body: JSON.stringify({ repos: named }),
   });
   // Any other answer is final, such as from a server too old to know about this.
   return !("status" in reply) && reply.code < 500;

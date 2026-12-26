@@ -1,5 +1,5 @@
 import type { Links, NewMark, Range, Review, TimeEntry, Timer } from "@kavri/core";
-import type { Catalog, Column, PersonHours, Plan, ProjectReview, Rate, SharedEntry, TimeOff } from "./work.js";
+import type { Catalog, Column, PersonHours, Plan, ProjectReview, Rate, SharedEntry } from "./work.js";
 
 export class SignedOutError extends Error {}
 
@@ -183,8 +183,8 @@ export class Api {
     return this.#send<Me>("PUT", "/v1/me", changes);
   }
 
-  changePassword(current: string, password: string) {
-    return this.#send("POST", "/v1/me/password", { current, password });
+  changePassword(current: string, password: string, code?: string) {
+    return this.#send("POST", "/v1/me/password", { current, password, ...(code && { code }) });
   }
 
   startTwoFactor(password: string) {
@@ -404,7 +404,7 @@ export class Api {
     return this.#send("POST", "/v1/repo-matches/keep-apart", { repos });
   }
 
-  remove(kind: Kind | "time-off", id: string) {
+  remove(kind: Kind, id: string) {
     return this.#send("DELETE", `/v1/${kind}/${encodeURIComponent(id)}`);
   }
 
@@ -438,27 +438,15 @@ export class Api {
   }
 
   plans(from: string, to: string) {
-    return this.#send<{ people: PersonHours[]; plans: Plan[]; timeOff: TimeOff[] }>("GET", `/v1/plans?from=${from}&to=${to}`);
+    return this.#send<{ people: PersonHours[]; plans: Plan[] }>("GET", `/v1/plans?from=${from}&to=${to}`);
   }
 
   setPlan(plan: Plan) {
     return this.#send("PUT", "/v1/plans", plan);
   }
 
-  setHours(id: string, hours: { weeklyHours: number; daysOff: number | null }) {
+  setHours(id: string, hours: { weeklyHours: number }) {
     return this.#send("PUT", `/v1/people/${encodeURIComponent(id)}/hours`, hours);
-  }
-
-  timeOff() {
-    return this.#send<{ people: PersonHours[]; timeOff: TimeOff[] }>("GET", "/v1/time-off");
-  }
-
-  askTimeOff(fields: { kind: string; firstDay: string; lastDay: string }) {
-    return this.#send("POST", "/v1/time-off", fields);
-  }
-
-  decideTimeOff(id: string, status: "approved" | "declined") {
-    return this.#send("PUT", `/v1/time-off/${encodeURIComponent(id)}`, { status });
   }
 
   async #send<T>(method: string, path: string, body?: object, again = true): Promise<T> {

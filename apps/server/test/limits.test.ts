@@ -90,6 +90,7 @@ describe("an AI agent's token", () => {
     // Not even then what only a computer can tell.
     expect(code(await call("POST", "/marks", trusted, mark("pause", { type: "person" })))).toEqual([403, "not_allowed"]);
     expect(code(await call("POST", "/events", trusted, { events: [event("a", 0)] }))).toEqual([403, "not_allowed"]);
+    expect(code(await call("POST", "/events", trusted, { events: [{ ...event("b", 0), actor: self }] }))).toEqual([403, "not_allowed"]);
     expect(code(await call("PUT", "/repos", trusted, { repos: [{ key: REPO, firstCommit: "a".repeat(40) }] }))).toEqual([403, "not_allowed"]);
     expect((await call("GET", "/timer", kim.web)).json().running).toBeDefined();
     expect((await call("GET", "/timer", sam.web)).json()).toEqual({});

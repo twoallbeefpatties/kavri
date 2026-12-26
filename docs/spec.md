@@ -251,7 +251,7 @@ The code checks individual permissions rather than role names, so a role can cha
 
 **Built so far**
 
-- An Admin manages users, clients, projects, rates, and plans, reviews time, and decides on time off, for the whole server, since there are no workspaces yet
+- An Admin manages users, clients, projects, rates, and plans, and reviews time, for the whole server, since there are no workspaces yet
 - Only an Owner can make someone an Admin or Owner, or change the account of one. Otherwise an Admin could reset an Owner's password and take over the server
 - Backups and server settings are for Owners only
 - What is done to an account is noted, with who did it, and Owners and Admins can read that. It never holds emails or links
@@ -280,7 +280,7 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available. Built for the CLI on Linux and macOS, through the system's own program. Elsewhere, and where the keychain does not work, it is in a file only the user can read
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
-- **Sign-in:** passkeys or two-factor sign-in, and no default passwords. Built: passkeys, and a password, plus codes from an authenticator app that each person can turn on, and that an owner can require of everyone. Someone without it then has to set it up before anything else opens. Devices keep recording
+- **Sign-in:** passkeys or two-factor sign-in, and no default passwords. Built: passkeys, and a password, plus codes from an authenticator app that each person can turn on, which changing the password then takes too, and that an owner can require of everyone. Someone without it then has to set it up before anything else opens. Devices keep recording
 - **Passkeys:** optional, and beside the password, not in place of it. A passkey needs no code, since the device checks its owner first by fingerprint, face, or screen lock, so it is two proofs in one. Adding one takes the password and a code. It works only at the web address it was made at, and only over HTTPS. Setting a new password from a link removes them all, since that is how a taken account is won back. Requiring two-factor sign-in still means codes, since the password goes on working
 - **Data collected:** never code; file paths, window titles, and full URLs are off by default
 - **Backups:** each daily backup can be copied to a second folder, which the host connects from another disk or computer. Kavri holds no sign-in for it, and never makes the folder, since a missing one means the disk is not there. A failed copy counts as a failed backup, so nothing old is deleted that day
@@ -343,7 +343,7 @@ The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, 
 | --- | --- | --- |
 | 1. Look and reports | New look, light and dark themes, custom colors, a sidebar each person arranges, Settings, Reports | Built |
 | 2. Organize | Clients, Projects, Tasks, and rules that match repos to projects | Built |
-| 3. Plan | Dashboards, Time off, Forecast | Built |
+| 3. Plan | Dashboards, Forecast | Built |
 | 4. People | Review | Built |
 | | Members of a project | Built |
 | 5. Client work | Rates and amounts, finding and changing many entries | Built |
@@ -381,7 +381,7 @@ Client -< Project -< Task
              |
              +--< Repo rule, Plan, Submitted week, Member, Rate
 
-Person --< Device, Time off, Submitted week, Plan, Member
+Person --< Device, Submitted week, Plan, Member
 Person --- Calendar
 ```
 
@@ -400,7 +400,6 @@ Person --- Calendar
 | Time entry | One person. Optionally one project, one task, and one work type | A task sets the project, so the two can never disagree. The client comes from the project and is not stored twice | 2 |
 | Timer start | Optionally one task | The task carries over to the time it records | 2 |
 | Plan | One person, one project, one week | Holds planned hours, never real ones | 3 |
-| Time off | One person, and whoever decided on it | Lowers the hours that person has free in Forecast | 3 |
 | Member | One person, one project | Decides who can see a project and its tasks, once the project is limited to its members | 4 |
 | Submitted week | One person, one project, and whoever decided on it | Only on projects that need review. Covers that person's accepted entries there in the week, and locks them until sent back | 4 |
 
@@ -436,9 +435,8 @@ A repo is named after its git remote, or its folder without one. The name change
 | Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |
 | Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page. Every entry can be found and changed there |
-| Dashboards | A project opens its page. A person opens their time, tasks, plans, and time off |
-| Forecast | A person and their projects open, and time off shows in the week it falls |
-| Time off | A person opens their page |
+| Dashboards | A project opens its page. A person opens their time, tasks, and plans |
+| Forecast | A person and their projects open |
 | Review | A submitted week opens its time by task and day, with the person and project |
 
 Links on screen follow permissions: a name the person may not open is plain text or hidden.

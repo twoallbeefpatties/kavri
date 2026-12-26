@@ -199,7 +199,7 @@ const API_GROUPS: [string, string, RegExp][] = [
   ["Recording", "Activity, timers, notes, and repos", /^\/v1\/(events|marks|timer|timer-tasks|repos)(\/|$)/],
   ["Work", "Clients, projects, tasks, and work types", /^\/v1\/(catalog|clients|projects|tasks|work-types|repo-matches)(\/|$)/],
   ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
-  ["Planning", "Planned hours and time off", /^\/v1\/(plans|time-off|people\/[^/]+\/hours)(\/|$)/],
+  ["Planning", "Planned hours", /^\/v1\/(plans|people\/[^/]+\/hours)(\/|$)/],
   ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|device|devices|people)(\/|$)/],
   ["Server", "Whether it is up, backed up, and up to date", /^(\/health|\/v1\/(backups|settings|updates))$/],
 ];
@@ -345,12 +345,11 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           },
         },
         (request) => {
+          if (request.caller.agent) {
+            throw new ApiError(403, "not_allowed", "An AI agent's token can start and stop timers and add notes, but not record activity.");
+          }
           const { events } = request.body;
-          events.forEach((event, index) => {
-            checkZoneAndActor(event, `events/${index}/`);
-            if (request.caller.agent && event.actor.type === "person") asItself();
-            checkAgent(request, event.actor);
-          });
+          events.forEach((event, index) => checkZoneAndActor(event, `events/${index}/`));
           const added = store.addEvents(request.caller.deviceId, events, now());
           if (added > 0) reopenAround(store, request.caller.userId, events);
           return { added, duplicates: events.length - added };

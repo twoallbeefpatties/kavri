@@ -151,13 +151,12 @@ describe("clients, projects, and tasks", () => {
       ["POST", "/work-types", { name: "x" }],
       ["PUT", "/plans", plan],
       ["PUT", `/people/${samId}/hours`, { weeklyHours: 1 }],
-      ["PUT", "/time-off/any", { status: "approved" }],
       ["POST", "/reviews/decide", { personId: samId, projectId, week: WEEK, status: "reviewed", submittedAt: 1 }],
     ] as const) {
       expect([path, ...code(await call(method, path, sam, body))]).toEqual([path, 403, "not_allowed"]);
     }
     const device = { authorization: `Bearer ${store.createDevice("laptop", zachId).token}` };
-    for (const path of ["/catalog", "/task-times", "/time-off", `/time?from=1&to=2`]) {
+    for (const path of ["/catalog", "/task-times", `/time?from=1&to=2`]) {
       expect(code(await call("GET", path, device))).toEqual([403, "sign_in_needed"]);
       expect((await call("GET", path, {})).statusCode).toBe(401);
     }
@@ -430,6 +429,19 @@ describe("review", () => {
     expect((await save("own", entry(30, 45, { projectId: free }), sam)).statusCode).toBe(200);
   });
 
+  it("takes later time in a week that was reviewed before review was turned off and on", async () => {
+    await save("one", entry(0, 30, { projectId: client }), sam);
+    await submit();
+    await decide("reviewed", now);
+    await call("PUT", `/projects/${client}`, zach, { needsReview: false });
+    await call("PUT", `/projects/${client}`, zach, { needsReview: true });
+    // Nothing new yet, so what was reviewed stays reviewed.
+    expect(code(await submit())).toEqual([409, "nothing_to_submit"]);
+    expect((await save("two", entry(60, 90, { projectId: client }), sam)).statusCode).toBe(200);
+    expect((await submit()).statusCode).toBe(200);
+    expect(await reviews(zach)).toMatchObject([{ status: "submitted", decidedBy: null, total: 60 * MIN }]);
+  });
+
   it("locks submitted time against every kind of change, and nothing else", async () => {
     const taskId = await add("/tasks", { name: "a", projectId: client });
     const moving = await add("/tasks", { name: "b", projectId: free });
@@ -495,39 +507,21 @@ describe("review", () => {
   });
 });
 
-describe("plans and time off", () => {
+describe("plans", () => {
   it("show people their own, and owners everyone's", async () => {
     const projectId = await add("/projects", { name: "App" });
     const plan = { personId: samId, projectId, week: WEEK, hours: 12.5 };
     expect((await call("PUT", "/plans", zach, plan)).statusCode).toBe(200);
     await call("PUT", "/plans", zach, { ...plan, personId: zachId, hours: 5 });
-    await call("PUT", `/people/${samId}/hours`, zach, { weeklyHours: 32, daysOff: 25 });
+    await call("PUT", `/people/${samId}/hours`, zach, { weeklyHours: 32 });
     const get = async (headers: Headers) => (await call("GET", "/plans?from=2026-01-01&to=2026-02-01", headers)).json();
     expect(await get(sam)).toEqual({
-      people: [{ id: samId, name: "Sam", weeklyHours: 32, daysOff: 25 }],
+      people: [{ id: samId, name: "Sam", weeklyHours: 32 }],
       plans: [plan],
-      timeOff: [],
     });
     expect((await get(zach)).plans).toHaveLength(2);
     await call("PUT", "/plans", zach, { ...plan, hours: 0 });
     expect((await get(sam)).plans).toEqual([]);
-  });
-
-  it("time off waits for a decision, and no one can touch someone else's", async () => {
-    const days = { kind: "Vacation", firstDay: "2026-01-05", lastDay: "2026-01-07" };
-    const id = await add("/time-off", days, sam);
-    expect(code(await call("POST", "/time-off", sam, { ...days, firstDay: "2026-01-07" }))).toEqual([409, "overlap"]);
-    expect(code(await call("POST", "/time-off", sam, { ...days, lastDay: "2026-01-01" }))).toEqual([400, "invalid_range"]);
-    await add("/time-off", days, zach);
-    const get = async (headers: Headers) => (await call("GET", "/time-off", headers)).json().timeOff;
-    expect(await get(sam)).toMatchObject([{ id, status: "waiting", decidedBy: null }]);
-    expect((await get(zach)).map((item: { status: string }) => item.status).sort()).toEqual(["approved", "waiting"]);
-    const planned = async () => (await call("GET", "/plans?from=2026-01-01&to=2026-02-01", sam)).json().timeOff;
-    expect(await planned()).toEqual([]);
-    expect((await call("PUT", `/time-off/${id}`, zach, { status: "approved" })).statusCode).toBe(200);
-    expect(await planned()).toMatchObject([{ id, decidedBy: zachId }]);
-    expect((await call("DELETE", `/time-off/${id}`, zach)).statusCode).toBe(404);
-    expect((await call("DELETE", `/time-off/${id}`, sam)).statusCode).toBe(200);
   });
 });
 
@@ -549,7 +543,7 @@ it("upgrades a database that has accounts and time, and changes none of it", asy
     old.close();
     const upgraded = new Store(path);
     expect(upgraded.entriesBetween("u", 0, 100)).toHaveLength(1);
-    expect(upgraded.work.hours("u")).toEqual([{ id: "u", name: "U", weeklyHours: 40, daysOff: null }]);
+    expect(upgraded.work.hours("u")).toEqual([{ id: "u", name: "U", weeklyHours: 40 }]);
     upgraded.close();
     const after = new DatabaseSync(path);
     expect(rows(after, list)).toEqual(before);
@@ -580,6 +574,33 @@ it("keeps every timer, note, and task link when commits are allowed", () => {
     upgraded.close();
     const after = new DatabaseSync(path);
     expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null, reason: null })));
+    after.close();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it("forgets days off, and keeps the plans and hours beside them", () => {
+  const folder = mkdtempSync(join(tmpdir(), "kavri-"));
+  const path = join(folder, "old.sqlite");
+  try {
+    const old = new DatabaseSync(path);
+    const last = migrations.findIndex((step) => step.includes("DROP TABLE time_off"));
+    for (const step of migrations.slice(0, last)) old.exec(step);
+    old.exec(`PRAGMA user_version = ${last};
+      INSERT INTO users (id, email, name, role, created_at, weekly_hours, days_off) VALUES ('u', 'u@x', 'U', 'owner', 1, 32, 25);
+      INSERT INTO projects (id, name, prefix, created_at) VALUES ('p', 'P', 'P', 1);
+      INSERT INTO plans (user_id, project_id, week, hours) VALUES ('u', 'p', '2026-01-05', 12);
+      INSERT INTO time_off (id, user_id, kind, first_day, last_day, status, decided_by, decided_at, created_at)
+        VALUES ('o', 'u', 'Vacation', '2026-01-05', '2026-01-07', 'approved', 'u', 1, 1);`);
+    old.close();
+    const upgraded = new Store(path);
+    expect(upgraded.work.hours("u")).toEqual([{ id: "u", name: "U", weeklyHours: 32 }]);
+    expect(upgraded.work.plans("u", "2026-01-01", "2026-02-01")).toEqual([{ personId: "u", projectId: "p", week: "2026-01-05", hours: 12 }]);
+    upgraded.close();
+    const after = new DatabaseSync(path);
+    expect(after.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%time_off%' OR sql LIKE '%days_off%'").all()).toEqual([]);
+    expect(after.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     after.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });

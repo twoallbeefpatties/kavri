@@ -118,3 +118,11 @@ export function keyFrom(typed: string, known: readonly string[]): string | undef
   if (text.includes("://") || /^\S+@\S+:/.test(text)) return normalizeGitRemote(text);
   return text;
 }
+
+/** Like `keyFrom`, for the repos of a project. `owner/repo` is on GitHub, unless that is already a label. */
+export function repoFrom(typed: string, known: readonly string[]): string | undefined {
+  const key = keyFrom(typed, known);
+  if (!key || known.includes(key)) return key;
+  const [, name] = /^(?:github\.com\/)?((?!local\/)[a-z\d-]+\/[\w.-]+)$/i.exec(key) ?? [];
+  return name ? `github.com/${name.toLowerCase()}` : key;
+}

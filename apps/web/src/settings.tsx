@@ -5,7 +5,7 @@ import { ImportCard } from "./import-card.js";
 import type { Look } from "./look.js";
 import { CalendarCard, GitHubCard, ServerCard } from "./server-card.js";
 import { useShared } from "./shared.js";
-import { NewPassword } from "./sign-in.js";
+import { CodeField, NewPassword } from "./sign-in.js";
 import { RemindersCard } from "./reminder-card.js";
 import { PasskeysCard } from "./passkeys.js";
 import { TwoFactorCard } from "./two-factor.js";
@@ -33,7 +33,7 @@ export function ProfilePage(props: {
       </section>
       <section className="card">
         <h2>Password</h2>
-        <PasswordForm api={api} onFail={onFail} />
+        <PasswordForm api={api} me={me} onFail={onFail} />
       </section>
       <TwoFactorCard api={api} me={me} onMe={onMe} onFail={onFail} />
       <PasskeysCard />
@@ -122,7 +122,7 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
             Download all your data
           </a>
           <span className="sub">
-            One JSON file with your time, recorded activity, notes, plans, and time off, and the clients, projects, and
+            One JSON file with your time, recorded activity, notes, and plans, and the clients, projects, and
             tasks they link to. It cannot be loaded back in. For that, back up the server.
           </span>
         </p>
@@ -229,7 +229,7 @@ function NameForm({ api, me, onMe, onFail }: { api: Api; me: Me; onMe: (me: Me) 
   );
 }
 
-function PasswordForm({ api, onFail }: { api: Api; onFail: (error: unknown) => void }) {
+function PasswordForm({ api, me, onFail }: { api: Api; me: Me; onFail: (error: unknown) => void }) {
   const { busy, problem, run } = useAction(onFail);
   const [saved, setSaved] = useState(false);
   return (
@@ -240,7 +240,7 @@ function PasswordForm({ api, onFail }: { api: Api; onFail: (error: unknown) => v
         const form = event.currentTarget;
         setSaved(false);
         void run(async () => {
-          await api.changePassword(field("current"), field("password"));
+          await api.changePassword(field("current"), field("password"), me.twoFactor ? field("code") : undefined);
           form.reset();
           setSaved(true);
         });
@@ -251,6 +251,7 @@ function PasswordForm({ api, onFail }: { api: Api; onFail: (error: unknown) => v
         <input name="current" type="password" autoComplete="current-password" maxLength={200} required />
       </label>
       <NewPassword label="New password" />
+      {me.twoFactor && <CodeField />}
       <Problem text={problem} />
       <button disabled={busy}>Change password</button>
       <span role="status">{saved && "Password changed. Every other browser was signed out."}</span>

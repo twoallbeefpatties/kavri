@@ -4,7 +4,6 @@ import { decide, mergedEntry, planMerge, planSave } from "../src/day.js";
 import { csvOf, linkRowsOf, partsOf } from "../src/report.js";
 import {
   addDays,
-  daysAway,
   freeHours,
   labelFor,
   mondayText,
@@ -17,10 +16,8 @@ import {
   weekRange,
   weekRows,
   withTask,
-  workingDays,
   type Catalog,
   type ProjectReview,
-  type TimeOff,
 } from "../src/work.js";
 
 const HOUR = 3_600_000;
@@ -185,25 +182,8 @@ describe("days and hours", () => {
     expect(weekRange("2026-12-21")).toEqual({ start: at(21, 0), end: at(28, 0) });
   });
 
-  const off = (firstDay: string, lastDay: string, status: TimeOff["status"] = "approved"): TimeOff => ({
-    id: firstDay,
-    personId: "me",
-    kind: "Vacation",
-    firstDay,
-    lastDay,
-    status,
-    decidedBy: null,
-  });
-  it("count approved working days in the week they fall", () => {
-    const list = [off("2026-12-24", "2026-12-29"), off("2026-12-30", "2026-12-30", "waiting")];
-    expect(workingDays(list[0]!)).toBe(4);
-    expect(daysAway(list, "me", "2026-12-21", "2026-12-27")).toBe(2);
-    expect(daysAway(list, "me", "2026-12-28", "2027-01-03")).toBe(2);
-    expect(daysAway(list, "sam", "2026-12-21", "2026-12-27")).toBe(0);
-  });
-
-  it("leave fewer free hours for each day off", () => {
-    expect([freeHours(40, 0, 30), freeHours(40, 2, 30), freeHours(32, 5, 0), freeHours(40, 0, 12.5)]).toEqual([10, -6, 0, 27.5]);
+  it("leave what is not planned yet free", () => {
+    expect([freeHours(40, 30), freeHours(32, 38), freeHours(40, 12.5)]).toEqual([10, -6, 27.5]);
   });
 
   it("clip time to the range", () => {

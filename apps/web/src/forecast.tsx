@@ -2,9 +2,8 @@ import { Fragment, useState } from "react";
 import { dayOf } from "./day.js";
 import { monthDay } from "./format.js";
 import { PageHead, PersonLink, Table, To, useChange, useLoad, useShared } from "./shared.js";
-import { HoursForm } from "./time-off.js";
-import { Problem } from "./ui.js";
-import { addDays, choicesOf, daysAway, freeHours, mondayText, nameOf, type PersonHours, type Plan } from "./work.js";
+import { Dialog, fieldsOf, Problem } from "./ui.js";
+import { addDays, choicesOf, freeHours, mondayText, nameOf, type PersonHours, type Plan } from "./work.js";
 
 export function ForecastPage() {
   const { now, manages, catalog, api } = useShared();
@@ -32,8 +31,7 @@ export function ForecastPage() {
         </div>
       </PageHead>
       <p className="intro">
-        Planned hours against each person's working week. Approved time off lowers the hours they have free. Plans never
-        change recorded time.
+        Planned hours against each person's working week. Plans never change recorded time.
       </p>
       <Problem text={problem} />
       {loaded && (
@@ -60,8 +58,7 @@ export function ForecastPage() {
                   </th>
                   {weeks.map((week) => {
                     const planned = own.filter((plan) => plan.week === week).reduce((sum, plan) => sum + plan.hours, 0);
-                    const away = daysAway(loaded.timeOff, person.id, week, addDays(week, 6));
-                    const free = freeHours(person.weeklyHours, away, planned);
+                    const free = freeHours(person.weeklyHours, planned);
                     return (
                       <td key={week} className={free < 0 ? "load over" : "load"}>
                         {planned}h
@@ -69,13 +66,6 @@ export function ForecastPage() {
                           <span style={{ width: `${Math.min(100, (planned / (person.weeklyHours || 1)) * 100)}%` }} />
                         </span>
                         <span className="sub">{free < 0 ? `${-free}h over` : free === 0 ? "Full" : `${free}h free`}</span>
-                        {away > 0 && (
-                          <span className="sub">
-                            <To to="timeoff">
-                              {away} {away === 1 ? "day" : "days"} off
-                            </To>
-                          </span>
-                        )}
                       </td>
                     );
                   })}
@@ -142,5 +132,32 @@ export function ForecastPage() {
       )}
       {editing && <HoursForm person={editing} onClose={() => setEditing(undefined)} />}
     </>
+  );
+}
+
+/** How much someone works, which the free hours count from. */
+function HoursForm({ person, onClose }: { person: PersonHours; onClose: () => void }) {
+  const { api } = useShared();
+  const form = useChange();
+  return (
+    <Dialog title={`Hours of ${person.name}`} onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          const field = fieldsOf(event);
+          form.change(() => api.setHours(person.id, { weeklyHours: Number(field("hours")) }), onClose);
+        }}
+      >
+        <label>
+          Hours in a week
+          <input name="hours" type="number" min="0" max="168" step="0.5" defaultValue={person.weeklyHours} required />
+        </label>
+        <Problem text={form.problem} />
+        <div className="buttons">
+          <button className="primary" disabled={form.busy}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

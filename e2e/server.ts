@@ -45,7 +45,7 @@ async function start() {
   const made = NOW - 30 * DAY;
   const me = store.createUser({ name: "Ann Example", email: "ann@example.com", role: "owner", passwordHash }, made)!;
   const sam = store.createUser({ name: "Sam Example", email: "sam@example.com", role: "user", passwordHash: "x" }, made)!;
-  const { device } = store.createDevice("laptop", me.id);
+  const { device } = store.createDevice("laptop", me.id, null, made);
 
   const client = store.work.addClient({ name: "Acme", contact: "contact@example.com" }, made);
   const open = store.work.addProject({ name: "Open project", repos: ["github.com/me/app"] }, made);
@@ -54,7 +54,6 @@ async function start() {
   store.work.addTask(me.id, { name: "Reminder emails", projectId: strict, personId: me.id, column: "doing" }, made);
   store.work.addTask(me.id, { name: "Release image", projectId: open, personId: sam.id, column: "done" }, made);
   store.work.setPlan({ personId: me.id, projectId: open, week: MONDAY, hours: 20 });
-  store.work.askTimeOff({ id: me.id, reviewer: true }, { kind: "Vacation", firstDay: "2026-01-19", lastDay: "2026-01-20" }, made);
 
   const record = (key: string, day: string, from: string, to: string, actor = person) => {
     const events = [];

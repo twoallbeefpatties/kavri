@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, MONDAY, NOW, test } from "./server.js";
 
-const PAGES = ["timesheet", `timesheet/${MONDAY}`, "timeoff", "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "devices", "settings", "profile"];
+const PAGES = ["timesheet", `timesheet/${MONDAY}`, "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "devices", "settings", "profile"];
 const SIZES = {
   desktop: { viewport: { width: 1300, height: 900 }, colorScheme: "light" },
   phone: { viewport: { width: 390, height: 844 }, colorScheme: "light" },
@@ -25,7 +25,7 @@ test.describe("dialogs open and close", () => {
   const button = (page: Page, name: string): Locator => page.locator("main").getByRole("button", { name, exact: true }).first();
   const DIALOGS: [string, string, (page: Page) => Locator][] = [
     ["Add time", "timesheet", (page) => button(page, "Add time")],
-    ["Add time off", "timeoff", (page) => button(page, "Add time off")],
+    ["Hours of Ann Example", "forecast", (page) => button(page, "Edit hours of Ann Example")],
     ["Add client", "clients", (page) => button(page, "Add client")],
     ["Add project", "projects", (page) => button(page, "Add project")],
     ["Add task", "tasks", (page) => button(page, "Add task")],
@@ -220,4 +220,16 @@ test("settings show one section at a time", async ({ page, open }) => {
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/sh3.png` });
   await page.goBack();
   await expect(cards.getByRole("heading", { level: 2 })).toHaveText(["Appearance"]);
+});
+
+test("someone's hours in a week change what they have free", async ({ page, open }) => {
+  await open("forecast");
+  await page.getByRole("button", { name: "Edit hours of Ann Example" }).click();
+  await page.getByLabel("Hours in a week").fill("30");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  const row = page.getByRole("row").filter({ has: page.getByRole("button", { name: "Edit hours of Ann Example" }) });
+  await expect(row).toContainText("30h a week");
+  // 20 of them are planned.
+  await expect(row).toContainText("10h free");
 });

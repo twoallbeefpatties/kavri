@@ -57,7 +57,7 @@ describe("the sidebar", () => {
 
   it("groups every page", () => {
     expect(names({})).toEqual([
-      ["Track", "timesheet", "timeoff"],
+      ["Track", "timesheet"],
       ["Insights", "review", "reports", "dashboards"],
       ["Plan", "forecast"],
       ["Manage", "clients", "projects", "tasks", "team", "devices"],
@@ -65,7 +65,7 @@ describe("the sidebar", () => {
   });
 
   it("puts stars first, and leaves out hidden pages and empty groups", () => {
-    const shown = names({ starred: ["reports"], hidden: ["forecast", "timeoff"] });
+    const shown = names({ starred: ["reports"], hidden: ["forecast"] });
     expect(shown.slice(0, 3)).toEqual([
       ["Starred", "reports"],
       ["Track", "timesheet"],

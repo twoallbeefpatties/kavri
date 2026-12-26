@@ -9,7 +9,6 @@ interface Page {
 }
 export type PageId =
   | "timesheet"
-  | "timeoff"
   | "review"
   | "reports"
   | "dashboards"
@@ -21,7 +20,6 @@ export type PageId =
   | "devices";
 export const PAGES: Record<PageId, Page> = {
   timesheet: { name: "Timesheet", group: "Track" },
-  timeoff: { name: "Time off", group: "Track" },
   review: { name: "Review", group: "Insights" },
   reports: { name: "Reports", group: "Insights" },
   dashboards: { name: "Dashboards", group: "Insights" },

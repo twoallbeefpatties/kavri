@@ -220,3 +220,57 @@ test("a passkey from a password manager's extension works", async ({ page, conte
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await expect(page.locator("main h1")).toHaveText("My profile");
 });
+
+test("a timer for a task keeps the full name of a repo that has no time yet", async ({ page, open, server }) => {
+  const project = server.store.work.addProject({ name: "New site", repos: ["github.com/acme/new-site"] }, NOW - DAY);
+  const task = server.store.work.addTask(server.me, { name: "First page", projectId: project, personId: server.me }, NOW - DAY);
+  await open("timesheet");
+  await page.getByRole("button", { name: "Timer", exact: true }).click();
+  await page.getByLabel("Task", { exact: true }).selectOption(task);
+  await expect(page.getByLabel("What are you working on?")).toHaveValue("acme/new-site");
+  await page.getByRole("button", { name: "Start timer" }).click();
+  await expect(page.getByRole("button", { name: "Stop timer" })).toBeVisible();
+  const { running } = await (await page.request.get(`${server.url}/v1/timer`)).json();
+  expect(running).toMatchObject({ context: { key: "github.com/acme/new-site" }, taskId: task });
+});
+
+test("an import that failed halfway adds its projects only once", async ({ page, open, server }) => {
+  await open("settings/import");
+  // The page loads the list of projects again once a minute, which must not be what saves it.
+  let failing = true;
+  await page.route("**/v1/entries/import", (route) => (failing ? route.fulfill({ status: 200, body: "away" }) : route.continue()));
+  await page.getByLabel("CSV file").setInputFiles({
+    name: "time.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Date,Client,Project,Hours\n2025-12-01,Harbor,Booking,2\n2025-12-02,Harbor,Booking,1\n"),
+  });
+  const button = page.getByRole("button", { name: "Import", exact: true });
+  await button.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  failing = false;
+  await button.click();
+  await expect(page.getByText("Added 2 entries.")).toBeVisible();
+  const names = (list: { name: string }[]) => list.map(({ name }) => name);
+  expect(names(server.store.work.projects()).filter((name) => name === "Booking")).toHaveLength(1);
+  const { clients } = await (await page.request.get(`${server.url}/v1/catalog`)).json();
+  expect(names(clients).filter((name) => name === "Harbor")).toHaveLength(1);
+});
+
+test("changing a password asks for a code only once two-factor is on", async ({ page, open, server }) => {
+  const next = "a much better password";
+  await open("profile");
+  const form = page.locator("form", { has: page.getByRole("button", { name: "Change password" }) });
+  await expect(form.getByLabel("Current password")).toBeVisible();
+  await expect(form.getByLabel(/^Code/)).toHaveCount(0);
+
+  const step = Math.floor(NOW / 30_000);
+  const secret = server.store.startAuthenticator(server.me)!;
+  server.store.confirmAuthenticator(server.me, codeAt(secret, step - 1), NOW, server.store.callerForSignIn(server.cookie, NOW)!.caller.signIn!);
+  await page.reload();
+  await form.getByLabel("Current password").fill(PASSWORD);
+  await form.getByLabel("New password").fill(next);
+  await form.getByLabel(/^Code/).fill(codeAt(secret, step));
+  await form.getByRole("button", { name: "Change password" }).click();
+  await expect(form.getByText("Password changed.")).toBeVisible();
+  await expect(form.getByLabel(/^Code/)).toHaveValue("");
+});

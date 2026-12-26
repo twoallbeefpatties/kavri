@@ -329,7 +329,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       if (!waiting || store.user(waiting.person)?.status !== "active") {
         throw new ApiError(401, "bad_code", "That link was already used or has ended. Make a new one in the web app, under Devices.");
       }
-      const { token } = store.createDevice(waiting.name, waiting.person);
+      const { token } = store.createDevice(waiting.name, waiting.person, null, now());
       return { name: waiting.name, token };
     },
   );
@@ -428,18 +428,19 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
     );
 
-    own.post<{ Body: { current: string; password: string } }>(
+    own.post<{ Body: { current: string; password: string; code?: string } }>(
       "/me/password",
       {
         schema: {
           summary: "Change your password, and sign out everywhere else",
           security: signedIn,
-          body: body({ current: oldPassword, password: newPassword }),
+          body: body({ current: oldPassword, password: newPassword, code }, ["code"]),
           response: { 200: body({}), "4xx": errorBody },
         },
       },
       async (request) => {
         const user = await confirmPassword(request, request.body.current);
+        checkCode(user, request.body.code);
         store.setPassword(user.id, await whenFree(hashPassword(request.body.password)), request.caller.signIn);
         return {};
       },
@@ -706,7 +707,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       (request) => {
         const { agent } = request.body;
         const name = request.body.name.trim();
-        const added = store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null);
+        const added = store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null, now());
         return { ...added, device: { lastRecordedAt: null, regular: false, ...added.device } };
       },
     );
@@ -753,7 +754,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        if (!store.revokeDevice(request.params.id, userId(request))) noDevice();
+        if (!store.revokeDevice(request.params.id, userId(request), now())) noDevice();
         return {};
       },
     );
@@ -928,7 +929,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         (request) => {
           const user = target(request, request.params.id);
           const found = store.devicesOf(user.id).find(({ id }) => id === request.params.deviceId);
-          if (!found || !store.revokeDevice(found.id, user.id)) throw new ApiError(404, "no_device", "They have no device like that. It may already be removed.");
+          if (!found || !store.revokeDevice(found.id, user.id, now())) throw new ApiError(404, "no_device", "They have no device like that. It may already be removed.");
           note(request, user, "device_removed", found.name);
           return {};
         },

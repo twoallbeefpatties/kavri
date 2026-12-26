@@ -11,7 +11,7 @@ export interface Shared {
   me: Me;
   now: number;
   catalog: Catalog;
-  /** Repos and labels seen lately. */
+  /** Repos and labels seen lately, and repos of projects that are shown by a shorter name. */
   known: readonly string[];
   /** Changes whenever something may have changed on the server. */
   stamp: unknown;

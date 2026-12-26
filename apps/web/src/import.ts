@@ -174,7 +174,9 @@ function whenOf({ cells }: Row, order: DateOrder): Range | { day: Date; length: 
   if (start !== undefined) {
     let end = moment(cells.endDate, cells.end, new Date(start)) ?? (length === undefined ? undefined : start + length);
     // Without a day of its own, an end before the start is on the next day.
-    if (end !== undefined && end < start && !cells.endDate) end = new Date(end).setDate(new Date(end).getDate() + 1);
+    // So is one at the same time, when the line says it took the whole day.
+    const wholeDay = end === start && length !== undefined && length >= 23 * 3_600_000;
+    if (end !== undefined && (end < start || wholeDay) && !cells.endDate) end = new Date(end).setDate(new Date(end).getDate() + 1);
     return end === undefined ? undefined : { start, end };
   }
   const day = cells.date ? readDate(cells.date, order) : undefined;

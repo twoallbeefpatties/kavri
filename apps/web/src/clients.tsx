@@ -5,7 +5,7 @@ import { Icon } from "./icons.js";
 import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";
 import { TaskForm, TaskTable } from "./tasks.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
-import { keyFrom } from "./week.js";
+import { repoFrom } from "./week.js";
 import { choicesOf, find, mondayText, nameOf, rateAt, timeBy, timeIn, type Client, type Project } from "./work.js";
 import { dayRange } from "@kavri/core";
 import { moneyText } from "./format.js";
@@ -214,7 +214,7 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
   const [problem, setProblem] = useState("");
   const add = () => {
     if (!typed.trim()) return;
-    const key = keyFrom(typed, known);
+    const key = repoFrom(typed, known);
     if (!key || key.includes("@")) return setProblem("Use a name for this, not a web address.");
     setProblem("");
     setTyped("");

@@ -1,7 +1,7 @@
 import type { Draft, Item, Review, TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
 import { planSave, undoOf, type SavePlan } from "../src/day.js";
-import { blocksOf, gridOf, hoursShown, keyFrom, liveItems, recentRange, tonesOf, TONES, weekOf } from "../src/week.js";
+import { blocksOf, gridOf, hoursShown, keyFrom, liveItems, recentRange, repoFrom, tonesOf, TONES, weekOf } from "../src/week.js";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -109,6 +109,19 @@ it.each([
   ["  ", undefined],
 ])("reads %j as %j", (typed, key) => {
   expect(keyFrom(typed, ["github.com/a/b"])).toBe(key);
+});
+
+it.each([
+  ["acme/app", "github.com/acme/app"],
+  ["Acme/App.js", "github.com/acme/app.js"],
+  ["github.com/Acme/App", "github.com/acme/app"],
+  ["local/app", "local/app"],
+  ["design/ux", "design/ux"],
+  ["gitlab.com/group", "gitlab.com/group"],
+  ["Client call", "Client call"],
+  ["https://github.com/Acme/App.git", "github.com/acme/app"],
+])("finds the repo in %s", (typed, key) => {
+  expect(repoFrom(typed, ["design/ux"])).toBe(key);
 });
 
 describe("saving time", () => {

@@ -140,36 +140,26 @@ function Preview(props: {
     joinReviews(await Promise.all((span ? chunksOf(span) : []).map((chunk) => api.review(chunk.start, chunk.end)))),
   );
   const choosing = file.people.length > 1 && !who;
-  const plan: ImportPlan | undefined =
-    review && stamp && !choosing
-      ? planImport(file, {
-          order,
-          who,
-          existing: itemsOf(review),
-          catalog,
-          known,
-          personId: me.id,
-          now,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        })
-      : undefined;
+  const planWith = (catalog: Catalog) =>
+    planImport(file, {
+      order,
+      who,
+      existing: itemsOf(review!),
+      catalog,
+      known,
+      personId: me.id,
+      now,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  const plan: ImportPlan | undefined = review && stamp && !choosing ? planWith(catalog) : undefined;
 
   const run = () =>
     change(async () => {
       let { entries } = plan!;
       if (create && plan!.missing.length > 0) {
-        const added = await addMissing(plan!.missing);
-        const again = planImport(file, {
-          order,
-          who,
-          existing: itemsOf(review!),
-          catalog: added,
-          known,
-          personId: me.id,
-          now,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        });
-        entries = again.entries;
+        // An import that failed halfway may have added some already, which this page does not know yet.
+        const latest = await api.catalog();
+        entries = planWith(await addMissing(latest, planWith(latest).missing)).entries;
       }
       const ids = new Set(entries.map((entry) => entry.id));
       const skipped: Skipped = { ...plan!.skipped };
@@ -183,7 +173,7 @@ function Preview(props: {
     });
 
   /** Adds the clients and projects that are not here yet, then reads the list again. */
-  async function addMissing(missing: ImportPlan["missing"]): Promise<Catalog> {
+  async function addMissing(catalog: Catalog, missing: ImportPlan["missing"]): Promise<Catalog> {
     const clients = new Map(catalog.clients.map(({ id, name }) => [name.toLowerCase(), id]));
     for (const { client, project } of missing) {
       if (client && !clients.has(client.toLowerCase())) {

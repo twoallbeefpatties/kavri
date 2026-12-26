@@ -90,20 +90,10 @@ export interface Plan {
   week: string;
   hours: number;
 }
-export interface TimeOff {
-  id: string;
-  personId: string;
-  kind: string;
-  firstDay: string;
-  lastDay: string;
-  status: "waiting" | "approved" | "declined";
-  decidedBy: string | null;
-}
 export interface PersonHours {
   id: string;
   name: string;
   weeklyHours: number;
-  daysOff: number | null;
 }
 
 export const find = <Item extends { id: string }>(list: readonly Item[], id: string | null | undefined) =>
@@ -171,25 +161,9 @@ export const weekRange = (monday: string): Range => ({
   end: dayOf(addDays(monday, 7)).getTime(),
 });
 
-/** Monday to Friday, both ends included, and only the part inside the limits. */
-export function workingDays({ firstDay, lastDay }: Pick<TimeOff, "firstDay" | "lastDay">, from = firstDay, to = lastDay): number {
-  let count = 0;
-  const last = lastDay < to ? lastDay : to;
-  for (let day = firstDay > from ? firstDay : from; day <= last; day = addDays(day, 1)) {
-    if (new Date(`${day}T00:00:00Z`).getUTCDay() % 6 !== 0) count++;
-  }
-  return count;
-}
-
-/** Approved working days off that a person has from one day to another. */
-export const daysAway = (timeOff: readonly TimeOff[], personId: string, from: string, to: string) =>
-  timeOff
-    .filter((item) => item.personId === personId && item.status === "approved")
-    .reduce((sum, item) => sum + workingDays(item, from, to), 0);
-
-/** Hours a person still has free in a week. Each day off takes a fifth of the week. */
-export function freeHours(weeklyHours: number, away: number, planned: number): number {
-  return Math.round((weeklyHours * (1 - Math.min(5, away) / 5) - planned) * 10) / 10;
+/** Hours a person still has free in a week. */
+export function freeHours(weeklyHours: number, planned: number): number {
+  return Math.round((weeklyHours - planned) * 10) / 10;
 }
 
 export interface WeekRow extends Links {

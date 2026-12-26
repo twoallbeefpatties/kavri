@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { buildApp } from "../../../apps/server/src/app.js";
 import { Store } from "../../../apps/server/src/store.js";
-import { checkConnection, currentTimer, DiskQueue, loadReview, sendEvents, sendMarks, type Connection } from "../src/index.js";
+import { checkConnection, currentTimer, DiskQueue, loadReview, sendEvents, sendMarks, sendRepos, type Connection } from "../src/index.js";
 
 // These run against the real server, so a change to its API shows up here.
 
@@ -137,4 +137,13 @@ it("loads a day, and says so when it cannot", async () => {
   expect(day).toMatchObject({ drafts: [{ start: T0, end: T0 + 600_000 }], running: [{ context: { key: "Call" } }] });
   expect(await loadReview({ ...connection, token: "wrong" }, 0, 1)).toEqual({ status: "unauthorized" });
   expect(await loadReview({ ...connection, url: "http://127.0.0.1:1" }, 0, 1)).toMatchObject({ status: "unavailable" });
+});
+
+it("tells of a repo even when a folder beside it has a name the server refuses", async () => {
+  const { id } = store.createUser({ name: "Zach", email: "zach@example.com", role: "owner", passwordHash: "x" }, T0)!;
+  const own = { ...connection, token: store.createDevice("desktop", id).token };
+  const firstCommit = "a".repeat(40);
+  expect(await sendRepos(own, [{ key: "local/app@2", firstCommit }, { key: "github.com/owner/repo", firstCommit }])).toBe(true);
+  expect(store.repos.of(id)).toEqual([{ key: "github.com/owner/repo", firstCommit }]);
+  expect(await sendRepos(own, [{ key: "local/app@2", firstCommit }])).toBe(true);
 });
