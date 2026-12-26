@@ -332,7 +332,7 @@ Entries record whether a person or an agent did the work, and agent runs link to
 - Each agent has its own token, which ends after a chosen number of days, at most 366, and can be revoked at once
 - It reads its person's time from the last 35 days. This is more than a device reads, since questions about last month are what it is for
 - It adds timers and notes under its own name, which are agent time. It can use the person's timer only if they allowed that when they made the token
-- It cannot record activity, or change or delete anything
+- It cannot record activity, under any name, or change or delete anything
 - Notes, commit messages, and page titles are treated as untrusted, since they can carry hidden instructions
 
 ## Web app plan
@@ -357,6 +357,7 @@ None of these stages change how time is recorded.
 - **Work types** are kinds of work, such as design or meetings. They are a label on time, separate from tasks
 - **Review** is a setting on a project, off by default. Time without a project, or on any other project, never needs anyone's OK
 - On a project that needs review, people accept their own time first, then submit a week of it. An Owner or Admin marks it reviewed or sends it back. It cannot change in between, or once reviewed
+- Turning review off and on again leaves reviewed time reviewed. Time later in that week can then be added, and the person can submit the week again, which puts all of it up for review
 - Reviewers see submitted entries on those projects, never other time and never raw activity
 - Recorded time is accepted by itself once it is over, unless its project needs review. "Over" means that the idle time has passed and no device has sent more of it for 5 minutes
 - On a project that needs review, recorded time is "to accept" until the person accepts it, so it is not mixed up with Review
@@ -392,14 +393,14 @@ Person --- Calendar
 | Client | Nothing | Archived, not deleted, once it has projects | 2 |
 | Project | One client, or none for internal work | Archived, not deleted, once it has time | 2 |
 | Rate | One project | What an hour is worth from a moment on | 5 |
-| Repo rule | One project | A repo matches one project at most | 2 |
+| Repo rule | One project | A repo matches one project at most. `owner/repo` typed for a project is saved as `github.com/owner/repo`, the name recorded time has, unless it is already a label | 2 |
 | Repo ID | One person, and the name a repo has on their device | The ID of the first commit. Only used to suggest that two names are one repo | 2 |
 | Work type | Nothing | One list for the whole server. Each is billable or not | 2 |
 | Calendar | One person | Only its address. Meetings are read when a day is opened, and not stored | 5 |
 | Task | One project. One person, or nobody yet | Has a short key, such as `BOOK-12`, that never changes or gets reused | 2 |
 | Time entry | One person. Optionally one project, one task, and one work type | A task sets the project, so the two can never disagree. The client comes from the project and is not stored twice | 2 |
 | Timer start | Optionally one task | The task carries over to the time it records | 2 |
-| Plan | One person, one project, one week | Holds planned hours, never real ones | 3 |
+| Plan | One person, one project, one week | Holds planned hours, never real ones. Taken from the hours a person works in a week, it gives what they have free in Forecast | 3 |
 | Member | One person, one project | Decides who can see a project and its tasks, once the project is limited to its members | 4 |
 | Submitted week | One person, one project, and whoever decided on it | Only on projects that need review. Covers that person's accepted entries there in the week, and locks them until sent back | 4 |
 
@@ -481,9 +482,10 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Looking for updates | Off by default, since it is the one thing the server would ask an outside service by itself |
 | Updating the VS Code extension | On a click, from Kavri's releases on GitHub. The server says which release it is, but never where to get it, or it could put any program on its people's computers |
 | Passkeys | Beside the password. Each needs the device to check its owner, so no code is asked for |
+| Changing a password | Takes a code too when two-factor is on. Zach decided this on Dec 26, 2026, so that an open browser and a known password are not enough |
 | Time that ran long | Recorded time of 5 hours or more without a break says "Long: check this" until the person accepts, edits, or deletes it. It is still accepted by itself, since only a project that needs review asks for that. The 5 hours are a guess, to be set by real use |
 | Changing notes and commits | A note can be edited or deleted and a commit deleted, each with undo. The first text stays until it is deleted for good |
-| Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand |
+| Imported time | Accepted right away, never over an existing entry, and counted as a correction like time added by hand. A line that starts and ends at the same time and says it took the whole day ends the next day |
 | Raw activity | Kept until the person chooses a number of days, so nothing is lost by surprise. A default of 30 days is still to be decided. Accepted entries stay until deleted, and activity stays until its time is accepted or deleted |
 | Private projects | Admins cannot see inside them, and v1 has no audit option. Any later option applies only to projects created after people are told |
 | Name | Kavri |

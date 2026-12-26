@@ -46,7 +46,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Never log tokens. Store only their hashes.
 - Person time and agent time are separate. Never add them together.
 - Clean git remotes with `normalizeGitRemote` before sending them, since they can contain credentials.
-- Times are UTC milliseconds plus an IANA time zone.
+- Times are UTC milliseconds plus an IANA time zone. The server's routes take the moment from `now()`, never `Date.now()`, so tests can set it.
 - Uploads must be safe to retry: event IDs are unique per device.
 - Database migrations are append-only. Never edit one that has shipped.
 - In VS Code, the person is working when the window has focus and the computer had input since (`idle-clock.ts`). Where the computer does not tell, `window.state` has to do. Do not use document or editor changes, since agents cause those too.
@@ -85,7 +85,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Two entries for the same person, or the same agent, never overlap.
 - Only `retention.ts` deletes recorded activity. It must never change time outside its range: refuse when something reaches across an edge, and put back the ends of timers and sessions that relied on what went. Old activity goes only once nothing in that stretch is left to accept, and never on a day the backup failed.
 - While two-factor is required, someone without it gets `two_factor_needed` everywhere except routes with `beforeTwoFactor`. Give that only to what setting it up needs.
-- A right password without a needed code is `code_needed`. Any new way to sign in or set a password must call `checkCode`. A passkey is the one exception, since the device checks its owner first: always require that check. A password set from a link removes all passkeys.
+- A right password without a needed code is `code_needed`. Every way to sign in or set a password calls `checkCode`, also changing it while signed in, and any new one must. A passkey is the one exception, since the device checks its owner first: always require that check. A password set from a link removes all passkeys.
 - Passkeys ask for ES256 first (`KINDS` in `passkeys.ts`). Never use the library's own list: it puts ML-DSA first on newer Node, which some password managers save and then cannot use.
 - Never call `toJSON` on a passkey, or ask for one while a dialog is open. The extensions of some password managers break on both, after saving a passkey that Kavri then never gets. Log why a passkey was refused, never the challenge or the answer.
 - Refuse unknown API fields rather than dropping them.
@@ -93,7 +93,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Every read and change of time takes a person, from `request.caller`. Never read `events`, `marks`, or `entries` without one, and test new endpoints with two people. `null` means data from before the first account.
 - Owners and admins cannot see other people's time, except accepted entries that person submitted for review on a project with `needsReview`. `VISIBLE` in `work.ts` is the only place that decides this.
 - The web app signs in with a cookie. Devices use tokens, which only add: no accounts, devices, people, catalog, or changes to entries, notes, or commits (`signInOnly`). They read `GET /v1/timer-tasks`, and time from the last two days (`checkRecent`).
-- An AI agent's token (`caller.agent`) is not a device's: it ends, reads 35 days, and only starts and stops timers and adds notes, under its own name unless `forPerson`. Check new endpoints for devices against `checkAgent` and `asItself`.
+- An AI agent's token (`caller.agent`) is not a device's: it ends, reads 35 days, and only starts and stops timers and adds notes, under its own name unless `forPerson`. `/events` refuses it. Check new endpoints for devices against `checkAgent` and `asItself`.
 - A GitHub token goes only to `api.github.com`. Never return it, log it, or put it in a backup.
 - `recordingOf`, which says when devices last recorded, is only for the person themselves.
 - What a person sees of the catalog comes from `work.catalog(person)`. Someone not on a `membersOnly` project gets "not found" for it, never "not allowed", and its repos do not join their time to it. What their own time is linked to stays visible to them.
@@ -106,9 +106,11 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Note every change to an account with `notePersonChange`, never with an email, link, or token. Never show owners or admins when someone's device connected, since that tells when they work.
 - Records link the way "How everything connects" in the spec says, in the database and on screen. Change the spec first if a link has to change.
 - Review is a setting on a project, off by default, and never on tasks. Time that no project asks to review never needs an OK. Call it review, not approval, and call drafts "to accept".
+- A reviewed week can be submitted again only when it has accepted time outside the range that was reviewed. Turning review off ends that range at its last entry, which makes room for later time.
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
 - A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
 - Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
+- The page shows GitHub repos without `github.com/`. Turn what someone types back with `keyFrom`, or `repoFrom` for the repos of a project, or its time ends up under a second label.
 - One repo under several names is only ever suggested, never combined, since forks share a first commit. `repos.ts` shows a person names from their own devices only. The ID travels in `PUT /v1/repos`, never on recorded time.
 - Kavri was called Tymora until December 2026. The old name stays only where it finds data from then: `useOldName`, `OLD_COOKIE`, `OLD_LOOK_KEY`, `old-name.ts`, and `scripts/move-from-tymora.sh`.
 

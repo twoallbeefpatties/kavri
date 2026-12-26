@@ -138,6 +138,7 @@ Backups made earlier still hold what you delete until they are replaced, 14 days
 - Lines at the same time as an entry you already have are left out. Importing the same file again adds nothing.
 - Harvest exports usually have hours but no start times. Those lines go one after another from 9:00, so the lengths are right but the times are made up.
 - Projects are matched by name. An owner or admin can add the missing ones in the same step.
+- If an import stops halfway, press **Import** again. What was already added is not added twice, but **Undo import** then covers only the last try.
 
 ### Behind Traefik
 
@@ -197,7 +198,7 @@ npm run server
 | `GET /health` | Says the server is up |
 | `GET /docs` | Swagger page for browsing the API and trying calls |
 | `GET /openapi.json` | The same description, for tools |
-| `POST /v1/events` | Saves activity. Sending the same event twice is safe |
+| `POST /v1/events` | Saves activity. Sending the same event twice is safe. Not for an AI agent's token |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
 | `POST /v1/marks` | Starts or stops a timer, adds or changes a note or commit, marks a pause in recording, or says when you left and came back. Safe to repeat |
 | `GET /v1/timer` | Returns the running timer and the last one that ended |
@@ -218,7 +219,7 @@ The docs also cover sign-in, devices, people, clients, projects, tasks, plans, a
 Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>` from a device, or a signed-in browser.
 
 - The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`.
-- An AI agent's token ends by itself, adds only timers and notes, and reads the last 35 days. See [AI agents](#ai-agents).
+- An AI agent's token ends by itself, adds only timers and notes, never activity, and reads the last 35 days. See [AI agents](#ai-agents).
 - A device token adds activity, timers, and notes for its own person, and reads only the last two days. It cannot change or delete time, or manage devices, people, projects, or tasks.
 
 ## Install on your computer
@@ -288,19 +289,19 @@ Agent time has its own section and total.
 
 All of this is optional, and time never needs a project. Hide pages you do not use in **Settings**, under **Sidebar**.
 
-- **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Owners and admins add clients and projects.
+- **Projects** can have a client, and list the repos and labels that belong to them. Time recorded there is then suggested for the project. Type a GitHub repo as `owner/repo`. Owners and admins add clients and projects.
 - **Probably the same repo** appears on the Projects page when one repo has several names, such as `local/app` before it moved to GitHub and `github.com/you/app` after. Put them in one project, or keep them apart. Nothing is combined until you choose, since a fork looks the same. Time from before devices sent this, or from a folder that no longer exists, has to be added to the project by hand.
 - **Rates** say what an hour on a project is worth, and Reports then shows amounts. A new rate counts from today, or for all time if you choose. Work types can be marked as not billable. Only owners and admins see rates, and the currency is in **Settings → Server**.
 - **Members** are the people who can see a project. Everyone can, unless an owner or admin limits it.
 - **Tasks** are cards on a board that everyone shares. Each has a key, such as `BOOK-12`. A branch with the key in its name, such as `book-12-reminders`, links its time to the task. You can also start a timer from a task, or choose one in **Edit**.
 - **Dashboards** compares accepted time by project, client, work type, and person.
-- **Forecast** plans hours for each person and project by week.
+- **Forecast** plans hours for each person and project by week, and shows what is left of the hours they work in a week. Owners and admins set those hours there.
 
 ### Review
 
 A project can need review. It is off unless an owner or admin turns it on when editing the project, so time you record for yourself never needs an OK, not even your own.
 
-When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner or admin then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. They see only that time, never the rest of the week or the activity behind it.
+When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner or admin then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. If review was turned off and on again, a reviewed week can still take time later than what was reviewed. Submit the week again then, and all of it goes back to review. Reviewers see only that time, never the rest of the week or the activity behind it.
 
 ## Look
 
