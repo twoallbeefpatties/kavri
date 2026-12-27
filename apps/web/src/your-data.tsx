@@ -3,7 +3,7 @@ import type { Erased, Me } from "./api.js";
 import { dateAndClock } from "./format.js";
 import { useLoad, useShared } from "./shared.js";
 import { shiftDay } from "./day.js";
-import { Dialog, fieldsOf, Problem, useAction } from "./ui.js";
+import { Dialog, fieldsOf, Hint, Problem, useAction } from "./ui.js";
 
 const KEEP_CHOICES = [30, 60, 90, 180, 365, 730];
 
@@ -15,33 +15,35 @@ export function KeepActivity({ onMe }: { onMe: (me: Me) => void }) {
   const choices = [...new Set([...KEEP_CHOICES, ...(me.keepActivityDays ? [me.keepActivityDays] : [])])].sort((a, b) => a - b);
   return (
     <div className="fields">
-      <label>
-        Keep recorded activity
-        <select
-          value={me.keepActivityDays ?? ""}
-          disabled={busy}
-          onChange={(event) => {
-            const keepActivityDays = Number(event.target.value) || null;
-            setSaved(false);
-            void run(async () => {
-              onMe(await api.changeMe({ keepActivityDays }));
-              setSaved(true);
-            });
-          }}
-        >
-          <option value="">Until I delete it</option>
-          {choices.map((days) => (
-            <option key={days} value={days}>
-              {days} days
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="muted">
-        This is the minute-by-minute record your time is worked out from. Accepted time, notes, and commits always stay,
-        and so does activity you have not accepted or deleted yet. Once it is gone, undoing old time removes that time
-        completely. Older activity goes once a day, after the backup.
-      </p>
+      <div className="labeled">
+        <label>
+          Keep recorded activity
+          <select
+            value={me.keepActivityDays ?? ""}
+            disabled={busy}
+            onChange={(event) => {
+              const keepActivityDays = Number(event.target.value) || null;
+              setSaved(false);
+              void run(async () => {
+                onMe(await api.changeMe({ keepActivityDays }));
+                setSaved(true);
+              });
+            }}
+          >
+            <option value="">Until I delete it</option>
+            {choices.map((days) => (
+              <option key={days} value={days}>
+                {days} days
+              </option>
+            ))}
+          </select>
+        </label>
+        <Hint about="recorded activity">
+          This is the minute-by-minute record your time is worked out from. Accepted time, notes, and commits always stay, and so
+          does activity you have not accepted or deleted yet. Older activity goes once a day, after the backup.
+        </Hint>
+      </div>
+      <p className="muted">Once activity is gone, undoing old time removes that time completely.</p>
       <Problem text={problem} />
       <span role="status">{saved && "Saved"}</span>
     </div>

@@ -5,7 +5,7 @@ import { planImport, readCsv, spanOf, type CsvFile, type DateOrder, type ImportP
 import { LinkText } from "./links.js";
 import { chunksOf, joinReviews } from "./report.js";
 import { Table, useChange, useLoad, useShared } from "./shared.js";
-import { Problem } from "./ui.js";
+import { Heading, Problem } from "./ui.js";
 import type { Catalog } from "./work.js";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -47,11 +47,11 @@ export function ImportCard() {
 
   return (
     <section className="card">
-      <h2>Import time</h2>
-      <p className="muted">
-        Bring in time from a CSV file. Detailed exports from Harvest, Toggl, Clockify, and Kavri work, and so does your
-        own file with a date, a project, and either hours or start and end times.
-      </p>
+      <Heading
+        title="Import time"
+        hint="Detailed exports work best. Your own file needs a date, a project, and either hours or start and end times."
+      />
+      <p className="muted">From Harvest, Toggl, Clockify, Kavri, or a file of your own.</p>
       <label className="file">
         CSV file
         <input

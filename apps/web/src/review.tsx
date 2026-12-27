@@ -3,9 +3,11 @@ import { useState } from "react";
 import { dayOf, shiftDay } from "./day.js";
 import { fullDate, shortDay } from "./format.js";
 import { LinkText } from "./links.js";
-import { PageHead, PersonLink, Table, To, useChange, useLoad, useShared } from "./shared.js";
+import { DrillRow } from "./drill.js";
+import { listedIn } from "./report.js";
+import { PageHead, PersonLink, Table, To, useChange, useLoad, useRemembered, useShared } from "./shared.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
-import { addDays, mondayText, nameOf, readyForReview, weekRows, type ProjectReview } from "./work.js";
+import { addDays, find, mondaysIn, mondayText, nameOf, readyForReview, weekRange, weekRows, type ProjectReview } from "./work.js";
 
 const STATUS: Record<ProjectReview["status"], [name: string, tone: string]> = {
   submitted: ["Waiting", ""],
@@ -16,19 +18,30 @@ const Status = ({ status }: { status: ProjectReview["status"] }) => (
   <span className={`badge ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
 );
 
-/** In the timesheet, and only in weeks with time on a project that asks for review. */
-export function ReviewBar({ week, items, reviews }: { week: Range; items: readonly Item[]; reviews: readonly ProjectReview[] }) {
+/**
+ * In the timesheet, and only for weeks with time on a project that asks for review. Those go from Monday, so a week
+ * on screen that starts on another day touches two of them. `items` has to hold all the time in both.
+ */
+export function ReviewBars({ shown, items, reviews }: { shown: Range; items: readonly Item[]; reviews: readonly ProjectReview[] }) {
+  const mondays = mondaysIn(shown);
+  return mondays.map((monday) => (
+    <ReviewBar key={monday} monday={monday} named={mondays.length > 1} items={items} reviews={reviews.filter((review) => review.week === monday)} />
+  ));
+}
+
+function ReviewBar({ monday, named, items, reviews }: { monday: string; named: boolean; items: readonly Item[]; reviews: readonly ProjectReview[] }) {
+  const week = weekRange(monday);
   const { api, catalog } = useShared();
   const { busy, problem, change } = useChange();
   const ready = readyForReview(items, week, catalog.projects, reviews);
   const names = (ids: readonly string[]) => ids.map((id) => nameOf(catalog.projects, id)).join(", ");
-  const monday = mondayText(new Date(week.start));
   const waiting = reviews.filter(({ status }) => status === "submitted");
   const reviewed = reviews.filter(({ status }) => status === "reviewed");
   const returned = reviews.filter(({ status }) => status === "returned");
   if (ready.projectIds.length + reviews.length === 0) return null;
   return (
     <div className="review-bar">
+      {named && <p className="muted">Week of {weekName(monday)}</p>}
       {returned.map((review) => (
         <p key={review.projectId}>
           <strong>{nameOf(catalog.projects, review.projectId)}</strong> was sent back
@@ -72,7 +85,7 @@ const idOf = ({ personId, projectId, week }: ProjectReview) => `${personId} ${pr
 export function ReviewPage() {
   const { api, catalog, me, now, reviews: canReview } = useShared();
   const { busy, problem, change } = useChange();
-  const [openId, setOpenId] = useState<string>();
+  const [openId, setOpenId] = useRemembered<string | undefined>("review", undefined);
   const [returning, setReturning] = useState<ProjectReview>();
   const thisWeek = mondayText(new Date(now));
   const all = useLoad(`reviews:${thisWeek}`, (api) => api.reviews(addDays(thisWeek, -52 * 7), addDays(thisWeek, 7)))?.reviews;
@@ -128,12 +141,14 @@ export function ReviewPage() {
   const asking = catalog.projects.filter(({ needsReview, archived }) => needsReview && !archived);
   return (
     <>
-      <PageHead title="Review" />
-      <p className="intro">
-        {canReview
-          ? "Time that people submitted on projects that need review. You see what they accepted, never the activity it came from."
-          : "Your time on projects that need review. You submit it week by week in the Timesheet."}
-      </p>
+      <PageHead
+        title="Review"
+        hint={
+          canReview
+            ? "Time that people submitted on projects that need review. You see what they accepted, never the activity it came from."
+            : "Your time on projects that need review. You submit it week by week in the Timesheet."
+        }
+      />
       {asking.length === 0 && (
         <p>
           No project needs review, so no time has to be submitted.
@@ -215,15 +230,22 @@ function Submitted({ review, own }: { review: ProjectReview; own: boolean }) {
       </h3>
       <Table head={["Task and work type", ...days, "Total"]}>
         {rows.map(({ projectId: _, ...row }) => (
-          <tr key={row.id}>
-            <th scope="row">{row.taskId || row.workTypeId ? <LinkText links={row} /> : "No task"}</th>
+          <DrillRow
+            key={row.id}
+            id={`${idOf(review)} ${row.id}`}
+            name={[find(catalog.tasks, row.taskId)?.name ?? "No task", nameOf(catalog.workTypes, row.workTypeId)].filter(Boolean).join(", ")}
+            title={row.taskId || row.workTypeId ? <LinkText links={row} /> : "No task"}
+            // An entry belongs to the week it starts in, so nothing is cut off at the end.
+            entries={listedIn(row.entries, { start: review.start, end: Infinity })}
+            columns={9}
+          >
             {row.days.map((time, day) => (
               <td key={day} className={time ? "" : "muted"}>
                 {time ? formatDuration(time) : "–"}
               </td>
             ))}
             <td>{formatDuration(row.total)}</td>
-          </tr>
+          </DrillRow>
         ))}
       </Table>
     </>

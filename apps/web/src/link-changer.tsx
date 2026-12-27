@@ -72,7 +72,6 @@ export function LinkChanger({ entries, onDone }: { entries: readonly TimeEntry[]
             }}
           >
             <Fields links={links} onChange={setLinks} />
-            <p className="muted">Only this changes. Times and labels stay as they are.</p>
             <Problem text={problem} />
             <div className="buttons">
               <button className="primary" disabled={busy || Object.keys(links).length === 0}>

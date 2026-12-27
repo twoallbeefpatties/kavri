@@ -6,10 +6,10 @@ import { To, useLoad, useShared } from "./shared.js";
 
 const KEY = "kavri.lastWeek";
 
-/** Last week in one line, ready on Monday, until it is read or put away. There is nothing to do with it. */
+/** Last week in one line, ready when a new one starts, until it is read or put away. There is nothing to do with it. */
 export function LastWeek() {
-  const { now } = useShared();
-  const range = periodOf("week", new Date(now), -1);
+  const { now, firstDay } = useShared();
+  const range = periodOf("week", new Date(now), firstDay, -1);
   const week = dateText(range.start);
   const [seen, setSeen] = useState(() => localStorage.getItem(KEY));
   if (seen === week) return null;

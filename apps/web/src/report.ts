@@ -1,17 +1,17 @@
-import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, type Note, type Range, type Review } from "@kavri/core";
+import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, type Links, type Note, type Range, type Review } from "@kavri/core";
 import { shiftDay } from "./day.js";
 import { dateText, fullDate, shortDay } from "./format.js";
 import { weekOf } from "./week.js";
-import { find, nameOf, NOTHING, rateAt, type Catalog } from "./work.js";
+import { find, linksOf, nameOf, NOTHING, rateAt, type Catalog, type SharedEntry } from "./work.js";
 
 export type PeriodKind = "week" | "month" | "quarter" | "year";
 export const PERIODS: Record<PeriodKind, string> = { week: "Week", month: "Month", quarter: "Quarter", year: "Year" };
 const MONTHS = { month: 1, quarter: 3, year: 12 };
 
 /** The week, month, quarter, or year a date is in, or one some steps away. */
-export function periodOf(kind: PeriodKind, date: Date, steps = 0): Range {
+export function periodOf(kind: PeriodKind, date: Date, firstDay: number, steps = 0): Range {
   if (kind === "week") {
-    const days = weekOf(shiftDay(date, steps * 7));
+    const days = weekOf(shiftDay(date, steps * 7), firstDay);
     return { start: days[0]!.start, end: days[6]!.end };
   }
   const size = MONTHS[kind];
@@ -57,20 +57,55 @@ export interface Part extends Range {
   day: number;
 }
 
-/** Splits time at midnight and drops what is outside the range, so every total adds up. */
-export function partsOf(items: readonly Item[], range: Range): Part[] {
-  const parts: Part[] = [];
-  for (const item of items) {
-    if (item.status === "deleted") continue;
-    const end = Math.min(item.end, range.end);
-    for (let start = Math.max(item.start, range.start); start < end;) {
-      const day = dayRange(new Date(start));
-      parts.push({ item, day: day.start, start, end: Math.min(end, day.end) });
-      start = day.end;
-    }
+/** Cuts time at midnight and drops what is outside the range. */
+function daysIn(time: Range, range: Range): (Range & { day: number })[] {
+  const pieces = [];
+  const end = Math.min(time.end, range.end);
+  for (let start = Math.max(time.start, range.start); start < end;) {
+    const day = dayRange(new Date(start));
+    pieces.push({ day: day.start, start, end: Math.min(end, day.end) });
+    start = day.end;
   }
-  return parts.sort((a, b) => a.start - b.start || a.end - b.end);
+  return pieces;
 }
+const byStart = (a: Range, b: Range) => a.start - b.start || a.end - b.end;
+
+/** Time split at midnight and kept inside the range, so every total adds up. */
+export const partsOf = (items: readonly Item[], range: Range): Part[] =>
+  items
+    .filter((item) => item.status !== "deleted")
+    .flatMap((item) => daysIn(item, range).map((piece) => ({ item, ...piece })))
+    .sort(byStart);
+
+/** One line under a number, for the part of an entry on one day. */
+export interface Listed extends Links, Range {
+  id: string;
+  day: number;
+  key: string;
+  branch?: string;
+  agent?: string;
+  toAccept?: boolean;
+  /** Whose it is, when a page can hold time of several people. */
+  personId?: string;
+}
+
+export const listedOf = (parts: readonly Part[]): Listed[] =>
+  parts.map(({ item, day, start, end }) => ({
+    id: item.id,
+    day,
+    start,
+    end,
+    key: item.context.key,
+    ...(item.context.branch && { branch: item.context.branch }),
+    ...(item.actor.type === "agent" && { agent: item.actor.id }),
+    ...(isWaiting(item) && { toAccept: true }),
+    ...linksOf(item),
+  }));
+
+export const listedIn = (entries: readonly SharedEntry[], range: Range): Listed[] =>
+  entries
+    .flatMap((entry) => daysIn(entry, range).map((piece) => ({ id: entry.id, key: entry.key, personId: entry.personId, ...linksOf(entry), ...piece })))
+    .sort(byStart);
 
 export interface Sum {
   accepted: number;
@@ -128,6 +163,8 @@ export interface ReportRow extends Sum {
   branch?: string;
   /** The page of what it is about. */
   to?: string;
+  /** What the numbers are made of. */
+  parts: readonly Part[];
 }
 
 export type LinkKind = "client" | "project" | "task" | "work";
@@ -157,7 +194,7 @@ export function linkRowsOf(parts: readonly Part[], by: LinkKind, catalog: Catalo
   return [...groups]
     .map(([id, group]) => {
       const { key, to } = describe[by](group[0]!.item);
-      return { id, key: key || NONE[by], ...(id && to && { to }), ...sumOf(group, catalog) };
+      return { id, key: key || NONE[by], ...(id && to && { to }), parts: group, ...sumOf(group, catalog) };
     })
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
 }
@@ -175,7 +212,7 @@ export function rowsOf(parts: readonly Part[], by: "key" | "branch", catalog = N
   return [...groups]
     .map(([id, group]) => {
       const { key, branch } = group[0]!.item.context;
-      return { id, key, ...(by === "branch" && branch ? { branch } : {}), ...sumOf(group, catalog) };
+      return { id, key, ...(by === "branch" && branch ? { branch } : {}), parts: group, ...sumOf(group, catalog) };
     })
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
 }

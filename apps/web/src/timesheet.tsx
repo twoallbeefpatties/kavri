@@ -47,7 +47,7 @@ import { MergeBar } from "./merge-bar.js";
 import { QuietNotice } from "./quiet-notice.js";
 import { UpdateNotice } from "./update-notice.js";
 import { ReportsPage } from "./reports.js";
-import { ReviewBar, ReviewPage } from "./review.js";
+import { ReviewBars, ReviewPage } from "./review.js";
 import { onPhone, PhoneScreen, useSimple } from "./phone-screen.js";
 import { ProfilePage, SettingsPage } from "./settings.js";
 import { SharedProvider, type Shared } from "./shared.js";
@@ -59,10 +59,10 @@ import { TasksPage } from "./tasks.js";
 import { TeamPage } from "./team.js";
 import { TimeForm, type Editing } from "./time-form.js";
 import { correctionMark, TimerPanel, useTimerMarks, type Correction } from "./timer.js";
-import { Dialog, fieldsOf, messageOf, Problem, useAction } from "./ui.js";
+import { Dialog, fieldsOf, Hint, messageOf, Problem, useAction } from "./ui.js";
 import { usePlace } from "./use-look.js";
-import { liveItems, overlapping, recentRange, tonesOf, weekOf } from "./week.js";
-import { linksOf, mondayText, NOTHING, reviewOver, type Catalog, type ProjectReview } from "./work.js";
+import { liveItems, overlapping, recentRange, tonesOf, weekOf, workDays } from "./week.js";
+import { linksOf, mondaysIn, mondayText, NOTHING, reviewOver, weekRange, type Catalog, type ProjectReview } from "./work.js";
 
 type View = "calendar" | "week" | "day";
 const VIEWS = { calendar: "Calendar", week: "Week", day: "Day" };
@@ -114,7 +114,8 @@ export function TimesheetPage(props: {
   onSignOut: (message?: string) => void;
 }) {
   const { api, me, look, onLook, onSignOut } = props;
-  const { place: asked, item } = usePlace();
+  const { firstDay } = look;
+  const { place: asked, item, marked } = usePlace();
   const place = asked !== "settings" && asked !== "profile" && !mayOpen(asked, me.permissions) ? "timesheet" : asked;
   const [simple, setSimple] = useSimple();
   // Links to anything else, such as one day or a project, still open it.
@@ -137,17 +138,20 @@ export function TimesheetPage(props: {
   const sendMark = useTimerMarks(api);
 
   const today = dayRange(new Date(now));
-  const askedDays = weekOf(date);
+  const askedDays = weekOf(date, firstDay);
   const askedWeek: Range = { start: askedDays[0]!.start, end: askedDays[6]!.end };
+  // The whole of each week that can be sent for review, which reaches further when a week here does not start on Monday.
+  const mondays = mondaysIn(askedWeek);
+  const toLoad: Range = { start: weekRange(mondays[0]!).start, end: weekRange(mondays.at(-1)!).end };
   // Until another week arrives, the one that is loaded stays on screen, so the page does not jump.
   const stale = loaded !== undefined && loaded.weekStart !== askedWeek.start;
   const lastShown = useRef(date);
   if (!stale) lastShown.current = date;
   const shownDate = stale ? lastShown.current : date;
-  const days = weekOf(shownDate);
+  const days = weekOf(shownDate, firstDay);
   const week: Range = { start: days[0]!.start, end: days[6]!.end };
   const day = dayRange(shownDate);
-  const recent = recentRange(new Date(now));
+  const recent = recentRange(new Date(now), firstDay);
   const isThisWeek = today.start >= askedWeek.start && today.start < askedWeek.end;
 
   const fail = useCallback(
@@ -166,13 +170,12 @@ export function TimesheetPage(props: {
   const load = useCallback(async (patient?: () => boolean): Promise<boolean> => {
     const request = ++latest.current;
     try {
-      const monday = mondayText(new Date(askedWeek.start));
       const [weekReview, recentReview, timer, catalog, { reviews }] = await Promise.all([
-        api.review(askedWeek.start, askedWeek.end),
+        api.review(toLoad.start, toLoad.end),
         api.review(recent.start, recent.end),
         api.timer(),
         api.catalog(),
-        api.reviews(monday, monday),
+        api.reviews(mondayText(new Date(toLoad.start)), mondayText(new Date(toLoad.end - 1))),
       ]);
       // Moving quickly between weeks can bring answers back out of order.
       if (request !== latest.current) return true;
@@ -186,7 +189,7 @@ export function TimesheetPage(props: {
       return !away;
     }
     return true;
-  }, [api, askedWeek.start, askedWeek.end, recent.start, recent.end, me.id, fail]);
+  }, [api, askedWeek.start, toLoad.start, toLoad.end, recent.start, recent.end, me.id, fail]);
 
   useEffect(() => {
     let since: number | undefined;
@@ -266,7 +269,7 @@ export function TimesheetPage(props: {
 
   function go(to: Date, next: View = view) {
     // There is nothing to see after today, apart from the rest of this week.
-    const lastDay = weekOf(new Date())[6]!.start;
+    const lastDay = weekOf(new Date(), firstDay)[6]!.start;
     setDate(to.getTime() > lastDay ? new Date() : to);
     setView(next);
     setSelected(new Set());
@@ -315,7 +318,7 @@ export function TimesheetPage(props: {
   const sums: [string, Range][] = [
     ["Today", today],
     ["Yesterday", dayRange(shiftDay(new Date(now), -1))],
-    ["This week", { start: weekOf(new Date(now))[0]!.start, end: today.end }],
+    ["This week", { start: weekOf(new Date(now), firstDay)[0]!.start, end: today.end }],
     ["This month", { start: dayRange(new Date(new Date(now).setDate(1))).start, end: today.end }],
   ];
 
@@ -500,7 +503,8 @@ export function TimesheetPage(props: {
     edit({ start: Math.max(dayRange(new Date()).start, minute - HOUR), end: minute });
   };
 
-  const weekProps = { days, items: mine, live, tones, now, onOpenDay: (to: Range) => go(new Date(to.start), "day") };
+  const shownDays = look.workWeek ? workDays(days, [...items, ...live], view === "day" ? day.start : undefined) : days;
+  const weekProps = { days: shownDays, items: mine, live, tones, now, onOpenDay: (to: Range) => go(new Date(to.start), "day") };
 
   const alert = problem && (
     <p className="problem" role="alert">
@@ -513,6 +517,7 @@ export function TimesheetPage(props: {
     api,
     me,
     now,
+    firstDay,
     catalog: loaded?.catalog ?? NOTHING,
     known: names,
     stamp: loaded,
@@ -658,7 +663,7 @@ export function TimesheetPage(props: {
               <div className="to-review">
                 <span>
                   <strong>{drafts.length}</strong> to accept, {formatDuration(total(drafts, scope))} in all.
-                  {view === "calendar" && " They have a dashed outline until you accept them."}
+                  {view === "calendar" && <Hint about="time to accept">It has a dashed outline until you accept it.</Hint>}
                 </span>
                 <button className="primary" disabled={busy} onClick={() => acceptAll(drafts)}>
                   Accept all
@@ -666,8 +671,8 @@ export function TimesheetPage(props: {
               </div>
             )}
 
-            {review && <ReviewBar week={week} items={items} reviews={reviews} />}
-            {review && loaded && items.length === 0 && recentMine.length === 0 && !loaded.running && (
+            {review && <ReviewBars shown={week} items={items} reviews={reviews} />}
+            {review && loaded && overlapping(items, week).length === 0 && recentMine.length === 0 && !loaded.running && (
               <p className="notice">
                 No time here yet. Start a timer, add time by hand, or <a href="#devices">connect a device</a> so your
                 work is recorded as you go.
@@ -694,6 +699,7 @@ export function TimesheetPage(props: {
                   stops={review.stops ?? []}
                   running={review.running.filter((timer) => timer.start < day.end && now > day.start)}
                   selected={selected}
+                  marked={marked}
                   reviewOf={reviewOf}
                   busy={busy}
                   onSelect={(id, on) => {
@@ -736,8 +742,7 @@ export function TimesheetPage(props: {
             )}
             {review && view !== "day" && agentTime > 0 && (
               <p className="muted footnote">
-                Agents worked {formatDuration(agentTime)} in this week. That is not part of your time. Open a day to
-                see it.
+                Agents worked {formatDuration(agentTime)}, not part of your time. Open a day to see it.
               </p>
             )}
             </div>

@@ -233,3 +233,52 @@ test("someone's hours in a week change what they have free", async ({ page, open
   // 20 of them are planned.
   await expect(row).toContainText("10h free");
 });
+
+test("help opens under the pointer and with the keyboard, and Escape closes only the help", async ({ page, open }) => {
+  await open("clients");
+  const help = page.getByRole("button", { name: "About clients" });
+  const words = page.getByText("Time is for the last 30 days.");
+  await expect(words).toBeHidden();
+  await expect(help).toHaveAccessibleDescription(/Time is for the last 30 days/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Clients");
+  await help.hover();
+  await expect(words).toBeVisible();
+  // The pointer can go to the words, such as to copy them.
+  await words.hover();
+  await page.waitForTimeout(300);
+  await expect(words).toBeVisible();
+  await page.mouse.move(900, 700);
+  await expect(words).toBeHidden();
+
+  await open("projects");
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Time needs review").focus();
+  await page.keyboard.press("Tab");
+  const review = page.getByText("Left off, recorded time counts by itself.");
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("help opens and closes with a tap, and stays on the screen", async ({ page, open }) => {
+    await open("settings/data");
+    const help = page.getByRole("button", { name: "About recorded activity" });
+    const words = page.getByRole("tooltip").filter({ hasText: "minute-by-minute" });
+    await help.tap();
+    await expect(words).toBeVisible();
+    const box = (await words.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await help.tap();
+    await expect(words).toBeHidden();
+    await help.tap();
+    await page.getByRole("heading", { level: 1 }).tap();
+    await expect(words).toBeHidden();
+  });
+});

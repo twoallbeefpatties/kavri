@@ -80,6 +80,8 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - The served page allows no inline styles or scripts in HTML. Set styles through React.
 - Security response headers (CSP, HSTS, permissions policy, and the rest) are set in one place, the server's `onSend` hook in `app.ts`. Add or change them only there, so no route can be missed. HSTS never has `includeSubDomains`, since names below Kavri's are not its to decide about. A proxy in front can still replace any of these headers.
 - Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
+- `--page` lies behind, and `--surface` is what lies on it: cards, tables, fields, menus. `LIGHT_PAGE` and `DARK_PAGE` in `look.ts` must match `--page` when light and `--surface` when dark, since text colors are worked out from them.
+- Help that a person can do without goes in a `Hint` (`ui.tsx`), beside a heading or label, never as a paragraph on the page. Warnings, state, what is shared or sent, and anything that cannot be undone stay in plain sight.
 - Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
 - Totals never count deleted time. Reports show accepted time and time to review side by side.
 - Two entries for the same person, or the same agent, never overlap.
@@ -106,9 +108,14 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Note every change to an account with `notePersonChange`, never with an email, link, or token. Never show owners or admins when someone's device connected, since that tells when they work.
 - Records link the way "How everything connects" in the spec says, in the database and on screen. Change the spec first if a link has to change.
 - Review is a setting on a project, off by default, and never on tasks. Time that no project asks to review never needs an OK. Call it review, not approval, and call drafts "to accept".
+- `GET /v1/time` has only saved entries, and recorded time is saved some minutes after it ends. A page that adds up time takes it from `useTime`, which has the person's own from the review, or its numbers fall behind Reports.
+- The day a week starts on (`firstDay`) is only how one person sees the Timesheet and Reports. Plans, reviews, and Dashboards always go from Monday (`mondayText`), so a week on screen can touch two of them (`mondaysIn`).
+- A work week hides a weekend day only when it has no time (`workDays`). Never hide time that a total or "Accept all" counts.
 - A reviewed week can be submitted again only when it has accepted time outside the range that was reviewed. Turning review off ends that range at its last entry, which makes room for later time.
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
 - A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
+- A number that adds up time opens the entries behind it (`DrillRow` in `drill.tsx`), from the same list it was added up from, so the two always agree. Never link to someone else's timesheet.
+- Going back finds a page as it was left (`useRemembered`), kept in the browser's history. A link starts afresh.
 - Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
 - The page shows GitHub repos without `github.com/`. Turn what someone types back with `keyFrom`, or `repoFrom` for the repos of a project, or its time ends up under a second label.
 - One repo under several names is only ever suggested, never combined, since forks share a first commit. `repos.ts` shows a person names from their own devices only. The ID travels in `PUT /v1/repos`, never on recorded time.

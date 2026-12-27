@@ -274,3 +274,110 @@ test("changing a password asks for a code only once two-factor is on", async ({ 
   await expect(form.getByText("Password changed.")).toBeVisible();
   await expect(form.getByLabel(/^Code/)).toHaveValue("");
 });
+
+test("a number in a report opens the entries behind it, and one leads to its place in the timesheet", async ({ page, open, server }) => {
+  const id = "a short/one";
+  const context = { key: "github.com/me/app" };
+  const entry = { id, status: "accepted" as const, actor: { type: "person" as const }, context, start: at(MONDAY, "17:00"), end: at(MONDAY, "17:02"), timeZone: "UTC", corrected: true };
+  expect(server.store.putEntry(server.me, entry, [], NOW)).toBe("saved");
+  await open("reports");
+  await page.getByRole("button", { name: "Branches" }).click();
+  const list = page.getByRole("list", { name: "Entries of me/app, No branch" });
+  await expect(list).toHaveCount(0);
+  await page.getByRole("button", { name: "Entries of me/app, No branch" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list).toContainText("2m");
+  // Anywhere on the row does the same.
+  const main = page.getByRole("row", { name: /me\/app.*main/ });
+  await main.getByRole("cell").first().click();
+  await expect(page.getByRole("list", { name: "Entries of me/app, main" }).getByRole("listitem")).toHaveCount(3);
+  // Its parts stand side by side: when, what, and how long.
+  const boxes = await Promise.all([".drill-when", ".drill-what", ".drill-time"].map((part) => list.locator(part).boundingBox()));
+  expect(boxes.map((box) => Math.round(box!.y))).toEqual(Array(3).fill(Math.round(boxes[0]!.y)));
+  expect(boxes[0]!.x < boxes[1]!.x && boxes[1]!.x < boxes[2]!.x).toBe(true);
+  await page.mouse.move(0, 0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/report.png` });
+
+  await list.getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Monday, January 5" })).toBeVisible();
+  const marked = page.locator(".item[aria-current]");
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toContainText("5:00 PM");
+  await expect(marked).toBeInViewport();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/marked.png` });
+
+  // Back to the same report, not to a new one.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "true");
+  await expect(list).toBeVisible();
+  // A link to the page starts afresh.
+  await page.getByRole("link", { name: "Dashboards" }).click();
+  await page.getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByRole("button", { name: "Branches" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("dashboards and reviews open the entries behind a number, and nobody else's timesheet", async ({ page, open, server }) => {
+  const { store, sam, me, strict } = server;
+  const save = (person: string, id: string, from: string, to: string) =>
+    store.putEntry(person, { id, status: "accepted", actor: { type: "person" }, context: { key: "github.com/acme/site" }, start: at(MONDAY, from), end: at(MONDAY, to), timeZone: "UTC", corrected: true, projectId: strict }, [], NOW);
+  expect([save(me, "mine", "18:00", "18:30"), save(sam, "sams", "09:00", "10:00")]).toEqual(["saved", "saved"]);
+  const start = at(MONDAY, "00:00");
+  store.work.submitWeek(sam, { week: MONDAY, start, end: start + 7 * DAY }, NOW);
+
+  await open("dashboards");
+  await page.getByRole("button", { name: "Entries of Strict project" }).click();
+  const items = page.getByRole("list", { name: "Entries of Strict project" }).getByRole("listitem");
+  const sams = items.filter({ hasText: "Sam Example" });
+  await expect(sams).toHaveCount(1);
+  await expect(sams).toContainText("9:00 AM");
+  await expect(sams.locator(".drill-when a")).toHaveCount(0);
+  await expect(items.filter({ hasText: "6:00 PM" }).locator(".drill-when a")).toHaveCount(1);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/dashboard.png`, fullPage: true });
+
+  await open("review");
+  await page.getByRole("button", { name: /^View Sam Example/ }).click();
+  await page.getByRole("button", { name: "Entries of No task" }).click();
+  const reviewed = page.getByRole("list", { name: "Entries of No task" }).getByRole("listitem");
+  await expect(reviewed).toHaveCount(1);
+  await expect(reviewed).toContainText("1h");
+  await expect(reviewed.locator(".drill-when a")).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/review.png`, fullPage: true });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+  test("the entries behind a number fit the screen", async ({ page, open, server }) => {
+    for (const [hash, name] of [["dashboards", "Open project"], [`dashboards/${server.me}`, "Open project"], ["reports", "me/app"]] as const) {
+      await open(hash);
+      await page.getByRole("button", { name: `Entries of ${name}` }).first().click();
+      await expect(page.getByRole("list", { name: `Entries of ${name}` }).getByRole("listitem")).toHaveCount(3);
+      const { wide, room } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, room: document.documentElement.clientWidth }));
+      expect(wide).toBeLessThanOrEqual(room);
+      // What it is for has the whole width, and how long it took is not off the side.
+      const [what, time] = await Promise.all([".drill-what", ".drill-time"].map((part) => page.locator(part).first().boundingBox()));
+      expect(what!.width).toBeGreaterThan(200);
+      expect(time!.x + time!.width).toBeLessThanOrEqual(room);
+      if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/phone-${hash.replace(/\W.*/, "-one")}.png`, fullPage: true });
+    }
+  });
+});
+
+test("a timer that just stopped counts on Dashboards and Projects at once, the same as in Reports", async ({ page, open, server }) => {
+  const { device } = server.store.createDevice("desk", server.me);
+  const shared = { timeZone: "UTC", actor: { type: "person" as const } };
+  server.store.addMarks(
+    device.id,
+    [
+      { ...shared, id: "start", kind: "start", at: NOW - 3 * 60_000, context: { key: "github.com/me/app" } },
+      { ...shared, id: "stop", kind: "stop", at: NOW - 60_000 },
+    ],
+    NOW - 60_000,
+  );
+  await open("dashboards");
+  await expect(page.locator(".figures > div").first()).toContainText("8h 32m");
+  await expect(page.getByRole("row", { name: /Open project/ })).toContainText("8h 32m");
+  await open("projects");
+  await expect(page.getByRole("row", { name: /Open project/ })).toContainText("8h 32m");
+  await open("reports");
+  await expect(page.locator(".ring-and-key dd").first()).toHaveText("8h 32m");
+});

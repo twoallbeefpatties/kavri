@@ -1,5 +1,6 @@
 import { Icon } from "./icons.js";
 import { DEFAULT_LOOK, movePage, neighborOf, PAGES, sidebarOf, SWATCHES, THEMES, type Look, type PageId, type Theme } from "./look.js";
+import { Heading } from "./ui.js";
 
 interface LookProps {
   look: Look;
@@ -44,8 +45,7 @@ function ColorChoice(props: { name: string; hint?: string; value: string; onChan
   const custom = !SWATCHES.some(([, color]) => color === value);
   return (
     <div role="group" aria-label={`${name} color`}>
-      <h3>{name}</h3>
-      {props.hint && <p className="muted">{props.hint}</p>}
+      {props.hint ? <Heading level="h3" title={name} hint={props.hint} /> : <h3>{name}</h3>}
       <div className="swatches">
         {SWATCHES.map(([label, color]) => (
           <button
@@ -73,12 +73,49 @@ function ColorChoice(props: { name: string; hint?: string; value: string; onChan
   );
 }
 
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** How weeks look on this person's own pages. */
+export function WeekChoice({ look, onChange }: LookProps) {
+  return (
+    <section className="card">
+      <Heading
+        title="Week"
+        hint="For the Timesheet and Reports. Dashboards, Forecast, and weeks sent for review always go from Monday, so they are the same for everyone. Saved in this browser only."
+      />
+      <div className="options">
+        <div className="fields">
+          <label>
+            Week starts on
+            <select value={look.firstDay} onChange={(event) => onChange({ firstDay: Number(event.target.value) })}>
+              {DAYS.map((name, day) => (
+                <option key={name} value={day}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div>
+          <Heading level="h3" title="Days to show" hint="A work week is Monday to Friday. A weekend day still shows when it has time, so nothing is left out." />
+          <div className="switch" role="group" aria-label="Days to show">
+            {[false, true].map((workWeek) => (
+              <button key={String(workWeek)} type="button" aria-pressed={look.workWeek === workWeek} onClick={() => onChange({ workWeek })}>
+                {workWeek ? "Work week" : "Full week"}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function SidebarChoice({ look, permissions, onChange }: LookProps & { permissions: readonly string[] }) {
   const toggle = (list: readonly PageId[], id: PageId) =>
     list.includes(id) ? list.filter((other) => other !== id) : [...list, id];
   return (
     <div className="options">
-      <p className="muted">Starred pages go to the top. Hidden pages stay here, so you can bring them back.</p>
       {sidebarOf({ ...look, hidden: [] }, permissions).map((group) => (
       <div key={group.name}>
       <h3>{group.name}</h3>

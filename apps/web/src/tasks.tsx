@@ -4,7 +4,7 @@ import { dateText, initialsOf, shortDay } from "./format.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, PageHead, PersonLink, recentDays, Table, To, useChange, useLoad, useShared } from "./shared.js";
 import { PlayIcon } from "./timer.js";
-import { Dialog, fieldsOf, messageOf, Problem } from "./ui.js";
+import { Dialog, fieldsOf, Heading, Hint, messageOf, Problem } from "./ui.js";
 import {
   choicesOf,
   COLUMN_IDS,
@@ -175,7 +175,7 @@ export function TasksPage({ item }: { item: string }) {
   }
   return (
     <>
-      <PageHead title="Tasks">
+      <PageHead title="Tasks" hint="Drag a card to move it, or open it to see its time and change its column.">
         <button className="primary" onClick={() => setForm({})}>
           <Icon name="add" /> Add task
         </button>
@@ -192,7 +192,6 @@ export function TasksPage({ item }: { item: string }) {
             ))}
           </select>
         </label>
-        <span className="muted">Drag a card to move it, or open it to see its time and change its column.</span>
       </div>
       <Problem text={move.problem} />
       <div className="board">
@@ -360,7 +359,7 @@ function TaskDetails(props: { task: Task; project: Project | undefined; onEdit: 
       </div>
       <Problem text={problem} />
       <h3>Linked time: {formatDuration(time)}</h3>
-      {agent > 0 && <p className="muted">Agents worked {formatDuration(agent)} on it. That is not part of this.</p>}
+      {agent > 0 && <p className="muted">Agents worked {formatDuration(agent)} on it, not counted here.</p>}
       {linked?.length === 0 && <p className="muted">No time to show yet.</p>}
       <ul className="entry-list">
         {(linked ?? []).map((entry) => {
@@ -432,8 +431,7 @@ function WorkTypes() {
   if (active.length === 0 && !manages) return null;
   return (
     <>
-      <h2>Work types</h2>
-      <p className="muted">Labels for the kind of work, on any time with or without a task.</p>
+      <Heading title="Work types" hint="Labels for the kind of work, on any time with or without a task." />
       <div className="group">
         {catalog.workTypes.map((workType) =>
           manages ? (
@@ -476,13 +474,13 @@ function WorkTypeForm({ workType, onClose }: { workType?: WorkType; onClose: () 
           Name
           <input name="name" defaultValue={workType?.name} placeholder="Development" maxLength={200} autoComplete="off" required />
         </label>
-        <label className="check">
-          <input type="checkbox" name="billable" defaultChecked={workType?.billable ?? true} />
-          <span>
-            Billable
-            <span className="sub">Counts at its project's hourly rate, if the project has one.</span>
-          </span>
-        </label>
+        <div className="check-hint">
+          <label className="check">
+            <input type="checkbox" name="billable" defaultChecked={workType?.billable ?? true} />
+            <span>Billable</span>
+          </label>
+          <Hint about="billable">Counts at its project's hourly rate, if the project has one.</Hint>
+        </div>
         <Problem text={form.problem} />
         <div className="buttons">
           <button className="primary" disabled={form.busy}>

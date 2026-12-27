@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api } from "./api.js";
 import { HOURS, hoursFrom, remindersOf, type Reminder } from "./reminders.js";
+import { Heading } from "./ui.js";
 
 const KEY = "kavri.reminders";
 const SHOWN_KEY = "kavri.reminded";
@@ -64,12 +65,11 @@ export function RemindersCard() {
   }
   return (
     <section className="card" id="reminders">
-      <h2>Reminders</h2>
-      <p className="muted">
-        A notification when your timer has run for a while, or when a device that usually records has stopped for two
-        working days. Each shows once, and never says what you work on. Kavri has to be open in a tab, which can be in
-        the background. Saved in this browser only.
-      </p>
+      <Heading
+        title="Reminders"
+        hint="A notification when your timer has run for a while, or when a device that usually records has stopped for two working days. Each shows once, and never says what you work on. Saved in this browser only."
+      />
+      <p className="muted">Kavri has to be open in a tab, which can be in the background.</p>
       {able() ? (
         <div className="fields">
           <label className="check">

@@ -155,6 +155,13 @@ export function addDays(day: string, days: number): string {
 export function mondayText(date: Date): string {
   return addDays(dateText(date.getTime()), -((date.getDay() + 6) % 7));
 }
+/** The Mondays of the weeks that a range touches. Reviews use those, whichever day a person's own week starts on. */
+export function mondaysIn({ start, end }: Range): string[] {
+  const mondays = [mondayText(new Date(start))];
+  const last = mondayText(new Date(end - 1));
+  while (mondays.at(-1)! < last) mondays.push(addDays(mondays.at(-1)!, 7));
+  return mondays;
+}
 /** Local midnight to local midnight. */
 export const weekRange = (monday: string): Range => ({
   start: dayOf(monday).getTime(),
@@ -170,6 +177,7 @@ export interface WeekRow extends Links {
   id: string;
   days: number[];
   total: number;
+  entries: SharedEntry[];
 }
 
 /** One line for each task and work type in a submitted week. Time counts on the day it starts, like the week itself. */
@@ -178,11 +186,12 @@ export function weekRows(entries: readonly SharedEntry[], { start, end }: Range)
   for (const entry of entries) {
     if (entry.start < start || entry.start >= end) continue;
     const id = JSON.stringify([entry.projectId, entry.taskId, entry.workTypeId]);
-    const row = rows.get(id) ?? { id, ...linksOf(entry), days: Array<number>(7).fill(0), total: 0 };
+    const row = rows.get(id) ?? { id, ...linksOf(entry), days: Array<number>(7).fill(0), total: 0, entries: [] };
     // Clocks change on a Sunday, so every day before it has 24 hours.
     const day = Math.min(6, Math.floor((entry.start - start) / 86_400_000));
     row.days[day]! += entry.end - entry.start;
     row.total += entry.end - entry.start;
+    row.entries.push(entry);
     rows.set(id, row);
   }
   return [...rows.values()].sort((a, b) => b.total - a.total);

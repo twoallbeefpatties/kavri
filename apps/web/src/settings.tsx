@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
-import { Appearance, SidebarChoice } from "./customize.js";
+import { Appearance, SidebarChoice, WeekChoice } from "./customize.js";
 import { ImportCard } from "./import-card.js";
 import type { Look } from "./look.js";
 import { CalendarCard, GitHubCard, ServerCard } from "./server-card.js";
@@ -10,7 +10,7 @@ import { RemindersCard } from "./reminder-card.js";
 import { PasskeysCard } from "./passkeys.js";
 import { TwoFactorCard } from "./two-factor.js";
 import { BackupsCard, EraseDays, KeepActivity } from "./your-data.js";
-import { fieldsOf, Problem, useAction } from "./ui.js";
+import { fieldsOf, Heading, Hint, Problem, useAction } from "./ui.js";
 import { roleName } from "./work.js";
 
 export function ProfilePage(props: {
@@ -69,33 +69,29 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
   const cards: Record<Section, ReactNode> = {
     appearance: (
       <section className="card" id="appearance">
-        <h2>Appearance</h2>
-        <p className="muted">Saved in this browser only.</p>
+        <Heading title="Appearance" hint="Saved in this browser only." />
         <Appearance look={look} onChange={onChange} />
       </section>
     ),
     sidebar: (
       <section className="card" id="sidebar">
-        <h2>Sidebar</h2>
-        <p className="muted">Saved in this browser only.</p>
+        <Heading title="Sidebar" hint="Starred pages go to the top. Hidden pages stay here, so you can bring them back. Saved in this browser only." />
         <SidebarChoice look={look} permissions={permissions} onChange={onChange} />
       </section>
     ),
     recording: (
       <section className="card" id="recording">
-        <h2>Recording</h2>
-        <p className="muted">
-          Each device chooses automatic tracking or timers only. In VS Code, open the Kavri sidebar and choose its
-          settings. Add and remove devices in <a href="#devices">Devices</a>.
-        </p>
+        <Heading
+          title="Recording"
+          hint="These apply to all your devices, and to time recorded from now on. Each device chooses automatic tracking or timers only in its own settings, such as in the Kavri sidebar in VS Code."
+        />
         <IdleTime onMe={onMe} />
       </section>
     ),
     reminders: <RemindersCard />,
     keyboard: (
       <section className="card" id="keyboard">
-        <h2>Keyboard</h2>
-        <p className="muted">The arrows and T work on the Timesheet, when you are not typing in a field.</p>
+        <Heading title="Keyboard" hint="The arrows and T work on the Timesheet, when you are not typing in a field." />
         <dl className="keys">
           <dt>
             <kbd>Ctrl</kbd> <kbd>K</kbd>
@@ -112,20 +108,25 @@ export function SettingsPage(props: { look: Look; section: string; onChange: (ch
         </dl>
       </section>
     ),
-    calendar: <CalendarCard onMe={onMe} />,
+    calendar: (
+      <>
+        <WeekChoice look={look} onChange={onChange} />
+        <CalendarCard onMe={onMe} />
+      </>
+    ),
     github: <GitHubCard onMe={onMe} />,
     data: (
       <section className="card" id="data">
         <h2>Your data</h2>
-        <p>
+        <div className="check-hint">
           <a href="/v1/export" download>
             Download all your data
           </a>
-          <span className="sub">
-            One JSON file with your time, recorded activity, notes, and plans, and the clients, projects, and
-            tasks they link to. It cannot be loaded back in. For that, back up the server.
-          </span>
-        </p>
+          <Hint about="the download">
+            One JSON file with your time, recorded activity, notes, and plans, and the clients, projects, and tasks they link
+            to. It cannot be loaded back in. For that, back up the server.
+          </Hint>
+        </div>
         <KeepActivity onMe={onMe} />
         <EraseDays />
       </section>
@@ -163,7 +164,13 @@ function IdleTime({ onMe }: { onMe: (me: Me) => void }) {
   const [saved, setSaved] = useState(false);
   return (
     <div className="fields">
-      <p>End a recorded session after:</p>
+      <div className="check-hint">
+        <p>End a recorded session after:</p>
+        <Hint about="when a session ends">
+          A shorter break stays part of the session. On a computer that does not say when it was last used, only the second one
+          counts.
+        </Hint>
+      </div>
       {LIMITS.map(({ name, label, end, choices }) => (
         <label key={name}>
           {label}
@@ -189,10 +196,6 @@ function IdleTime({ onMe }: { onMe: (me: Me) => void }) {
           </select>
         </label>
       ))}
-      <p className="muted">
-        A shorter break stays part of the session. On a computer that does not say when it was last used, only the second
-        one counts. This applies to all your devices, and to time recorded from now on.
-      </p>
       <Problem text={problem} />
       <span role="status">{saved && "Saved"}</span>
     </div>

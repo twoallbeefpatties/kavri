@@ -19,7 +19,7 @@ export function ForecastPage() {
   const save = (plan: Plan) => change(() => api.setPlan(plan));
   return (
     <>
-      <PageHead title="Forecast">
+      <PageHead title="Forecast" hint="Planned hours against each person's working week. Plans never change recorded time.">
         <div className="stepper" role="group" aria-label="Weeks">
           <button onClick={() => setFirst(addDays(first, -42))} aria-label="Earlier weeks">
             ←
@@ -30,9 +30,6 @@ export function ForecastPage() {
           </button>
         </div>
       </PageHead>
-      <p className="intro">
-        Planned hours against each person's working week. Plans never change recorded time.
-      </p>
       <Problem text={problem} />
       {loaded && (
         <Table head={["Person", ...weeks.map((week) => (week === thisWeek ? "This week" : monthDay.format(dayOf(week))))]}>

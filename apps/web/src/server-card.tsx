@@ -1,6 +1,6 @@
 import type { Me } from "./api.js";
 import { useChange, useLoad, useShared } from "./shared.js";
-import { fieldsOf, Problem, useAction } from "./ui.js";
+import { fieldsOf, Heading, Hint, Problem, useAction } from "./ui.js";
 
 /** Meetings from the person's own calendar, offered on the timesheet. */
 export function CalendarCard({ onMe }: { onMe: (me: Me) => void }) {
@@ -9,11 +9,10 @@ export function CalendarCard({ onMe }: { onMe: (me: Me) => void }) {
   const { calendar } = me;
   return (
     <section className="card" id="calendar">
-      <h2>Calendar</h2>
-      <p className="muted">
-        Meetings show in the Day view where you have no time, so one click can count them. They never count by themselves,
-        since a calendar does not say whether you were there.
-      </p>
+      <Heading
+        title="Meetings"
+        hint="Meetings show in the Day view where you have no time, so one click can count them. They never count by themselves, since a calendar does not say whether you were there."
+      />
       {calendar ? (
         <div className="fields">
           <p>
@@ -69,11 +68,10 @@ export function GitHubCard({ onMe }: { onMe: (me: Me) => void }) {
   const { busy, problem, run } = useAction(onFail);
   return (
     <section className="card" id="github">
-      <h2>GitHub</h2>
-      <p className="muted">
-        Pull requests you wrote show in the Day view when they were merged, for repos you record time in. They are never
-        time by themselves. You can also name a task after its issue.
-      </p>
+      <Heading
+        title="GitHub"
+        hint="Pull requests you wrote show in the Day view when they were merged, for repos you record time in. They are never time by themselves. You can also name a task after its issue."
+      />
       {me.github ? (
         <div className="fields">
           <p>
@@ -148,15 +146,18 @@ export function ServerCard() {
             </span>
           </span>
         </label>
-        <label>
-          Currency of hourly rates
-          <select value={settings.currency} disabled={busy} onChange={(event) => change(() => api.changeServer({ currency: event.target.value }))}>
-            {[...new Set([...CURRENCIES, settings.currency])].map((code) => (
-              <option key={code}>{code}</option>
-            ))}
-          </select>
-        </label>
-        <p className="muted">Changing it does not convert rates. Set a rate on a project to see what its time is worth in Reports.</p>
+        <div className="labeled">
+          <label>
+            Currency of hourly rates
+            <select value={settings.currency} disabled={busy} onChange={(event) => change(() => api.changeServer({ currency: event.target.value }))}>
+              {[...new Set([...CURRENCIES, settings.currency])].map((code) => (
+                <option key={code}>{code}</option>
+              ))}
+            </select>
+          </label>
+          <Hint about="the currency">Set a rate on a project to see what its time is worth in Reports.</Hint>
+        </div>
+        <p className="muted">Changing it does not convert rates.</p>
         {updates?.release && (
           <label className="check">
             <input

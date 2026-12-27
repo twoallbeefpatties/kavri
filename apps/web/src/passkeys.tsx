@@ -3,7 +3,7 @@ import type { Api, Me } from "./api.js";
 import { agoText, fullDate } from "./format.js";
 import { useChange, useLoad, useShared } from "./shared.js";
 import { CodeField } from "./sign-in.js";
-import { Dialog, fieldsOf, Problem } from "./ui.js";
+import { Dialog, fieldsOf, Heading, Problem } from "./ui.js";
 
 /** Browsers offer them only over HTTPS and on this computer, and not at an address that is a number. */
 export const hasPasskeys = () =>
@@ -54,11 +54,8 @@ export function PasskeysCard() {
   const [adding, setAdding] = useState(false);
   return (
     <section className="card">
-      <h2>Passkeys</h2>
-      <p>
-        Sign in with your fingerprint, face, or screen lock, with no password or code. A passkey works only at this web
-        address, so a fake page cannot ask for it.
-      </p>
+      <Heading title="Passkeys" hint="A passkey works only at this web address, so a fake page cannot ask for it." />
+      <p className="muted">Sign in with your fingerprint, face, or screen lock.</p>
       {passkeys && passkeys.length > 0 && (
         <ul className="entry-list">
           {passkeys.map(({ id, name, site, createdAt, usedAt }) => (

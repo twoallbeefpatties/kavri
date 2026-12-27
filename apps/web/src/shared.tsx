@@ -1,15 +1,18 @@
-import type { WorkContext } from "@kavri/core";
+import type { Range, WorkContext } from "@kavri/core";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
 import { shiftDay } from "./day.js";
-import { useAction } from "./ui.js";
-import type { Catalog } from "./work.js";
+import { Heading, useAction } from "./ui.js";
+import { ownTime } from "./week.js";
+import type { Catalog, SharedEntry } from "./work.js";
 
 /** What every page can use. */
 export interface Shared {
   api: Api;
   me: Me;
   now: number;
+  /** The day this person's weeks start on, as `getDay` counts. Plans and reviews always go from Monday. */
+  firstDay: number;
   catalog: Catalog;
   /** Repos and labels seen lately, and repos of projects that are shown by a shorter name. */
   known: readonly string[];
@@ -50,6 +53,26 @@ export function useLoad<T>(key: string, load: (api: Api) => Promise<T>): T | und
   return got?.key === key ? got.value : undefined;
 }
 
+/**
+ * State that is still there after going back to this page, or loading it again. A link to the page starts afresh,
+ * since the browser keeps this with its own history.
+ */
+export function useRemembered<Value>(key: string, first: Value | (() => Value)): [Value, (value: Value) => void] {
+  const [value, setValue] = useState<Value>(() => {
+    const kept = (history.state as Record<string, unknown> | null)?.[key];
+    return kept === undefined ? (first instanceof Function ? first() : first) : (kept as Value);
+  });
+  const change = (next: Value) => {
+    setValue(next);
+    try {
+      history.replaceState({ ...history.state, [key]: next }, "");
+    } catch {
+      // Some browsers refuse this when it happens very often. Then going back only forgets it.
+    }
+  };
+  return [value, change];
+}
+
 /** Runs one change, shows the result everywhere, then does what comes next, such as closing the form. */
 export function useChange() {
   const { api, refresh, onFail } = useShared();
@@ -67,11 +90,21 @@ export function useChange() {
 export function recentDays(now: number) {
   return { start: shiftDay(new Date(now), -29).getTime(), end: shiftDay(new Date(now), 1).getTime() };
 }
+/**
+ * The time in a range that the numbers on a page add up: this person's own, the same as in Reports, and what others
+ * submitted for review.
+ */
+export function useTime(range: Range): SharedEntry[] {
+  const { me, now } = useShared();
+  const loaded = useLoad(`time:${range.start}:${range.end}`, (api) => Promise.all([api.review(range.start, range.end), api.time(range)]));
+  if (!loaded) return [];
+  const [review, { entries }] = loaded;
+  return [...ownTime(review, me.id, now), ...entries.filter(({ personId }) => personId !== me.id)];
+}
 export function useRecentTime() {
   const { now } = useShared();
   const range = recentDays(now);
-  const entries = useLoad(`time:${range.start}`, (api) => api.time(range))?.entries ?? [];
-  return { range, entries };
+  return { range, entries: useTime(range) };
 }
 
 /** Asks once more, since nothing brings a deleted record back. */
@@ -144,11 +177,12 @@ export const Figure = ({ name, value }: { name: string; value: string }) => (
   </div>
 );
 
-/** The heading of a page, or of one thing on it with the way back. */
-export function PageHead({ title, back, children }: { title: string; back?: [to: string, name: string]; children?: ReactNode }) {
+/** The heading of a page, or of one thing on it with the way back. `hint` says what the page is for. */
+export function PageHead(props: { title: string; hint?: ReactNode; back?: [to: string, name: string]; children?: ReactNode }) {
+  const { title, hint, back, children } = props;
   return (
     <div className="page-head">
-      <h1>{title}</h1>
+      {hint ? <Heading level="h1" title={title} hint={hint} /> : <h1>{title}</h1>}
       <div className="group">
         {back && <To to={back[0]}>{back[1]}</To>}
         {children}

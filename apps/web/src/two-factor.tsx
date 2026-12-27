@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { encode } from "uqr";
 import type { Api, Me } from "./api.js";
 import { CodeField } from "./sign-in.js";
-import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
+import { CopyText, Dialog, fieldsOf, Heading, Problem, useAction } from "./ui.js";
 
 type Open =
   | { step: "password" | "off" | "codes" }
@@ -33,7 +33,7 @@ export function TwoFactorCard({ api, me, onMe, onFail }: { api: Api; me: Me; onM
 
   return (
     <section className="card">
-      <h2>Two-factor sign-in</h2>
+      <Heading title="Two-factor sign-in" hint="It works with any authenticator app, such as 1Password, Google Authenticator, or Apple Passwords." />
       {me.twoFactor ? (
         <>
           <p>
@@ -53,10 +53,7 @@ export function TwoFactorCard({ api, me, onMe, onFail }: { api: Api; me: Me; onM
         </>
       ) : (
         <>
-          <p>
-            Off. Turn it on to need a code from your phone as well as your password. It works with any authenticator app,
-            such as 1Password, Google Authenticator, or Apple Passwords.
-          </p>
+          <p className="muted">Off. Turn it on to need a code from your phone as well as your password.</p>
           <button onClick={() => setOpen({ step: "password" })}>Turn on</button>
         </>
       )}

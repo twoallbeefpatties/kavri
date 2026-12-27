@@ -285,6 +285,8 @@ Agent time has its own section and total.
 
 **Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Every entry** can be searched, and the ones you select can be given a project, task, or work type together. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
 
+Click a row in **Reports**, **Dashboards**, or an opened week in **Review** to see the entries behind its number. An entry of yours opens its day in the timesheet with that entry marked, and going back returns to the same numbers.
+
 ## Projects and tasks
 
 All of this is optional, and time never needs a project. Hide pages you do not use in **Settings**, under **Sidebar**.
@@ -306,6 +308,8 @@ When it is on, each person submits a week of their accepted time on that project
 ## Look
 
 **Settings** sets a light or dark theme, or matches your system. It also sets the color of buttons and highlights, and which pages the sidebar shows. The button at the top of the sidebar collapses it to icons. These choices stay in the browser you set them in.
+
+**Settings → Calendar** sets the day your week starts on, and whether the timesheet shows a full week or a work week, Monday to Friday. A weekend day with time still shows in a work week, so nothing is left out of a total. This also stays in your browser. Dashboards, Forecast, and weeks sent for review always go from Monday, so they are the same for everyone.
 
 On a phone, the timesheet is a simple screen: start, switch, and stop a timer, add time or a note, and fix today's time. **Full site** opens everything else, and the phone remembers that. To go back, open the menu under your initials and choose **Simple timer**. Kavri needs a connection there, and says so if a tap did not reach the server.
 

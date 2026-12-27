@@ -13,6 +13,7 @@ import {
   periodOf,
   PERIODS,
   linkRowsOf,
+  listedOf,
   NO_FILTER,
   NO_LINK,
   rowsOf,
@@ -24,8 +25,9 @@ import {
   type ReportRow,
 } from "./report.js";
 import { dayOf, shiftDay } from "./day.js";
+import { DrillRow, entryPlace } from "./drill.js";
 import { LinkText } from "./links.js";
-import { To, useShared } from "./shared.js";
+import { To, useRemembered, useShared } from "./shared.js";
 import { choicesOf } from "./work.js";
 import { liveItems } from "./week.js";
 
@@ -48,14 +50,14 @@ const MAX_DAYS = 731;
 /** `week` is a day of the week whose written summary should open, such as from the timesheet. */
 export function ReportsPage({ week = "" }: { week?: string }) {
   const asked = /^\d{4}-\d{2}-\d{2}$/.test(week);
-  const { api, now, stamp, onFail, catalog } = useShared();
-  const [kind, setKind] = useState<Kind>("week");
-  const [date, setDate] = useState(() => (asked ? dayOf(week) : new Date()));
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [who, setWho] = useState<"person" | "agent">("person");
-  const [tab, setTab] = useState<Tab>(asked ? "summary" : "key");
-  const [filter, setFilter] = useState(NO_FILTER);
+  const { api, now, firstDay, stamp, onFail, catalog } = useShared();
+  const [kind, setKind] = useRemembered<Kind>("kind", "week");
+  const [date, setDate] = useRemembered("date", () => (asked ? dayOf(week) : new Date()));
+  const [from, setFrom] = useRemembered("from", "");
+  const [to, setTo] = useRemembered("to", "");
+  const [who, setWho] = useRemembered<"person" | "agent">("who", "person");
+  const [tab, setTab] = useRemembered<Tab>("tab", asked ? "summary" : "key");
+  const [filter, setFilter] = useRemembered("filter", NO_FILTER);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [loaded, setLoaded] = useState<Range & { review: Review }>();
   const latest = useRef(0);
@@ -63,7 +65,7 @@ export function ReportsPage({ week = "" }: { week?: string }) {
   const custom = kind === "custom";
   const { start, end } = custom
     ? { start: dayOf(from).getTime(), end: shiftDay(dayOf(to), 1).getTime() }
-    : periodOf(kind, date);
+    : periodOf(kind, date, firstDay);
   const mistake = !custom
     ? ""
     : !(end > start)
@@ -110,7 +112,7 @@ export function ReportsPage({ week = "" }: { week?: string }) {
     setKind(next);
   }
   function step(by: number) {
-    if (!custom) setDate(new Date(periodOf(kind, date, by).start));
+    if (!custom) setDate(new Date(periodOf(kind, date, firstDay, by).start));
   }
   function save() {
     // The mark at the start tells Excel that names are UTF-8.
@@ -271,10 +273,10 @@ export function ReportsPage({ week = "" }: { week?: string }) {
               })}
             />
           ) : (
-            <Summary rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab, catalog) : linkRowsOf(parts, tab, catalog)} sum={sum} />
+            <Summary key={tab} by={tab} rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab, catalog) : linkRowsOf(parts, tab, catalog)} sum={sum} />
           )}
           {tab in { client: 1, project: 1, task: 1 } && sum.toReview > 0 && (
-            <p className="muted footnote">Time to accept is placed by what it is probably for. You decide when you accept it.</p>
+            <p className="muted footnote">Time to accept is placed by what it is probably for.</p>
           )}
           {review.rejected > 0 && (
             <p className="muted footnote">
@@ -328,13 +330,16 @@ function FilterBar({ filter, onChange, parts }: { filter: Filter; onChange: (fil
   );
 }
 
-function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; toReview: number; total: number; amount: number } }) {
+function Summary({ by, rows, sum }: { by: Tab; rows: ReportRow[]; sum: { accepted: number; toReview: number; total: number; amount: number } }) {
   const most = Math.max(...rows.map((row) => row.total));
   const width = (time: number) => ({ width: `${(time / most) * 100}%` });
   // With nothing to accept, the two columns would only repeat the time.
   const waits = sum.toReview > 0;
   const { currency } = useShared().catalog;
   const paid = sum.amount > 0;
+  const columns = 3 + (waits ? 2 : 0) + (paid ? 1 : 0);
+  /** Beside other branches of the same repo, a row without one would look like a mistake. */
+  const branchOf = (row: ReportRow) => row.branch ?? (rows.some(({ key, branch }) => key === row.key && branch) ? "No branch" : "");
   return (
     <div className="scroll framed">
       <table className="report">
@@ -350,11 +355,19 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id}>
-              <th scope="row">
-                {row.to ? <To to={row.to}>{row.key}</To> : shortKey(row.key)}
-                {row.branch && <span className="part">{row.branch}</span>}
-              </th>
+            <DrillRow
+              key={row.id}
+              id={`${by} ${row.id}`}
+              name={[shortKey(row.key), branchOf(row)].filter(Boolean).join(", ")}
+              title={
+                <>
+                  {row.to ? <To to={row.to}>{row.key}</To> : shortKey(row.key)}
+                  {branchOf(row) && <span className="part">{branchOf(row)}</span>}
+                </>
+              }
+              entries={listedOf(row.parts)}
+              columns={columns}
+            >
               <td>
                 <strong>{formatDuration(row.total)}</strong>
               </td>
@@ -371,7 +384,7 @@ function Summary({ rows, sum }: { rows: ReportRow[]; sum: { accepted: number; to
               {waits && <td>{formatDuration(row.accepted)}</td>}
               {waits && <td>{formatDuration(row.toReview)}</td>}
               {paid && <td>{row.amount > 0 && moneyText(row.amount, currency)}</td>}
-            </tr>
+            </DrillRow>
           ))}
         </tbody>
         <tfoot>
@@ -507,7 +520,9 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
                         </span>
                       </span>
                     </th>
-                    <td>{timesOf(part)}</td>
+                    <td>
+                      <To to={entryPlace({ id, day })}>{timesOf(part)}</To>
+                    </td>
                     <td>{isWaiting(part.item) ? "To accept" : "Accepted"}</td>
                     <td>{formatDuration(part.end - part.start)}</td>
                     {paid && money(amountOf(part, catalog))}

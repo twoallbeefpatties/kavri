@@ -1,10 +1,11 @@
-import { formatDuration } from "@kavri/core";
-import { useState } from "react";
-import { WhoseTime } from "./clients.js";
+import { formatDuration, type Range } from "@kavri/core";
+import { useWhoseTime } from "./clients.js";
+import { DrillRow } from "./drill.js";
 import { fullDate } from "./format.js";
-import { Figure, Meter, Missing, PageHead, Table, To, useLoad, useShared } from "./shared.js";
+import { listedIn } from "./report.js";
+import { Figure, Meter, Missing, PageHead, Table, To, useLoad, useRemembered, useShared, useTime } from "./shared.js";
 import { TaskTable } from "./tasks.js";
-import { addDays, find, mondayText, nameOf, timeBy, timeIn, weekRange } from "./work.js";
+import { addDays, find, mondayText, nameOf, timeBy, timeIn, weekRange, type SharedEntry } from "./work.js";
 
 const HOUR = 3_600_000;
 
@@ -12,7 +13,7 @@ function useWeek(monday: string) {
   const range = weekRange(monday);
   return {
     range,
-    entries: useLoad(`time:${monday}`, (api) => api.time(range))?.entries ?? [],
+    entries: useTime(range),
     plans: useLoad(`plans:${monday}`, (api) => api.plans(monday, monday)),
   };
 }
@@ -27,7 +28,7 @@ export function DashboardsPage({ item }: { item: string }) {
 function useWeekStepper() {
   const { now } = useShared();
   const thisWeek = mondayText(new Date(now));
-  const [monday, setMonday] = useState(thisWeek);
+  const [monday, setMonday] = useRemembered("monday", thisWeek);
   const { start, end } = weekRange(monday);
   const stepper = (
     <div className="stepper" role="group" aria-label="Week">
@@ -56,11 +57,12 @@ function Overview() {
   const ownHours = find(people, me.id)?.weeklyHours ?? 0;
   const most = Math.max(...byPerson.values());
   const total = timeIn(entries, range);
+  const whose = useWhoseTime("one week, without what you still have to accept");
   const projects = timeBy(entries, range, (entry) => entry.projectId);
   const clientOf = (projectId?: string) => find(catalog.projects, projectId)?.clientId ?? undefined;
   return (
     <>
-      <PageHead title="Dashboards">{stepper}</PageHead>
+      <PageHead title="Dashboards" hint={whose}>{stepper}</PageHead>
       <div className="card figures">
         <Figure name="Accepted time" value={formatDuration(total)} />
         <Figure name="Your own" value={`${formatDuration(own)} of ${ownHours}h`} />
@@ -71,19 +73,23 @@ function Overview() {
         <p className="empty">There is no accepted time in this week.</p>
       ) : (
         <div className="two-up">
-          <Shares title="By project" none="No project" to="projects" list={catalog.projects} times={projects} />
+          <Shares title="By project" none="No project" to="projects" list={catalog.projects} entries={entries} range={range} keyOf={(entry) => entry.projectId} />
           <Shares
             title="By client"
             none="No client"
             to="clients"
             list={catalog.clients}
-            times={timeBy(entries, range, (entry) => clientOf(entry.projectId))}
+            entries={entries}
+            range={range}
+            keyOf={(entry) => clientOf(entry.projectId)}
           />
           <Shares
             title="By work type"
             none="No work type"
             list={catalog.workTypes}
-            times={timeBy(entries, range, (entry) => entry.workTypeId)}
+            entries={entries}
+            range={range}
+            keyOf={(entry) => entry.workTypeId}
           />
           {reviews && people.length > 1 && (
             <section>
@@ -92,10 +98,14 @@ function Overview() {
                 {people.map(({ id, name }) => {
                   const time = byPerson.get(id);
                   return (
-                    <tr key={id}>
-                      <th scope="row">
-                        <To to={`dashboards/${id}`}>{name}</To>
-                      </th>
+                    <DrillRow
+                      key={id}
+                      id={`person ${id}`}
+                      name={name}
+                      title={<To to={`dashboards/${id}`}>{name}</To>}
+                      entries={listedIn(entries.filter((entry) => entry.personId === id), range)}
+                      columns={3}
+                    >
                       <td>
                         {time === undefined ? (
                           <span className="muted">Nothing submitted</span>
@@ -104,7 +114,7 @@ function Overview() {
                         )}
                       </td>
                       <td>{time === undefined ? "–" : formatDuration(time)}</td>
-                    </tr>
+                    </DrillRow>
                   );
                 })}
               </Table>
@@ -112,7 +122,6 @@ function Overview() {
           )}
         </div>
       )}
-      <WhoseTime period="one week, and only what was accepted" />
     </>
   );
 }
@@ -122,23 +131,33 @@ function Shares(props: {
   none: string;
   to?: string;
   list: readonly { id: string; name: string }[];
-  times: { key: string | undefined; time: number }[];
+  entries: readonly SharedEntry[];
+  range: Range;
+  keyOf: (entry: SharedEntry) => string | undefined;
 }) {
-  const most = Math.max(...props.times.map(({ time }) => time));
+  const { entries, range, keyOf } = props;
+  const times = timeBy(entries, range, keyOf);
+  const most = Math.max(...times.map(({ time }) => time));
   return (
     <section>
       <h2>{props.title}</h2>
       <Table plain head={["Name", "Compared", "Time"]}>
-        {props.times.map(({ key, time }) => {
+        {times.map(({ key, time }) => {
           const name = nameOf(props.list, key) || props.none;
           return (
-            <tr key={key ?? ""}>
-              <th scope="row">{key && props.to ? <To to={`${props.to}/${key}`}>{name}</To> : name}</th>
+            <DrillRow
+              key={key ?? ""}
+              id={`${props.title} ${key ?? ""}`}
+              name={name}
+              title={key && props.to ? <To to={`${props.to}/${key}`}>{name}</To> : name}
+              entries={listedIn(entries.filter((entry) => keyOf(entry) === key), range)}
+              columns={3}
+            >
               <td>
                 <Meter part={time / most} />
               </td>
               <td>{formatDuration(time)}</td>
-            </tr>
+            </DrillRow>
           );
         })}
       </Table>
@@ -160,7 +179,11 @@ function Person({ id }: { id: string }) {
   const tasks = catalog.tasks.filter((task) => task.personId === id && !task.archived);
   return (
     <>
-      <PageHead title={nameOf(catalog.people, id)} back={["dashboards", "All dashboards"]}>
+      <PageHead
+        title={nameOf(catalog.people, id)}
+        hint={person && id !== me.id && "You see only time they submitted on projects that need review."}
+        back={["dashboards", "All dashboards"]}
+      >
         {person && stepper}
       </PageHead>
       {plans && !person && <p className="muted">You see {nameOf(catalog.people, id)}'s tasks. Their time is their own.</p>}
@@ -170,7 +193,6 @@ function Person({ id }: { id: string }) {
             <Figure name="Accepted time" value={formatDuration(timeIn(own, range))} />
             <Figure name="Planned" value={`${planned.reduce((sum, plan) => sum + plan.hours, 0)}h of ${person.weeklyHours}h`} />
           </div>
-          {id !== me.id && <p className="muted">You see only time they submitted on projects that need review.</p>}
         </>
       )}
       <h2>Tasks</h2>
@@ -183,13 +205,17 @@ function Person({ id }: { id: string }) {
           ) : (
             <Table stack head={["Project", "Time", "Planned"]}>
               {projects.map((project) => (
-                <tr key={project.id}>
-                  <th scope="row">
-                    <To to={`projects/${project.id}`}>{project.name}</To>
-                  </th>
+                <DrillRow
+                  key={project.id}
+                  id={project.id}
+                  name={project.name}
+                  title={<To to={`projects/${project.id}`}>{project.name}</To>}
+                  entries={listedIn(own.filter((entry) => entry.projectId === project.id), range)}
+                  columns={3}
+                >
                   <td>{formatDuration(times.get(project.id) ?? 0)}</td>
                   <td>{hoursOn(project.id)}h</td>
-                </tr>
+                </DrillRow>
               ))}
             </Table>
           )}

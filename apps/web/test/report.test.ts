@@ -8,6 +8,8 @@ import {
   headlineOf,
   joinReviews,
   linkRowsOf,
+  listedIn,
+  listedOf,
   NO_FILTER,
   NO_LINK,
   partsOf,
@@ -40,16 +42,16 @@ describe("periods", () => {
     for (const kind of ["week", "month", "quarter", "year"] satisfies PeriodKind[])
       for (let month = 0; month < 12; month++) {
         const date = new Date(2026, month, 31, 12);
-        const period = periodOf(kind, date);
+        const period = periodOf(kind, date, 1);
         expect(period.start).toBeLessThanOrEqual(date.getTime());
         expect(period.end).toBeGreaterThan(date.getTime());
-        expect(periodOf(kind, date, 1).start).toBe(period.end);
-        expect(periodOf(kind, date, -1).end).toBe(period.start);
+        expect(periodOf(kind, date, 1, 1).start).toBe(period.end);
+        expect(periodOf(kind, date, 1, -1).end).toBe(period.start);
       }
   });
 
   it("split into ranges the server accepts, with nothing left out", () => {
-    const year = periodOf("year", new Date(2028, 5, 1));
+    const year = periodOf("year", new Date(2028, 5, 1), 1);
     const chunks = chunksOf(year);
     expect(chunks[0]!.start).toBe(year.start);
     expect(chunks.at(-1)!.end).toBe(year.end);
@@ -92,6 +94,43 @@ describe("report rows", () => {
   });
 });
 
+describe("the entries behind a number", () => {
+  const week = { start: at(21, 0), end: at(28, 0) };
+  const time = (list: { start: number; end: number }[]) => list.reduce((sum, { start, end }) => sum + end - start, 0);
+
+  it("add up to each row, and to nothing else", () => {
+    const branch = (name: string) => ({ context: { key: "app", branch: name } });
+    const parts = partsOf(
+      [
+        item(at(21, 23), at(22, 1), "app", branch("main")),
+        item(at(22, 9), at(22, 9, 2), "app"),
+        item(at(22, 10), at(22, 11), "app", { status: "draft", source: "activity", toAccept: true, projectId: "p" }),
+        item(at(22, 12), at(22, 13), "app", { actor: { type: "agent", id: "claude" } }),
+        item(at(22, 14), at(22, 15), "app", { status: "deleted" }),
+      ],
+      week,
+    );
+    for (const row of [...rowsOf(parts, "key"), ...rowsOf(parts, "branch"), ...linkRowsOf(parts, "project", NOTHING)]) {
+      expect(time(listedOf(row.parts))).toBe(row.total);
+    }
+    expect(listedOf(rowsOf(parts, "branch")[0]!.parts)).toEqual([
+      { id: `app${at(22, 9)}`, day: at(22, 0), key: "app", start: at(22, 9), end: at(22, 9, 2) },
+      { id: `app${at(22, 10)}`, day: at(22, 0), key: "app", projectId: "p", toAccept: true, start: at(22, 10), end: at(22, 11) },
+      { id: `app${at(22, 12)}`, day: at(22, 0), key: "app", agent: "claude", start: at(22, 12), end: at(22, 13) },
+    ]);
+  });
+
+  it("are cut at midnight and at the edges, in order", () => {
+    const entry = (id: string, start: number, end: number) => ({ id, personId: "me", key: "app", start, end });
+    const listed = listedIn([entry("late", at(27, 23), at(28, 2)), entry("night", at(21, 23), at(22, 1)), entry("before", at(20, 9), at(20, 10))], week);
+    expect(listed.map(({ id, day, start, end }) => [id, day, start, end])).toEqual([
+      ["night", at(21, 0), at(21, 23), at(22, 0)],
+      ["night", at(22, 0), at(22, 0), at(22, 1)],
+      ["late", at(27, 0), at(27, 23), at(28, 0)],
+    ]);
+  });
+});
+
 it("exports time for a spreadsheet, without formulas", () => {
   const context = { key: 'Call, "Ann"', branch: "=HYPERLINK(1)" };
   const parts = partsOf([item(at(21, 23, 30), at(22, 0, 15), undefined, { context })], {
@@ -112,7 +151,7 @@ it("writes a summary by project, with commits where their work is", () => {
     projects: [{ id: "p", clientId: "c", name: "Booking", prefix: "BOOK", repos: ["github.com/h/booking"], needsReview: false, membersOnly: false, memberIds: [], rates: [], archived: false }],
     tasks: [{ id: "t", key: "BOOK-1", projectId: "p", personId: null, name: "Reminders", column: "doing" as const, issue: null, archived: false }],
   };
-  const range = periodOf("week", new Date(2026, 11, 21));
+  const range = periodOf("week", new Date(2026, 11, 21), 1);
   const parts = partsOf(
     [
       item(at(21, 9), at(21, 12), "github.com/h/booking", { projectId: "p", taskId: "t" }),
@@ -160,7 +199,7 @@ describe("with rates and links", () => {
       { id: "x", name: "Travel", billable: false, archived: false },
     ],
   };
-  const range = periodOf("week", new Date(2026, 11, 21));
+  const range = periodOf("week", new Date(2026, 11, 21), 1);
   const parts = partsOf(
     [
       // Crosses midnight into the day the new rate starts.

@@ -16,7 +16,7 @@ import {
   type Timer,
   type WorkContext,
 } from "@kavri/core";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDismiss } from "./ui.js";
 import type { ProjectReview } from "./work.js";
 import { gapChoices, joins, linesOf, openMeetings, type Line, type OpenMeeting } from "./day.js";
@@ -39,6 +39,8 @@ export interface DayListProps {
   stops: readonly Stop[];
   running: readonly Timer[];
   selected: ReadonlySet<string>;
+  /** The entry another page led to, as its ID is written in the address. */
+  marked: string;
   /** The review that time is part of, which keeps it from changing. */
   reviewOf: (item: Item) => ProjectReview | undefined;
   busy: boolean;
@@ -345,9 +347,14 @@ function MoreMenu({ name, busy, choices }: { name: string; busy: boolean; choice
 /** Shorter time than this is not worth cutting in two. */
 const MIN_SPLIT_MS = 2 * 60_000;
 
-function Row({ item, above, day, tones, stops, busy, selected, reviewOf, ...on }: DayListProps & { item: Item; above: Item | undefined }) {
+function Row({ item, above, day, tones, stops, busy, selected, marked, reviewOf, ...on }: DayListProps & { item: Item; above: Item | undefined }) {
   const times = timesOf(item);
   const name = `${shortKey(item.context.key)}, ${times}`;
+  const isMarked = encodeURIComponent(item.id) === marked;
+  const box = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (isMarked) box.current?.scrollIntoView({ block: "center" });
+  }, [isMarked]);
   const review = reviewOf(item);
   const fixed = review && item.status === "accepted";
   const crossesMidnight = item.start < day.start || item.end > day.end;
@@ -376,7 +383,7 @@ function Row({ item, above, day, tones, stops, busy, selected, reviewOf, ...on }
           ? `✓ ${review.status === "reviewed" ? "Reviewed" : "In review"}`
           : "✓ Accepted";
   return (
-    <li className={`item ${item.status === "draft" && !isWaiting(item) ? "accepted" : item.status}`}>
+    <li ref={box} aria-current={isMarked || undefined} className={`item ${item.status === "draft" && !isWaiting(item) ? "accepted" : item.status}`}>
       {item.status === "deleted" ? (
         <span />
       ) : (

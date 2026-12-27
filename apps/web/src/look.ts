@@ -1,4 +1,5 @@
 import { formatDuration, LONG_MS } from "@kavri/core";
+import { MONDAY } from "./week.js";
 
 /** How the page looks and what the sidebar shows. Kept in this browser. */
 interface Page {
@@ -57,6 +58,10 @@ export interface Look {
   starred: PageId[];
   /** The sidebar shows only icons. Phones ignore it. */
   collapsed: boolean;
+  /** The day a week starts on, as `getDay` counts, so Sunday is 0. */
+  firstDay: number;
+  /** The timesheet leaves out weekend days without time. */
+  workWeek: boolean;
 }
 
 const MINT = "#2cc5a7";
@@ -69,6 +74,8 @@ export const DEFAULT_LOOK: Look = {
   hidden: [],
   starred: [],
   collapsed: false,
+  firstDay: MONDAY,
+  workWeek: false,
 };
 
 export const SWATCHES: readonly (readonly [string, string])[] = [
@@ -109,6 +116,8 @@ export function parseLook(saved: string | null): Look {
     hidden: pages(look.hidden),
     starred: pages(look.starred),
     collapsed: look.collapsed === true,
+    firstDay: [0, 1, 2, 3, 4, 5, 6].includes(look.firstDay as number) ? (look.firstDay as number) : DEFAULT_LOOK.firstDay,
+    workWeek: look.workWeek === true,
   };
 }
 
@@ -165,9 +174,12 @@ export function contrast(a: string, b: string): number {
 
 const WHITE = "#ffffff";
 const BLACK = "#000000";
-/** Backgrounds that colored text and outlines have to stand out from. */
-export const LIGHT_PAGE = "#ffffff";
-export const DARK_PAGE = "#1a1b1a";
+/**
+ * Backgrounds that colored text and outlines have to stand out from. Of the page and the cards on it, these are the
+ * harder one in each theme: `--page` when light, `--surface` when dark. Keep them the same as in style.css.
+ */
+export const LIGHT_PAGE = "#f6f7f6";
+export const DARK_PAGE = "#1c1f1d";
 
 /** White or black, whichever can be read on this color. White wins when both can. */
 export function textOn(color: string): string {

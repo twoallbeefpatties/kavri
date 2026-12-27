@@ -18,6 +18,13 @@ import {
 } from "../src/look.js";
 
 describe("a saved look", () => {
+  it("keeps the first day of a week only if there is such a day", () => {
+    const firstDay = (value: unknown) => parseLook(JSON.stringify({ firstDay: value })).firstDay;
+    expect([0, 6, 7, -1, "0", null].map(firstDay)).toEqual([0, 6, 1, 1, 1, 1]);
+    expect(parseLook(JSON.stringify({ workWeek: true })).workWeek).toBe(true);
+    expect(parseLook("{}").workWeek).toBe(false);
+  });
+
   it("falls back when it is missing or broken", () => {
     for (const saved of [null, "", "{", "null", "3", "[]", "{}"]) expect(parseLook(saved)).toEqual(DEFAULT_LOOK);
   });

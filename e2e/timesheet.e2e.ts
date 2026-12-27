@@ -183,3 +183,40 @@ test("a short entry in the calendar is as tall as its time, and never covers the
   // The shortest are drawn a little taller, or there would be nothing to see.
   for (const [index, { bottom }] of boxes.slice(0, -1).entries()) expect(bottom).toBeLessThanOrEqual(boxes[index + 1]!.top + 3);
 });
+
+test("a week can start on Sunday, and still sends whole weeks from Monday for review", async ({ page, open, server }) => {
+  await open("settings/calendar");
+  await page.getByLabel("Week starts on").selectOption("Sunday");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/wk-settings.png` });
+  await open("timesheet");
+  const days = page.locator(".day-head");
+  await expect(days).toHaveCount(7);
+  await expect(days.first()).toContainText("Sun 4");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/wk-sunday.png` });
+
+  await page.getByRole("button", { name: "Accept all" }).click();
+  const bar = page.locator(".review-bar");
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toContainText("Week of Jan 5 – 11, 2026");
+  await bar.getByRole("button", { name: "Submit for review" }).click();
+  await expect(bar).toContainText("is waiting for review");
+  const { reviews } = await (await page.request.get(`${server.url}/v1/reviews?from=2025-12-29&to=${MONDAY}`)).json();
+  expect(reviews).toEqual([expect.objectContaining({ week: MONDAY, start: at(MONDAY, "00:00"), end: at("2026-01-12", "00:00") })]);
+
+  await open("reports");
+  await expect(page.locator(".stepper")).toContainText("Jan 4 – 10, 2026");
+});
+
+test("a work week leaves out the weekend, but not the day that is open", async ({ page, open }) => {
+  await open("settings/calendar");
+  await page.getByRole("button", { name: "Work week" }).click();
+  await open("timesheet");
+  await expect(page.locator(".day-head")).toHaveCount(5);
+  await expect(page.locator(".day-head").last()).toContainText("Fri 9");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/wk-work.png` });
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(page.getByRole("columnheader")).toHaveCount(7);
+  await open("timesheet/2026-01-04");
+  await expect(page.locator(".strip .days button")).toHaveCount(6);
+  await expect(page.locator(".strip .days button[aria-pressed=true]")).toContainText("Sun 4");
+});

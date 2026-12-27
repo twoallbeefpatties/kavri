@@ -337,7 +337,7 @@ Entries record whether a person or an agent did the work, and agent runs link to
 
 ## Web app plan
 
-The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, and colors. Mint is the default color. The sidebar is Kavri’s own: the timer under the logo, grouped pages with Settings under Manage, and a button that collapses it to icons.
+The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, and colors. Mint is the default color. The sidebar is Kavri’s own: the timer under the logo, grouped pages with Settings under Manage, and a button that collapses it to icons. Help that is not needed each time opens from a small button beside a heading or a field, by pointer, keyboard, or tap. Warnings and anything that cannot be undone are always in plain sight. Each person chooses, in their browser, the day a week starts on in the Timesheet and Reports, and whether the Timesheet shows a full week or a work week.
 
 | Stage | Pages | Starts |
 | --- | --- | --- |
@@ -435,10 +435,12 @@ A repo is named after its git remote, or its folder without one. The name change
 | Clients | A client opens its projects and their time |
 | Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |
-| Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page. Every entry can be found and changed there |
-| Dashboards | A project opens its page. A person opens their time, tasks, and plans |
+| Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page. Every entry can be found and changed there. A row opens the entries behind it |
+| Dashboards | A row opens the entries behind it. A project opens its page. A person opens their time, tasks, and plans |
 | Forecast | A person and their projects open |
-| Review | A submitted week opens its time by task and day, with the person and project |
+| Review | A submitted week opens its time by task and day, with the person and project. A row opens the entries behind it |
+
+An entry in Reports, Dashboards, or Review opens its day in the Timesheet, with that entry marked. Only your own does, and your agents'. Going back returns to the same numbers.
 
 Links on screen follow permissions: a name the person may not open is plain text or hidden.
 

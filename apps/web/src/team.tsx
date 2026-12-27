@@ -3,7 +3,7 @@ import { RefusedError, type Person, type PersonChange } from "./api.js";
 import { dateAndClock, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, Missing, PageHead, Table, To, useChange, useLoad, useShared } from "./shared.js";
-import { CopyText, Dialog, fieldsOf, Problem } from "./ui.js";
+import { CopyText, Dialog, fieldsOf, Heading, Problem } from "./ui.js";
 import { roleName } from "./work.js";
 
 const STATUS = { invited: "Invited", active: "Active", disabled: "Turned off" };
@@ -43,12 +43,29 @@ function People() {
 
   return (
     <>
-      <PageHead title="Team">
+      <PageHead
+        title="Team"
+        hint={
+          <>
+            <span className="line">
+              Everyone has their own time and devices. Owners and admins see someone's time only once they submit it on a project that needs review.
+            </span>
+            <span className="line">
+              <strong>User:</strong> tracks their own time.
+            </span>
+            <span className="line">
+              <strong>Admin:</strong> also manages users, clients, projects, and plans, and reviews time.
+            </span>
+            <span className="line">
+              <strong>Owner:</strong> also manages admins, other owners, and the server itself.
+            </span>
+          </>
+        }
+      >
         <button className="primary" onClick={() => setAdding(true)}>
           <Icon name="add" /> Add person
         </button>
       </PageHead>
-      <p className="intro">Everyone has their own time and devices. Owners and admins see someone's time only once they submit it on a project that needs review.</p>
       {people && people.length >= SEARCH_FROM && (
         <div className="board-bar" role="search">
           <input type="search" aria-label="Find people" placeholder="Name, email, or role…" value={text} maxLength={200} onChange={(event) => setText(event.target.value)} />
@@ -80,14 +97,6 @@ function People() {
           ))}
         </Table>
       )}
-      <dl className="roles">
-        <dt>User</dt>
-        <dd>Tracks their own time.</dd>
-        <dt>Admin</dt>
-        <dd>Also manages users, clients, projects, and plans, and reviews time.</dd>
-        <dt>Owner</dt>
-        <dd>Also manages admins, other owners, and the server itself.</dd>
-      </dl>
       {changes && changes.length > 0 && (
         <details>
           <summary>What was changed ({changes.length})</summary>
@@ -224,11 +233,8 @@ function PersonPage({ id }: { id: string }) {
       {mayChange && <AccountCard person={person} />}
       {mayChange && (
         <section className="card">
-          <h2>Signing in</h2>
-          <p className="muted">
-            {status === "invited" ? "They have not chosen a password yet." : `Two-factor is ${person.twoFactor ? "on" : "off"}.`} You never see
-            their password. They choose it with a link that you send them.
-          </p>
+          <Heading title="Signing in" hint="You never see their password. They choose it with a link that you send them." />
+          <p className="muted">{status === "invited" ? "They have not chosen a password yet." : `Two-factor is ${person.twoFactor ? "on" : "off"}.`}</p>
           <div className="buttons">
             {status !== "disabled" && (
               <button disabled={busy} onClick={() => change(async () => setLink(await api.newLink(id)))}>

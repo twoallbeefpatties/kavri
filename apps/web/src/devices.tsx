@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Api, Device } from "./api.js";
 import { agoText, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
-import { Table } from "./shared.js";
+import { PageHead, Table } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 type For = "vscode" | "device" | "agent";
@@ -28,29 +28,17 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
 
   return (
     <>
-      <div className="page-head">
-        <h1>Devices</h1>
+      <PageHead
+        title="Devices"
+        hint="VS Code, the command line, and the browser extension each need their own device. This web app needs none. A script can use a device's token too."
+      >
         <button className="primary" onClick={() => {
             setWhat("vscode");
             setOpen({ kind: "add" });
           }}>
           <Icon name="add" /> Add device
         </button>
-      </div>
-      <p className="intro">
-        VS Code, the command line, and the browser extension each need their own device. This web app needs none. A script
-        can use a device's token too: see the <a href="/docs/" target="_blank" rel="noreferrer">API docs</a>.
-        {release && (
-          <>
-            {" "}
-            All of them are on{" "}
-            <a href={releasePage(release)} target="_blank" rel="noreferrer">
-              the page of version {release}
-            </a>
-            , which matches this server.
-          </>
-        )}
-      </p>
+      </PageHead>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
       {devices?.length === 0 && <p className="empty">No devices yet. Add one to start recording time.</p>}
@@ -80,6 +68,23 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
               ))}
         </Table>
       )}
+
+      <p className="muted footnote">
+        {release && (
+          <>
+            Get the extensions and the <code>kavri</code> command from{" "}
+            <a href={releasePage(release)} target="_blank" rel="noreferrer">
+              the page of version {release}
+            </a>
+            .{" "}
+          </>
+        )}
+        For scripts, see the{" "}
+        <a href="/docs/" target="_blank" rel="noreferrer">
+          API docs
+        </a>
+        .
+      </p>
 
       {(open?.kind === "add" || open?.kind === "rename") && (
         <Dialog

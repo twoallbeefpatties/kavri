@@ -1,9 +1,9 @@
 import { formatDuration, isLong, isRecorded, isWaiting, shortKey, total, type Item, type Range } from "@kavri/core";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { clock, hourLabel, shortDay, timesOf } from "./format.js";
 import { useShared } from "./shared.js";
 import { find } from "./work.js";
-import { blocksOf, gridOf, hoursShown, type Block } from "./week.js";
+import { blocksOf, gridOf, hoursShown, isWeekend, type Block } from "./week.js";
 
 const HOUR_PX = 56;
 const MINUTE = 60_000;
@@ -51,7 +51,7 @@ export function Calendar(
 
   return (
     <div className="scroll tall" ref={box}>
-      <div className="calendar">
+      <div className="calendar" style={{ "--days": days.length } as CSSProperties}>
         <div className="corner" />
         {days.map((day) => (
           <DayHead key={day.start} day={day} items={counted} now={now} onOpen={() => props.onOpenDay(day)} />
@@ -74,7 +74,7 @@ export function Calendar(
           const addTop = Math.max(top(last?.to ?? 9) + 3, today ? nowTop + 5 : 0);
           const canAdd = end > start && end <= day.end && addTop + 28 <= height && !(today && live.length > 0);
           return (
-            <div key={day.start} className={index > 4 ? "column weekend" : "column"} style={{ height }}>
+            <div key={day.start} className={isWeekend(day) ? "column weekend" : "column"} style={{ height }}>
               {blocks.map((block) => (
                 <CalendarBlock
                   key={block.item.id}
@@ -148,7 +148,7 @@ export function WeekTable({ days, items, live, tones, now, onOpenDay }: WeekProp
   const rows = gridOf(counted, days);
   const sum = days.reduce((time, day) => time + total(counted, day), 0);
   return (
-    <div className="scroll">
+    <div className="scroll framed">
       <table>
         <thead>
           <tr>
@@ -204,7 +204,7 @@ export function DayStrip(props: WeekProps & { selected: number }) {
   const sum = props.days.reduce((time, day) => time + total(counted, day), 0);
   return (
     <div className="strip">
-      <div className="days">
+      <div className="days" style={{ "--days": props.days.length } as CSSProperties}>
         {props.days.map((day) => (
           <button
             key={day.start}

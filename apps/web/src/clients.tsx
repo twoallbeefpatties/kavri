@@ -4,7 +4,7 @@ import type { RepoMatch } from "./api.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";
 import { TaskForm, TaskTable } from "./tasks.js";
-import { Dialog, fieldsOf, Problem } from "./ui.js";
+import { Dialog, fieldsOf, Hint, Problem } from "./ui.js";
 import { repoFrom } from "./week.js";
 import { choicesOf, find, mondayText, nameOf, rateAt, timeBy, timeIn, type Client, type Project } from "./work.js";
 import { dayRange } from "@kavri/core";
@@ -43,13 +43,9 @@ function Listing<Item extends { id: string; archived: boolean }>(props: {
 }
 
 /** Whose time the numbers on a page hold, since that depends on who is looking. */
-export function WhoseTime({ period }: { period: string }) {
+export function useWhoseTime(period: string) {
   const { reviews } = useShared();
-  return (
-    <p className="muted footnote">
-      Time is for {period}. {reviews ? "It is yours, and what others submitted for review." : "It is only your own."}
-    </p>
-  );
+  return `Time is for ${period}. ${reviews ? "It is yours, and what others submitted for review." : "It is only your own."}`;
 }
 
 /** Save, archive, and delete, which clients and projects share. */
@@ -120,12 +116,13 @@ export function ClientsPage({ item }: { item: string }) {
     const ids = own(client).map(({ id }) => id);
     return formatDuration(timeIn(entries.filter((entry) => ids.includes(entry.projectId ?? "")), range));
   };
+  const whose = useWhoseTime("the last 30 days");
   const client = find(catalog.clients, item);
   if (item && !client) return <Missing to="clients" name="All clients" />;
   if (client) {
     return (
       <>
-        <PageHead title={client.name} back={["clients", "All clients"]}>
+        <PageHead title={client.name} hint={whose} back={["clients", "All clients"]}>
           {manages && <button onClick={() => setEditing(true)}>Edit client</button>}
         </PageHead>
         <p className="muted">
@@ -133,14 +130,13 @@ export function ClientsPage({ item }: { item: string }) {
         </p>
         <h2>Projects</h2>
         <ProjectTable projects={own(client)} />
-        <WhoseTime period="the last 30 days" />
         {editing && <ClientForm client={client} onClose={() => setEditing(false)} />}
       </>
     );
   }
   return (
     <>
-      <PageHead title="Clients">
+      <PageHead title="Clients" hint={whose}>
         {manages && (
           <button className="primary" onClick={() => setEditing(true)}>
             <Icon name="add" /> Add client
@@ -163,7 +159,6 @@ export function ClientsPage({ item }: { item: string }) {
           </>
         )}
       />
-      <WhoseTime period="the last 30 days" />
       {editing && <ClientForm onClose={() => setEditing(false)} />}
     </>
   );
@@ -222,7 +217,10 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
   };
   return (
     <div className="repos">
-      <label htmlFor="project-repo">Repos and labels that belong to it</label>
+      <div className="labeled">
+        <label htmlFor="project-repo">Repos and labels that belong to it</label>
+        <Hint about="repos and labels">Time recorded there belongs to this project, and so does earlier time that has none.</Hint>
+      </div>
       {repos.length > 0 && (
         <ul className="entry-list">
           {repos.map((repo) => (
@@ -255,7 +253,6 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
         </button>
       </div>
       <Problem text={problem} />
-      <p className="muted">Time recorded there belongs to this project, and so does earlier time that has none.</p>
     </div>
   );
 }
@@ -373,16 +370,16 @@ function ProjectForm({ project, repos: given = [], onClose }: { project?: Projec
             )}
           </div>
         )}
-        <label className="check">
-          <input type="checkbox" name="review" defaultChecked={project?.needsReview} />
-          <span>
-            Time needs review
-            <span className="sub">
-              People accept and submit each week of their time here, and an owner or admin looks it over. Left off, recorded time
-              counts by itself.
-            </span>
-          </span>
-        </label>
+        <div className="check-hint">
+          <label className="check">
+            <input type="checkbox" name="review" defaultChecked={project?.needsReview} />
+            <span>Time needs review</span>
+          </label>
+          <Hint about="review">
+            People accept and submit each week of their time here, and an owner or admin looks it over. Left off, recorded time
+            counts by itself.
+          </Hint>
+        </div>
         <RecordButtons kind="projects" record={project} form={form} onClose={onClose} onDeleted={() => (location.hash = "projects")} />
       </form>
     </Dialog>
@@ -445,6 +442,7 @@ function SameRepos({ matches, onMake }: { matches: readonly RepoMatch[]; onMake:
 }
 
 export function ProjectsPage({ item }: { item: string }) {
+  const whose = useWhoseTime("the last 30 days");
   const { catalog, manages, known } = useShared();
   const row = useProjectRow();
   const [open, setOpen] = useState<{ project?: Project; repos?: string[] }>();
@@ -455,7 +453,7 @@ export function ProjectsPage({ item }: { item: string }) {
   if (project) {
     return (
       <>
-        <PageHead title={project.name} back={["projects", "All projects"]}>
+        <PageHead title={project.name} hint={whose} back={["projects", "All projects"]}>
           {manages && <button onClick={() => setOpen({ project })}>Edit project</button>}
         </PageHead>
         <ProjectDetails project={project} />
@@ -468,7 +466,7 @@ export function ProjectsPage({ item }: { item: string }) {
   const loose = known.filter((key) => !taken.has(key) && !matched.has(key));
   return (
     <>
-      <PageHead title="Projects">
+      <PageHead title="Projects" hint={whose}>
         {manages && (
           <button className="primary" onClick={() => setOpen({})}>
             <Icon name="add" /> Add project
@@ -477,7 +475,6 @@ export function ProjectsPage({ item }: { item: string }) {
       </PageHead>
       <SameRepos matches={matches} onMake={(repos) => setOpen({ repos })} />
       <Listing items={catalog.projects} empty="No projects yet." head={PROJECT_HEAD} text={[2]} row={row} />
-      <WhoseTime period="the last 30 days" />
       {manages && loose.length > 0 && (
         <>
           <h2>In no project yet</h2>
@@ -550,7 +547,6 @@ function ProjectDetails({ project }: { project: Project }) {
           ))}
         </Table>
       )}
-      <WhoseTime period="the last 30 days" />
       {adding && <TaskForm projectId={project.id} onClose={() => setAdding(false)} />}
     </>
   );
