@@ -248,6 +248,9 @@ main { min-width: 0; padding: 1.25rem max(1.75rem, calc((100% - 88rem) / 2)) 6re
 .to-review > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.3rem; }
 .gaps > section { margin-top: 1rem; }
 .gaps-line { margin: 0 0 0.9rem; font-size: 0.87rem; }
+.day-time { min-height: 0; padding: 0; border: 0; background: none; font: inherit; }
+.day-time:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 0.2em; }
+.fixes .drill { padding: 0.25rem 1rem; }
 .footnote { margin-top: 0.75rem; font-size: 0.87rem; }
 
 .card { margin-bottom: 1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shade); }

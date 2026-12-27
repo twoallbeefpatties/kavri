@@ -432,7 +432,7 @@ A repo is named after its git remote, or its folder without one. The name change
 
 | Page | Leads to |
 | --- | --- |
-| Timesheet | An entry opens its task and project |
+| Timesheet | An entry opens its task and project. In Week, a row opens the entries behind it and a time opens its day. The line about fixes opens the entries it counts |
 | Clients | A client opens its projects and their time |
 | Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |
@@ -441,7 +441,7 @@ A repo is named after its git remote, or its folder without one. The name change
 | Forecast | A person and their projects open |
 | Review | A submitted week opens its time by task and day, with the person and project. A row opens the entries behind it |
 
-An entry in Reports, Dashboards, or Review opens its day in the Timesheet, with that entry marked. Only your own does, and your agents'. Going back returns to the same numbers.
+An entry in Reports, Dashboards, Review, or Week opens its day in the Timesheet, with that entry marked. Only your own does, and your agents'. Going back returns to the same numbers.
 
 Links on screen follow permissions: a name the person may not open is plain text or hidden.
 

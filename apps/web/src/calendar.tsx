@@ -1,7 +1,9 @@
 import { formatDuration, isLong, isRecorded, isWaiting, shortKey, total, type Item, type Range } from "@kavri/core";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { DrillRow } from "./drill.js";
 import { clock, hourLabel, shortDay, timesOf } from "./format.js";
 import { useShared } from "./shared.js";
+import { listedOf, partsOf } from "./report.js";
 import { find } from "./work.js";
 import { blocksOf, gridOf, hoursShown, isWeekend, type Block } from "./week.js";
 
@@ -143,10 +145,23 @@ function CalendarBlock(props: { block: Block; live: boolean; tone: number; top: 
   );
 }
 
+/** Each row opens the entries behind it, and each time opens its day. */
 export function WeekTable({ days, items, live, tones, now, onOpenDay }: WeekProps) {
   const counted = [...items, ...live];
   const rows = gridOf(counted, days);
   const sum = days.reduce((time, day) => time + total(counted, day), 0);
+  const parts = partsOf(counted, { start: days[0]!.start, end: days.at(-1)!.end });
+  const timeOn = (day: Range, time: number, name: string) => (
+    <td key={day.start} className={time ? "" : "muted"}>
+      {time ? (
+        <button className="day-time" onClick={() => onOpenDay(day)} aria-label={`${formatDuration(time)} on ${shortDay(day.start)}, ${name}`}>
+          {formatDuration(time)}
+        </button>
+      ) : (
+        "–"
+      )}
+    </td>
+  );
   return (
     <div className="scroll framed">
       <table>
@@ -169,28 +184,30 @@ export function WeekTable({ days, items, live, tones, now, onOpenDay }: WeekProp
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.key}>
-              <th scope="row">
-                <span className={`dot tone-${tones.get(row.key) ?? 0}`} />
-                {shortKey(row.key)}
-              </th>
-              {row.days.map((time, index) => (
-                <td key={index} className={time ? "" : "muted"}>
-                  {time ? formatDuration(time) : "–"}
-                </td>
-              ))}
+            <DrillRow
+              key={row.key}
+              id={`week ${row.key}`}
+              name={shortKey(row.key)}
+              title={
+                <>
+                  <span className={`dot tone-${tones.get(row.key) ?? 0}`} />
+                  {shortKey(row.key)}
+                </>
+              }
+              entries={listedOf(parts.filter(({ item }) => item.context.key === row.key))}
+              columns={days.length + 2}
+            >
+              {row.days.map((time, index) => timeOn(days[index]!, time, shortKey(row.key)))}
               <td>
                 <strong>{formatDuration(row.total)}</strong>
               </td>
-            </tr>
+            </DrillRow>
           ))}
         </tbody>
         <tfoot>
           <tr>
             <th scope="row">Total</th>
-            {days.map((day) => (
-              <td key={day.start}>{formatDuration(total(counted, day))}</td>
-            ))}
+            {days.map((day) => timeOn(day, total(counted, day), "all"))}
             <td>{formatDuration(sum)}</td>
           </tr>
         </tfoot>

@@ -42,21 +42,26 @@ const itemNow = () => location.hash.split("/")[1] ?? "";
 /** An entry to point out on the day in the address, as it is written there. */
 const markedNow = () => location.hash.split("/")[2] ?? "";
 
-/** The open page, held in the address so that reload, back, and bookmarks work. */
-export function usePlace(): { place: Place; item: string; marked: string } {
+/**
+ * The open page, held in the address so that reload, back, and bookmarks work. `moves` counts how often the address
+ * was followed, since the same one can be opened again after the page moved on by itself.
+ */
+export function usePlace(): { place: Place; item: string; marked: string; moves: number } {
   const [place, setPlace] = useState(placeNow);
   const [item, setItem] = useState(itemNow);
   const [marked, setMarked] = useState(markedNow);
+  const [moves, setMoves] = useState(0);
   useEffect(() => {
     const follow = () => {
       setPlace(placeNow());
       setItem(itemNow());
       setMarked(markedNow());
+      setMoves((count) => count + 1);
       // Tasks open over the board, which should stay where it was.
       if (placeNow() !== "tasks") window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
-  return { place, item, marked };
+  return { place, item, marked, moves };
 }

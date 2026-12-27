@@ -220,3 +220,46 @@ test("a work week leaves out the weekend, but not the day that is open", async (
   await expect(page.locator(".strip .days button")).toHaveCount(6);
   await expect(page.locator(".strip .days button[aria-pressed=true]")).toContainText("Sun 4");
 });
+
+test("a week opens the entries behind its numbers, and going back finds it open", async ({ page, open, server }) => {
+  const save = (id: string, from: string, to: string, status: "accepted" | "deleted") =>
+    server.store.putEntry(server.me, { id, status, corrected: true, actor: { type: "person" }, context: { key: "Desk" }, start: at(MONDAY, from), end: at(MONDAY, to), timeZone: "UTC" }, [], at(MONDAY, "20:00"));
+  save("kept", "16:00", "17:00", "accepted");
+  save("gone", "18:00", "18:30", "deleted");
+  await open("timesheet");
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  const list = page.getByRole("list", { name: "Entries of me/app" });
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await page.getByRole("button", { name: /^2 of \d+ entries this week needed a fix$/ }).click();
+  const fixes = page.getByRole("list", { name: "Entries of Needed a fix" }).getByRole("listitem");
+  await expect(fixes).toHaveCount(2);
+  await expect(fixes.last()).toContainText("Deleted");
+  await page.mouse.move(0, 0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/week-open.png`, fullPage: true });
+
+  const title = page.getByRole("heading", { name: "Monday, January 5" });
+  const marked = page.locator(".item[aria-current]");
+  await fixes.last().getByRole("link").click();
+  await expect(title).toBeVisible();
+  await expect(marked).toContainText("6:00 PM");
+  await expect(marked).toBeInViewport();
+  await page.goBack();
+  await expect(list).toBeVisible();
+  await expect(fixes).toHaveCount(2);
+  await page.reload();
+  await expect(list).toBeVisible();
+
+  // The same entry opens again after leaving its day by hand.
+  await list.getByRole("link").first().click();
+  await expect(title).toBeVisible();
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await expect(title).toHaveCount(0);
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  await list.getByRole("link").first().click();
+  await expect(title).toBeVisible();
+
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await page.getByRole("button", { name: "6h 00m on Tue 6, me/app" }).click();
+  await expect(page.getByRole("heading", { name: "Tuesday, January 6" })).toBeVisible();
+});

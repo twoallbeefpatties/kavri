@@ -40,6 +40,7 @@ import { dateAndClock, dateText, longDate, timesOf, weekText } from "./format.js
 import { mayOpen, tabTitle, timerText, type Look } from "./look.js";
 import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
+import { Fixes } from "./drill.js";
 import { DevicesPage } from "./devices.js";
 import { ForecastPage } from "./forecast.js";
 import { GapsLine } from "./gaps.js";
@@ -68,6 +69,12 @@ import { linksOf, mondaysIn, mondayText, NOTHING, reviewOver, weekRange, type Ca
 
 type View = "calendar" | "week" | "day";
 const VIEWS = { calendar: "Calendar", week: "Week", day: "Day" };
+/** What is on screen, kept in the browser's history. */
+interface Sheet {
+  view: View;
+  /** Empty for today. */
+  day: string;
+}
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** A network that is just waking up gets this long before anything is said. */
@@ -117,7 +124,7 @@ export function TimesheetPage(props: {
 }) {
   const { api, me, look, onLook, onSignOut } = props;
   const { firstDay } = look;
-  const { place: asked, item, marked } = usePlace();
+  const { place: asked, item, marked, moves } = usePlace();
   const place = asked !== "settings" && asked !== "profile" && !mayOpen(asked, me.permissions) ? "timesheet" : asked;
   const [simple, setSimple] = useSimple();
   // Links to anything else, such as one day or a project, still open it.
@@ -244,10 +251,13 @@ export function TimesheetPage(props: {
   }, [message]);
 
   useEffect(() => {
+    if (place !== "timesheet") return;
+    // Going back finds the view and week that a link led away from.
+    const left = (history.state as { sheet?: Sheet } | null)?.sheet;
+    if (left && left.view in VIEWS) show(left.day ? dayOf(left.day) : new Date(), left.view);
     // Other pages link to a day here, such as #timesheet/2026-12-21.
-    if (place !== "timesheet" || !/^\d{4}-\d{2}-\d{2}$/.test(item)) return;
-    go(dayOf(item), "day");
-  }, [place, item]);
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(item)) show(dayOf(item), "day");
+  }, [place, item, moves]);
 
   const timerStart = loaded?.running?.start;
   useEffect(() => {
@@ -271,12 +281,24 @@ export function TimesheetPage(props: {
   }, [place, view, date]);
 
   function go(to: Date, next: View = view) {
+    const day = dateText(show(to, next).getTime());
+    // The address still named the day it was opened on, so a link back to that day would have done nothing.
+    if (item) history.replaceState(history.state, "", `#timesheet/${day}`);
+  }
+
+  function show(to: Date, next: View): Date {
     // There is nothing to see after today, apart from the rest of this week.
     const lastDay = weekOf(new Date(), firstDay)[6]!.start;
-    setDate(to.getTime() > lastDay ? new Date() : to);
+    const day = to.getTime() > lastDay ? new Date() : to;
+    const text = dateText(day.getTime());
+    // Today is not written down, or a tab opened again tomorrow would show yesterday.
+    const sheet: Sheet = { view: next, day: text === dateText(Date.now()) ? "" : text };
+    history.replaceState({ ...history.state, sheet }, "");
+    setDate(day);
     setView(next);
     setSelected(new Set());
     setProblem("");
+    return day;
   }
 
   /** Runs a change, then reloads so the page always shows what the server saved. */
@@ -306,7 +328,7 @@ export function TimesheetPage(props: {
   // Time on a project whose week was submitted has to wait until it comes back.
   const drafts = inScope.filter((item) => isWaiting(item) && isMine(item) && !reviewOf(item));
   const decided = inScope.filter((item): item is TimeEntry => item.status !== "draft" && !(item.status === "deleted" && item.automatic));
-  const corrected = decided.filter((item) => item.corrected).length;
+  const corrected = decided.filter((item) => item.corrected);
   const mine = items.filter((item) => isMine(item) && item.status !== "deleted");
   const live = review ? liveItems(review, now).filter(isMine) : [];
   const agentTime = total(
@@ -746,9 +768,7 @@ export function TimesheetPage(props: {
             )}
 
             {review && decided.length > 0 && (
-              <p className="muted footnote">
-                {corrected} of {decided.length} {decided.length === 1 ? "entry" : "entries"} {view === "day" ? "on this day" : "this week"} needed a fix.
-              </p>
+              <Fixes key={scope.start} fixed={corrected} text={`${corrected.length} of ${decided.length} ${decided.length === 1 ? "entry" : "entries"} ${view === "day" ? "on this day" : "this week"} needed a fix`} />
             )}
             {review && view !== "day" && agentTime > 0 && (
               <p className="muted footnote">

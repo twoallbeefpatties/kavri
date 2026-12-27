@@ -260,7 +260,7 @@ An AI agent can answer questions about your time, and track its own. In **Device
 
 ## Timesheet
 
-**Calendar** shows the week by the hour, **Week** adds it up by repo or label, and **Day** lists one day in full. Recorded time counts by itself once you have moved on from it. On a project that needs review, it has a dashed outline until you accept it.
+**Calendar** shows the week by the hour, **Week** adds it up by repo or label (click a time to open that day), and **Day** lists one day in full. Recorded time counts by itself once you have moved on from it. On a project that needs review, it has a dashed outline until you accept it.
 
 - **Accept** is only for projects that need review, and keeps a session as it is. **Accept all** does the week or day on screen. Agent time is only shown in Day.
 - **Edit** changes the repo, branch, times, project, task, or work type, and accepts it. Recorded time you cut off is deleted, and Day lists it under Deleted.
@@ -277,6 +277,7 @@ An AI agent can answer questions about your time, and track its own. In **Device
 - **Join with the one above**, under ⋯, makes one entry of two that touch and are for the same work, such as after recording was turned off for a moment.
 - Select several entries in Day to change their project, task, work type, repo, or branch together, or to merge or delete them. One **Undo** takes all of it back.
 - **Merge** joins the ones you select. It covers everything between them, gaps included, and shows how much time that adds.
+- The line under the timesheet that says how many entries needed a fix opens a list of them: time you added by hand, changed, or deleted.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
 - **Undo** takes back your last change. In Day, it also takes back any decision, so the time is as it was recorded.
 
@@ -286,7 +287,7 @@ Agent time has its own section and total.
 
 **Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Every entry** can be searched. Select entries there, or in any row you open, to edit or delete them together. Entries in a week you submitted are left out. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
 
-Click a row in **Reports**, **Dashboards**, or an opened week in **Review** to see the entries behind its number. An entry of yours opens its day in the timesheet with that entry marked, and going back returns to the same numbers.
+Click a row in **Reports**, **Dashboards**, the timesheet's **Week**, or an opened week in **Review** to see the entries behind its number. An entry of yours opens its day in the timesheet with that entry marked, and going back returns to the same numbers.
 
 ## Review
 
