@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountMenu } from "./account-menu.js";
 import { newId, SignedOutError, UnreachableError, type Api, type Me } from "./api.js";
+import { AuditPage } from "./audit.js";
 import { Calendar, DayStrip, WeekTable } from "./calendar.js";
 import { DayList } from "./day-list.js";
 import {
@@ -562,6 +563,7 @@ export function TimesheetPage(props: {
     clients: <ClientsPage key={item} item={item} />,
     projects: <ProjectsPage key={item} item={item} />,
     tasks: <TasksPage item={item} />,
+    audit: <AuditPage key={item} item={item} />,
   };
 
   const page = (

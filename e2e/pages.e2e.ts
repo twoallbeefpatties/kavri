@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, MONDAY, NOW, test } from "./server.js";
 
-const PAGES = ["timesheet", `timesheet/${MONDAY}`, "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "devices", "settings", "profile"];
+const PAGES = ["timesheet", `timesheet/${MONDAY}`, "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "audit", "devices", "settings", "profile"];
 const SIZES = {
   desktop: { viewport: { width: 1300, height: 900 }, colorScheme: "light" },
   phone: { viewport: { width: 390, height: 844 }, colorScheme: "light" },
@@ -130,7 +130,7 @@ test("the timer sits above the pages, its form opens over them, and Settings sta
   await page.keyboard.press("Escape");
 
   await open("settings/sidebar");
-  for (const name of ["Clients", "Projects", "Tasks", "Team", "Devices"]) await page.getByRole("button", { name: `Hide ${name}` }).click();
+  for (const name of ["Clients", "Projects", "Tasks", "Team", "Audit log", "Devices"]) await page.getByRole("button", { name: `Hide ${name}` }).click();
   await expect(pages.locator(".page-group").last()).toHaveText(/Manage\s*Settings/);
 });
 

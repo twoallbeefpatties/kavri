@@ -164,12 +164,23 @@ async function restoreBackup(path: string, file: string, password?: string) {
   if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < kavri-backup.sqlite");
   const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date(), password);
   // Brings an older backup up to date now, rather than when the server starts.
-  new Store(path).close();
+  const store = new Store(path);
+  store.audit.add({ via: "command", area: "server", action: "restored", detail: "Anything after the backup is gone, from this log too" }, Date.now());
+  store.close();
   console.error(
     `Restored ${summary(counts)}.${kept ? `\nThe database from before is at ${kept}` : ""}\n` +
       "Everyone has to sign in again. Passwords, and devices you stopped since the backup, are back as they were, so check them.",
   );
 }
+
+/** What the command line does is in the audit log too, without a name, since anyone at the server can run it. */
+const noted = <T>(store: Store, person: string | null | undefined, area: "people" | "devices", action: string, detail: string, work: () => T): T =>
+  store.together(() => {
+    const result = work();
+    const user = person ? store.user(person) : undefined;
+    store.audit.add({ via: "command", area, action, ...(user && { person: user }), detail }, Date.now());
+    return result;
+  });
 
 function manageUsers(store: Store, action: string | undefined, value: string, port: number) {
   const showLink = (id: string) =>
@@ -180,7 +191,11 @@ function manageUsers(store: Store, action: string | undefined, value: string, po
   if (action === "add" && value) {
     const email = cleanEmail(value);
     if (!isEmail(email)) return fail("Give an email, such as sam@example.com.");
-    const user = store.createUser({ email, name: email.split("@")[0]!, role: "user" }, Date.now());
+    const user = store.together(() => {
+      const added = store.createUser({ email, name: email.split("@")[0]!, role: "user" }, Date.now());
+      if (added) store.notePersonChange(undefined, added, "added", added.role, Date.now());
+      return added;
+    });
     if (!user) return fail("Someone already has that email. Use 'user link' for a new link.");
     console.log(`Added ${user.email} (${user.role})\n`);
     showLink(user.id);
@@ -192,11 +207,12 @@ function manageUsers(store: Store, action: string | undefined, value: string, po
     const user = store.userByEmail(value);
     if (!user) return fail("No one has that email. Run 'user list' to see everyone.");
     if (user.status === "disabled") return fail("That account is turned off.");
-    showLink(user.id);
+    noted(store, user.id, "people", "link", "", () => showLink(user.id));
   } else if (action === "two-factor-off" && value) {
     const user = store.userByEmail(value);
     if (!user) return fail("No one has that email. Run 'user list' to see everyone.");
-    console.log(store.removeAuthenticator(user.id) ? `${user.email} can sign in with only a password now.` : "It was already off.");
+    const was = user.twoFactor && noted(store, user.id, "people", "two_factor_off", "", () => store.removeAuthenticator(user.id));
+    console.log(was ? `${user.email} can sign in with only a password now.` : "It was already off.");
   } else {
     fail(usage);
   }
@@ -217,7 +233,7 @@ function manageDevices(store: Store, action: string | undefined, words: string[]
   if (action === "add" && value) {
     const person = personFor(store, email);
     if (person === undefined) return fail("Say whose device it is with --for <email>. Run 'user list' to see everyone.");
-    const { device, token } = store.createDevice(value, person);
+    const { device, token } = noted(store, person, "devices", "device_added", value, () => store.createDevice(value, person));
     console.log(`Added ${device.name} (${device.id})\n\nToken, shown only once:\n${token}`);
   } else if (action === "list") {
     const devices = store.listDevices();
@@ -226,7 +242,9 @@ function manageDevices(store: Store, action: string | undefined, words: string[]
       console.log(`${device.id}  ${device.revokedAt === null ? "active " : "revoked"}  ${device.name}${device.email ? `  (${device.email})` : ""}`);
     }
   } else if (action === "revoke" && value) {
-    if (store.revokeDevice(value)) console.log("Revoked. Its token no longer works.");
+    const found = store.listDevices().find(({ id, revokedAt }) => id === value && revokedAt === null);
+    const owner = found?.email ? store.userByEmail(found.email)?.id : undefined;
+    if (found && noted(store, owner, "devices", "device_removed", found.name, () => store.revokeDevice(value))) console.log("Revoked. Its token no longer works.");
     else fail("No active device has that ID. Run 'device list' to see them.");
   } else {
     fail(usage);

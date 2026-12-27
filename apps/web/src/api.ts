@@ -94,6 +94,25 @@ export interface PersonChange {
   action: string;
   detail: string;
 }
+export interface FieldChange {
+  field: string;
+  from?: string;
+  to?: string;
+}
+export interface AuditEvent {
+  id: number;
+  at: number;
+  /** Null for the command line, and for someone who could not sign in. */
+  byId: string | null;
+  byName: string;
+  via: "web" | "command";
+  area: string;
+  action: string;
+  personId: string | null;
+  about: string;
+  detail: string;
+  changes: FieldChange[];
+}
 export interface PersonDetails {
   person: Person;
   devices: { id: string; name: string; createdAt: number }[];
@@ -321,6 +340,11 @@ export class Api {
 
   peopleChanges() {
     return this.#send<{ changes: PersonChange[] }>("GET", "/v1/people/changes");
+  }
+
+  /** `filter` is the part of the address after the question mark. */
+  audit(filter: string) {
+    return this.#send<{ events: AuditEvent[]; more: boolean }>("GET", `/v1/audit?${filter}`);
   }
 
   deletePerson(id: string) {

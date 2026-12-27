@@ -92,6 +92,11 @@ export class Throttle {
     return true;
   }
 
+  /** Whether the last try was used, so nothing more is checked until the window ends. */
+  isFull(key: string): boolean {
+    return (this.#tries.get(key)?.count ?? 0) >= this.limit;
+  }
+
   clear(key: string) {
     this.#tries.delete(key);
   }

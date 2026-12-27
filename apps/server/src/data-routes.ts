@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { permissionsOf } from "./access.js";
+import { changesBetween } from "./audit.js";
 import type { BackupStatus } from "./daily.js";
 import type { FastifyBaseLogger } from "fastify";
 import { issueUrl, parseIssue } from "@kavri/core";
@@ -43,6 +44,12 @@ const settings = {
   requireTwoFactor: { ...flag, description: "Everyone has to turn on two-factor before they can use the web app. Devices are not affected" },
   lookForUpdates: { ...flag, description: "Ask GitHub once a day whether there is a newer release. It is told nothing about this server" },
 };
+
+const settingsText = ({ currency, requireTwoFactor, lookForUpdates }: ServerSettings) => ({
+  currency,
+  "two-factor required": requireTwoFactor ? "yes" : "no",
+  "look for updates": lookForUpdates ? "yes" : "no",
+});
 
 /** Deleting for good, meetings, and what an owner sees and sets for the whole server. Devices can do none of it. */
 export async function addDataRoutes(api: FastifyInstance, { store, now, requireCaller, backups, calendars, github, updates }: Options) {
@@ -238,7 +245,12 @@ export async function addDataRoutes(api: FastifyInstance, { store, now, requireC
         if (request.body.requireTwoFactor && !store.user(me(request))!.twoFactor) {
           throw new ApiError(409, "two_factor_first", "Turn on two-factor for yourself first, in My profile.");
         }
-        store.changeSettings(request.body);
+        store.together(() => {
+          const before = settingsText(store.settings());
+          store.changeSettings(request.body);
+          const changes = changesBetween(before, settingsText(store.settings()));
+          if (changes.length > 0) store.audit.add({ by: me(request), area: "server", action: "changed", about: "Server settings", changes }, now());
+        });
         return store.settings();
       },
     );

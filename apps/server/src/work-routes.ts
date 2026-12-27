@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { parseIssue } from "@kavri/core";
 import { permissionsOf, type Permission } from "./access.js";
 import { ApiError, errorBody, text } from "./http.js";
+import { changesBetween } from "./audit.js";
 import type { Store } from "./store.js";
 import { COLUMNS, type Column, type ProjectChanges, type Viewer } from "./work.js";
 
@@ -115,9 +116,65 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       (request, response) => {
         const at = now();
         response.header("content-disposition", `attachment; filename="kavri-export-${new Date(at).toISOString().slice(0, 10)}.json"`);
+        store.audit.add({ by: me(request), area: "account", action: "exported", person: { id: me(request), name: personName(me(request)) } }, at);
         return { format: "kavri-export", version: 1, exportedAt: at, ...store.exportOf(me(request)) };
       },
     );
+
+    // --- The audit log
+
+    type Kind = "client" | "project" | "work_type" | "task";
+    const yes = (value: boolean) => (value ? "yes" : "no");
+    const personName = (id: string | null) => (id ? (store.user(id)?.name ?? "") : "");
+    /** What something is called and how it is set, in words. */
+    const stateOf = (kind: Kind, id: string): { name: string; fields: Record<string, string> } | undefined => {
+      if (kind === "client") {
+        const client = work.clients().find((one) => one.id === id);
+        return client && { name: client.name, fields: { name: client.name, contact: client.contact, archived: yes(client.archived) } };
+      }
+      if (kind === "work_type") {
+        const type = work.workTypes().find((one) => one.id === id);
+        return type && { name: type.name, fields: { name: type.name, billable: yes(type.billable), archived: yes(type.archived) } };
+      }
+      const projects = work.projects();
+      if (kind === "task") {
+        const task = work.tasks().find((one) => one.id === id);
+        if (!task) return undefined;
+        const { key, name, projectId, personId, issue, archived } = task;
+        const project = projects.find((one) => one.id === projectId)?.name ?? "";
+        return { name: `${key} ${name}`, fields: { name, project, person: personName(personId), issue: issue ?? "", archived: yes(archived) } };
+      }
+      const project = projects.find((one) => one.id === id);
+      if (!project) return undefined;
+      const { name, clientId, repos, needsReview, membersOnly, memberIds, rates, archived } = project;
+      const client = work.clients().find((one) => one.id === clientId)?.name ?? "";
+      const rate = rates.map(({ since, cents }) => `${(cents / 100).toFixed(2)}${since > 0 ? ` from ${new Date(since).toISOString().slice(0, 10)}` : ""}`).join(", ");
+      return {
+        name,
+        fields: { name, client, repos: repos.join(", "), "needs review": yes(needsReview), "members only": yes(membersOnly), members: memberIds.map(personName).sort().join(", "), rate, archived: yes(archived) },
+      };
+    };
+    const areaOf = (kind: Kind) => (kind === "task" ? "tasks" : "work");
+    /** Adds something, and notes it in the same step. */
+    const adding = (request: FastifyRequest, kind: Kind, add: () => string) =>
+      store.together(() => {
+        const id = add();
+        const { name, fields } = stateOf(kind, id)!;
+        // Its name is already said.
+        const changes = changesBetween({ name: fields.name! }, fields);
+        store.audit.add({ by: me(request), area: areaOf(kind), action: `${kind}_added`, about: name, changes: changes.filter(({ to }) => to !== "no") }, now());
+        return { id };
+      });
+    /** Changes something, and notes what is different. Moving a card on the board is not worth a line. */
+    const changing = (request: FastifyRequest, kind: Kind, id: string, change: () => void) =>
+      store.together(() => {
+        const before = stateOf(kind, id);
+        change();
+        const after = stateOf(kind, id);
+        const changes = before && after ? changesBetween(before.fields, after.fields) : [];
+        if (changes.length > 0) store.audit.add({ by: me(request), area: areaOf(kind), action: `${kind}_changed`, about: before!.name, changes }, now());
+        return {};
+      });
 
     // --- Clients, projects, and work types
 
@@ -132,7 +189,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           response: reply(made),
         },
       },
-      (request) => ({ id: work.addClient(request.body, now()) }),
+      (request) => adding(request, "client", () => work.addClient(request.body, now())),
     );
     own.put<{ Params: { id: string }; Body: { name?: string; contact?: string; archived?: boolean } }>(
       "/clients/:id",
@@ -147,8 +204,8 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.changeClient(request.params.id, request.body, now());
-        return {};
+        const { id } = request.params;
+        return changing(request, "client", id, () => work.changeClient(id, request.body, now()));
       },
     );
 
@@ -177,7 +234,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
       (request) => {
         checkRepos(request.body.repos);
-        return { id: work.addProject(request.body, now()) };
+        return adding(request, "project", () => work.addProject(request.body, now()));
       },
     );
     own.put<{ Params: { id: string }; Body: ProjectChanges }>(
@@ -195,8 +252,8 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       },
       (request) => {
         checkRepos(request.body.repos);
-        work.changeProject(request.params.id, request.body, now());
-        return {};
+        const { id } = request.params;
+        return changing(request, "project", id, () => work.changeProject(id, request.body, now()));
       },
     );
 
@@ -235,7 +292,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
     own.post<{ Body: { name: string; billable?: boolean } }>(
       "/work-types",
       { onRequest: managing, schema: { summary: "Add a work type", security: signedIn, body: object({ name, billable }, ["name"]), response: reply(made) } },
-      (request) => ({ id: work.addWorkType(request.body, now()) }),
+      (request) => adding(request, "work_type", () => work.addWorkType(request.body, now())),
     );
     own.put<{ Params: { id: string }; Body: { name?: string; billable?: boolean; archived?: boolean } }>(
       "/work-types/:id",
@@ -250,8 +307,8 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.changeWorkType(request.params.id, request.body, now());
-        return {};
+        const { id } = request.params;
+        return changing(request, "work_type", id, () => work.changeWorkType(id, request.body, now()));
       },
     );
 
@@ -267,7 +324,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           response: reply(made),
         },
       },
-      (request) => ({ id: work.addTask(me(request), { ...request.body, ...issueOf(request.body) }, now()) }),
+      (request) => adding(request, "task", () => work.addTask(me(request), { ...request.body, ...issueOf(request.body) }, now())),
     );
     own.put<{
       Params: { id: string };
@@ -295,16 +352,16 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.changeTask(me(request), request.params.id, { ...request.body, ...issueOf(request.body) }, now());
-        return {};
+        const { id } = request.params;
+        return changing(request, "task", id, () => work.changeTask(me(request), id, { ...request.body, ...issueOf(request.body) }, now()));
       },
     );
 
-    for (const [path, table, summary] of [
-      ["clients", "clients", "Delete a client that has no projects"],
-      ["projects", "projects", "Delete a project that nothing links to"],
-      ["work-types", "work_types", "Delete a work type that no time has"],
-      ["tasks", "tasks", "Delete a task that has no time"],
+    for (const [path, table, kind, summary] of [
+      ["clients", "clients", "client", "Delete a client that has no projects"],
+      ["projects", "projects", "project", "Delete a project that nothing links to"],
+      ["work-types", "work_types", "work_type", "Delete a work type that no time has"],
+      ["tasks", "tasks", "task", "Delete a task that has no time"],
     ] as const) {
       own.delete<{ Params: { id: string } }>(
         `/${path}/:id`,
@@ -313,8 +370,13 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
           schema: { summary, security: signedIn, params: idParams, response: reply(done) },
         },
         (request) => {
-          work.remove(me(request), table, request.params.id);
-          return {};
+          const { id } = request.params;
+          return store.together(() => {
+            const about = stateOf(kind, id)?.name ?? "";
+            work.remove(me(request), table, id);
+            store.audit.add({ by: me(request), area: areaOf(kind), action: `${kind}_deleted`, about }, now());
+            return {};
+          });
         },
       );
     }
@@ -368,6 +430,12 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
 
     // --- Review, only for projects that ask for it
 
+    /** Never how much time it holds. */
+    const noteWeek = (request: FastifyRequest, personId: string, action: string, week: string, projectIds: readonly string[]) => {
+      const names = work.projects().filter(({ id }) => projectIds.includes(id)).map(({ name }) => name);
+      store.audit.add({ by: me(request), area: "review", action, person: { id: personId, name: personName(personId) }, detail: `${names.join(", ")}, week of ${week}` }, now());
+    };
+
     own.get<{ Querystring: { from: string; to: string } }>(
       "/reviews",
       {
@@ -400,16 +468,26 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         if (!near(start, at) || !near(end, at + 7 * DAY) || Math.abs(end - start - 7 * DAY) > DAY / 8) {
           throw new ApiError(400, "invalid_range", "'start' and 'end' must be the local midnights around that week.");
         }
-        work.submitWeek(me(request), { week: monday, start, end }, now());
-        return {};
+        return store.together(() => {
+          const at = now();
+          work.submitWeek(me(request), { week: monday, start, end }, at);
+          const sent = work.reviews({ id: me(request), reviewer: false }, monday, monday).filter(({ status, submittedAt }) => status === "submitted" && submittedAt === at);
+          noteWeek(request, me(request), "submitted", monday, sent.map(({ projectId }) => projectId));
+          return {};
+        });
       },
     );
     own.delete<{ Params: { week: string } }>(
       "/reviews/:week",
       { schema: { summary: "Take back what is still waiting", security: signedIn, params: object({ week: date }), response: reply(done) } },
       (request) => {
-        work.takeBackWeek(me(request), request.params.week);
-        return {};
+        return store.together(() => {
+          const { week } = request.params;
+          const waiting = work.reviews({ id: me(request), reviewer: false }, week, week).filter(({ status }) => status === "submitted");
+          work.takeBackWeek(me(request), week);
+          noteWeek(request, me(request), "taken_back", week, waiting.map(({ projectId }) => projectId));
+          return {};
+        });
       },
     );
     own.post<{
@@ -436,8 +514,12 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.decideReview(me(request), request.body, now());
-        return {};
+        return store.together(() => {
+          const { personId, projectId, week, status } = request.body;
+          work.decideReview(me(request), request.body, now());
+          noteWeek(request, personId, status, week, [projectId]);
+          return {};
+        });
       },
     );
 
@@ -478,8 +560,18 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.setPlan({ ...request.body, week: mondayOf(request.body.week) });
-        return {};
+        const { personId, projectId, hours } = request.body;
+        const week = mondayOf(request.body.week);
+        return store.together(() => {
+          const before = work.plans(personId, week, week).find((plan) => plan.projectId === projectId)?.hours ?? 0;
+          work.setPlan({ personId, projectId, week, hours });
+          const project = work.projects().find(({ id }) => id === projectId)?.name ?? "";
+          const changes = changesBetween({ hours: String(before) }, { hours: String(hours) });
+          if (changes.length > 0) {
+            store.audit.add({ by: me(request), area: "plans", action: "planned", person: { id: personId, name: personName(personId) }, detail: `${project}, week of ${week}`, changes }, now());
+          }
+          return {};
+        });
       },
     );
     own.put<{ Params: { id: string }; Body: { weeklyHours: number } }>(
@@ -495,8 +587,14 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
         },
       },
       (request) => {
-        work.setHours(request.params.id, request.body);
-        return {};
+        const { id } = request.params;
+        return store.together(() => {
+          const before = work.hours(id)[0]?.weeklyHours;
+          work.setHours(id, request.body);
+          const changes = changesBetween({ hours: String(before ?? "") }, { hours: String(request.body.weeklyHours) });
+          if (changes.length > 0) store.audit.add({ by: me(request), area: "plans", action: "weekly_hours", person: { id, name: personName(id) }, changes }, now());
+          return {};
+        });
       },
     );
   });

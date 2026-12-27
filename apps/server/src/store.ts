@@ -6,6 +6,7 @@ import { cleanEmail, type Role } from "./access.js";
 import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
 import { Repos } from "./repos.js";
+import { Audit, type FieldChange } from "./audit.js";
 import { linksOf, Work } from "./work.js";
 
 /** Whose data to use. Null means data from before the server had its first account. */
@@ -434,6 +435,27 @@ export const migrations = [
   // Kavri no longer keeps days off.
   `DROP TABLE time_off;
    ALTER TABLE users DROP COLUMN days_off;`,
+  // Everything that is done to the server, with what was noted about accounts before. Rows can only be added.
+  `CREATE TABLE audit_log (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     by_id TEXT,
+     by_name TEXT NOT NULL,
+     via TEXT NOT NULL CHECK (via IN ('web', 'command')),
+     area TEXT NOT NULL,
+     action TEXT NOT NULL,
+     person_id TEXT,
+     about TEXT NOT NULL,
+     detail TEXT NOT NULL,
+     changes TEXT NOT NULL
+   ) STRICT;
+   INSERT INTO audit_log (id, at, by_id, by_name, via, area, action, person_id, about, detail, changes)
+     SELECT id, at, by_id, by_name, 'web', 'people', action, person_id, person_name, detail, '[]' FROM people_changes ORDER BY id;
+   DROP TABLE people_changes;
+   CREATE INDEX audit_log_at ON audit_log(at);
+   CREATE INDEX audit_log_person ON audit_log(person_id);
+   CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'The audit log cannot be changed'); END;
+   CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'The audit log cannot be changed'); END;`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -452,6 +474,9 @@ export class Store {
   readonly #db: DatabaseSync;
   /** Clients, projects, tasks, and whatever else time links to. */
   readonly work: Work;
+  /** Who changed what. */
+  readonly audit: Audit;
+  #depth = 0;
   /** Which names are probably the same repo. */
   readonly repos: Repos;
 
@@ -461,6 +486,7 @@ export class Store {
     this.#migrate(path);
     this.work = new Work(this.#db, (work) => this.#transaction(work));
     this.repos = new Repos(this.#db);
+    this.audit = new Audit(this.#db);
   }
 
   close() {
@@ -613,25 +639,21 @@ export class Store {
 
   /** The newest first. Left out, `person` means everyone. */
   peopleChanges(person?: string, limit = 100): PersonChange[] {
-    return this.#db
-      .prepare(`SELECT * FROM people_changes ${person === undefined ? "" : "WHERE person_id = ?"} ORDER BY id DESC LIMIT ?`)
-      .all(...(person === undefined ? [] : [person]), limit)
-      .map((row) => ({
-        id: Number(row.id),
-        at: Number(row.at),
-        byId: String(row.by_id),
-        byName: String(row.by_name),
-        personId: String(row.person_id),
-        personName: String(row.person_name),
-        action: String(row.action) as PersonAction,
-        detail: String(row.detail),
-      }));
+    return this.audit.list({ area: "people", ...(person !== undefined && { about: person }) }, limit).map(({ id, at, byId, byName, via, personId, about, action, detail }) => ({
+      id,
+      at,
+      byId: byId ?? "",
+      byName: via === "command" ? "Command line" : byName,
+      personId: personId ?? "",
+      personName: about,
+      action: action as PersonAction,
+      detail,
+    }));
   }
 
-  notePersonChange(by: string, person: Pick<User, "id" | "name">, action: PersonAction, detail: string, now: number) {
-    this.#db
-      .prepare("INSERT INTO people_changes (at, by_id, by_name, person_id, person_name, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(now, by, this.user(by)?.name ?? "", person.id, person.name, action, detail);
+  /** `by` is left out for the command line. */
+  notePersonChange(by: string | undefined, person: Pick<User, "id" | "name">, action: PersonAction, detail: string, now: number, changes: FieldChange[] = []) {
+    this.audit.add({ ...(by === undefined ? { via: "command" } : { by }), area: "people", action, person, detail, changes }, now);
   }
 
   /** Ends every sign-in in a browser, and any password link. Devices keep recording. */
@@ -1439,14 +1461,19 @@ export class Store {
   }
 
   #transaction<T>(work: () => T): T {
-    this.#db.exec("BEGIN IMMEDIATE");
+    // One inside another undoes only its own part, so a change and its place in the audit log are saved together.
+    const inner = this.#depth > 0;
+    this.#db.exec(inner ? `SAVEPOINT inner_${this.#depth}` : "BEGIN IMMEDIATE");
+    this.#depth++;
     try {
       const result = work();
-      this.#db.exec("COMMIT");
+      this.#db.exec(inner ? `RELEASE inner_${this.#depth - 1}` : "COMMIT");
       return result;
     } catch (error) {
-      this.#db.exec("ROLLBACK");
+      this.#db.exec(inner ? `ROLLBACK TO inner_${this.#depth - 1}; RELEASE inner_${this.#depth - 1}` : "ROLLBACK");
       throw error;
+    } finally {
+      this.#depth--;
     }
   }
 }

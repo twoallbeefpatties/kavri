@@ -20,6 +20,7 @@ import { addAccountRoutes } from "./accounts.js";
 import { Calendars } from "./calendar.js";
 import { GitHub, type AskGitHub } from "./github.js";
 import type { BackupStatus } from "./daily.js";
+import { addAuditRoutes } from "./audit-routes.js";
 import { addDataRoutes } from "./data-routes.js";
 import { MAX_ENTRY_DAYS, reopenAround, reviewBetween, sessionsBetween, timersOf, setAside } from "./drafts.js";
 import { ApiError, cookie, errorBody, fromAnotherSite, isHttps, readCookie, text } from "./http.js";
@@ -201,7 +202,7 @@ const API_GROUPS: [string, string, RegExp][] = [
   ["Review", "Weeks submitted on projects that ask for review", /^\/v1\/reviews(\/|$)/],
   ["Planning", "Planned hours", /^\/v1\/(plans|people\/[^/]+\/hours)(\/|$)/],
   ["Accounts", "Signing in, devices, and people", /^\/v1\/(auth|me|device|devices|people)(\/|$)/],
-  ["Server", "Whether it is up, backed up, and up to date", /^(\/health|\/v1\/(backups|settings|updates))$/],
+  ["Server", "Whether it is up, backed up, and up to date, and the audit log", /^(\/health|\/v1\/(backups|settings|updates|audit|audit\/export))$/],
 ];
 const apiGroup = (url: string) => API_GROUPS.find(([, , starts]) => starts.test(url))?.[0];
 
@@ -321,6 +322,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
       });
       await addAccountRoutes(api, { store, now, requireCaller, calendars, github, release: updates.release });
       await addWorkRoutes(api, { store, now, requireCaller });
+      await addAuditRoutes(api, { store, now, requireCaller });
       await addDataRoutes(api, { store, now, requireCaller, backups, calendars, github, updates });
     },
     { prefix: "/v1" },

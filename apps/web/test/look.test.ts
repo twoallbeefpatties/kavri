@@ -67,7 +67,7 @@ describe("the sidebar", () => {
       ["Track", "timesheet"],
       ["Insights", "review", "reports", "dashboards"],
       ["Plan", "forecast"],
-      ["Manage", "clients", "projects", "tasks", "team", "devices"],
+      ["Manage", "clients", "projects", "tasks", "team", "audit", "devices"],
     ]);
   });
 

@@ -18,6 +18,7 @@ export type PageId =
   | "projects"
   | "tasks"
   | "team"
+  | "audit"
   | "devices";
 export const PAGES: Record<PageId, Page> = {
   timesheet: { name: "Timesheet", group: "Track" },
@@ -29,6 +30,7 @@ export const PAGES: Record<PageId, Page> = {
   projects: { name: "Projects", group: "Manage" },
   tasks: { name: "Tasks", group: "Manage" },
   team: { name: "Team", group: "Manage", needs: "people.manage" },
+  audit: { name: "Audit log", group: "Manage", needs: "people.manage" },
   devices: { name: "Devices", group: "Manage" },
 };
 export const PAGE_IDS = Object.keys(PAGES) as PageId[];

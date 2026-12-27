@@ -472,7 +472,7 @@ describe("managing people", () => {
 
     // Nothing in any table still names them, apart from the list of what was done to accounts.
     const db = new DatabaseSync(join(folder, "kavri.sqlite"), { readOnly: true });
-    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'people_changes'").all();
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'audit_log'").all();
     const holding = tables.filter(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(sam.id) || JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(device));
     db.close();
     rmSync(folder, { recursive: true });
@@ -495,7 +495,7 @@ describe("managing people", () => {
     const { link } = (await call("POST", `/people/${sam.id}/link`, ada.session)).json();
     const reply = await call("GET", "/people/changes", ada.session);
     expect(reply.json().changes.map(({ action, detail }: { action: string; detail: string }) => [action, detail])).toEqual([
-      ["link", ""], ["email", ""], ["name", "Sam"], ["added", "user"], ["added", "admin"],
+      ["link", ""], ["email", ""], ["name", "Sam"], ["added", "user"], ["added", "admin"], ["added", "owner"],
     ]);
     expect(reply.body).not.toContain("@");
     expect(reply.body).not.toContain(link);

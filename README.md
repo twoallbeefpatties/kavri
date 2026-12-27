@@ -41,7 +41,19 @@ To use another port, put `KAVRI_PORT=<port>` in a file called `.env` next to `co
 | Admin | Also manage users, clients, projects, rates, and plans, and review time |
 | Owner | Also manage admins and other owners, backups, and server settings |
 
-Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. Turning it off keeps their time. After that, an owner can delete the person with everything they recorded, for good. **What was changed** lists who did what. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
+Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. Turning it off keeps their time. After that, an owner can delete the person with everything they recorded, for good. **What was changed** lists who did what to accounts, and the [audit log](#audit-log) has the rest. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
+
+### Audit log
+
+**Audit log** shows owners and admins who changed what, and when: accounts, sign-ins and failed tries, passwords and two-factor, devices, clients, projects, rates, tasks, plans, reviews, and server settings. Most changes also show what was there before.
+
+- Find lines by word, person, kind, or day.
+- **Export for spreadsheet** (CSV) and **Export as JSON** give everything the filter leaves, not only the page you see. Each export is listed too.
+- Changes made with the `kavri` command on the server are listed as "The command line".
+- Nothing in Kavri changes or deletes a line, also when a person is deleted. Restoring a backup is the one exception: it brings back the log as it was then, with a line that says so. Someone with access to the database file still could, so export the log now and then if you need proof of it elsewhere.
+- It never holds tracked time, or changes someone makes to their own time. It also leaves out emails, links, codes, tokens, and network addresses. A failed try with an email that has no account is not listed, since people type passwords there by mistake.
+
+It starts with the version that added it. Earlier changes to accounts are carried over.
 
 ### Back up and restore
 
@@ -126,7 +138,7 @@ docker compose run --rm kavri user two-factor-off you@example.com
 
 - **Delete for good**, on deleted time in Day, also removes the activity, notes, and commits recorded in it.
 - **Settings → Your data → Delete days for good** removes everything on the days you choose. You see how much first.
-- **Team → a person → Delete person and their time** removes someone else's account and everything in it, submitted and reviewed time too. Only an owner can, once the account is turned off. Their tasks stay, and **What was changed** still shows their name.
+- **Team → a person → Delete person and their time** removes someone else's account and everything in it, submitted and reviewed time too. Only an owner can, once the account is turned off. Their tasks stay, and **What was changed** and the audit log still show their name.
 - **Settings → Your data → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
 
 Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`kavri.sqlite.before-v8`) and a restore (`kavri.sqlite.before-restore-…`) stay until you remove them.
@@ -214,6 +226,8 @@ npm run server
 | `GET /v1/meetings?from=&to=&timeZone=` | Returns meetings from your calendar |
 | `POST /v1/entries/:id/erase` | Deletes an entry for good, with what was recorded in it |
 | `POST /v1/erase` | Deletes everything of yours in a time range for good, or counts it with `preview` |
+| `GET /v1/audit?from=&to=&person=&area=&text=` | Returns the audit log, newest first, 100 lines at a time. Owners and admins only |
+| `GET /v1/audit/export?format=csv` | Returns all of it as a file, or what the same filters leave. `json` works too |
 
 The docs also cover sign-in, devices, people, clients, projects, tasks, plans, and review. "Try it out" there changes your real data.
 

@@ -119,7 +119,7 @@ Database · Encrypted disk and backups
 | Project | Name, owner, visibility, and archive state |
 | Share | One project, shared with one person or group, at one access level |
 | Device | Owner, public key, last sync, and revoked state |
-| Audit event | Who changed what, when, and through which device or token |
+| Audit event | Who changed what and when, on the web app or the command line, with what was there before |
 
 ## When time counts
 
@@ -254,9 +254,10 @@ The code checks individual permissions rather than role names, so a role can cha
 - An Admin manages users, clients, projects, rates, and plans, and reviews time, for the whole server, since there are no workspaces yet
 - Only an Owner can make someone an Admin or Owner, or change the account of one. Otherwise an Admin could reset an Owner's password and take over the server
 - Backups and server settings are for Owners only
-- What is done to an account is noted, with who did it, and Owners and Admins can read that. It never holds emails or links
+- Owners and Admins can read, filter, and export an audit log: changes to people, clients, projects, rates, work types, tasks, plans, reviews, and server settings, and sign-ins, failed tries, security settings, and devices. Rows are only ever added, and a change and its row are saved together or not at all
+- The audit log never holds tracked time, what someone does to their own time, emails, links, codes, tokens, or network addresses. Moving a task between columns is not in it. My profile says what Owners and Admins see there
 - Owners and Admins see the names of someone's devices, but not when they connected, since that would tell when the person works
-- Someone who never joined can be deleted. Anyone else's account is turned off, which keeps their time. Once it is off, an Owner can delete the person and everything of theirs for good, reviewed time included, after typing their name. Their tasks stay without a person, and the list of what was done to accounts keeps their name. The Owner is not told how much time goes, since that is the person's own
+- Someone who never joined can be deleted. Anyone else's account is turned off, which keeps their time. Once it is off, an Owner can delete the person and everything of theirs for good, reviewed time included, after typing their name. Their tasks stay without a person, and the audit log keeps their name. The Owner is not told how much time goes, since that is the person's own
 - Owners and Admins decide who sees a project: everyone on the server, which is the default, or only its members
 - Someone who is not a member does not see its name, tasks, or client, nor people they share no project with. Owners and Admins are always visible, and see every project
 - To them, a hidden project does not exist: asking for it answers "not found", and time they record in its repos does not join it
@@ -439,6 +440,7 @@ A repo is named after its git remote, or its folder without one. The name change
 | Reports | Time grouped by client, project, task, work type, repo, or branch, each opening its own page. Every entry can be found and changed there. A row opens the entries behind it |
 | Dashboards | A row opens the entries behind it. A project opens its page. A person opens their time, tasks, and plans |
 | Forecast | A person and their projects open |
+| Audit log | For Owners and Admins. A person's page opens what was done by or about them |
 | Review | A submitted week opens its time by task and day, with the person and project. A row opens the entries behind it |
 
 An entry in Reports, Dashboards, Review, or Week opens its day in the Timesheet, with that entry marked. Only your own does, and your agents'. Going back returns to the same numbers.

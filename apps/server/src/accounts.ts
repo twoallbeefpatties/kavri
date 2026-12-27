@@ -12,6 +12,7 @@ import {
   type Role,
 } from "./access.js";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import type { FieldChange, NewEvent } from "./audit.js";
 import { Pairing } from "./pairing.js";
 import { PasskeyRefused, Passkeys, siteOf } from "./passkeys.js";
 import { GitHubError, type GitHub } from "./github.js";
@@ -90,7 +91,7 @@ const personChange = {
   properties: {
     id: { type: "integer" },
     at: time,
-    byId: { type: "string" },
+    byId: { type: "string", description: "Empty for the command line" },
     byName: { type: "string" },
     personId: { type: "string" },
     personName: { type: "string", description: "As it was then" },
@@ -176,11 +177,27 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     recoveryCodesLeft: store.recoveryCodesLeft(user.id),
   });
 
-  const begin = (request: FastifyRequest, reply: FastifyReply, user: User) => {
+  /** Something a person did to their own account. Never holds a time they worked, an email, a code, or a token. */
+  const noteOwn = (id: string, action: string, detail = "", area: NewEvent["area"] = "account") => {
+    store.audit.add({ by: id, area, action, person: { id, name: store.user(id)?.name ?? "" }, detail }, now());
+  };
+  /**
+   * A try that failed, for an account that exists. A wrong email is not noted, since people type passwords there by
+   * mistake. Nothing is noted once the tries are used up, so nobody can fill the log.
+   */
+  const noteFailed = (user: Pick<User, "id" | "name">, key: string, detail: string) => {
+    store.audit.add({ area: "account", action: "sign_in_failed", person: user, detail: throttle.isFull(key) ? `${detail}, locked for 15 minutes` : detail }, now());
+  };
+
+  const begin = (request: FastifyRequest, reply: FastifyReply, user: User, how: string) => {
     const old = readCookie(request);
     const previous = old && store.callerForSignIn(old, now())?.caller.signIn;
     if (previous) store.signOut(previous);
-    reply.header("set-cookie", cookie(request, store.signIn(user.id, now()), SIGN_IN_MS));
+    const token = store.together(() => {
+      noteOwn(user.id, "signed_in", how);
+      return store.signIn(user.id, now());
+    });
+    reply.header("set-cookie", cookie(request, token, SIGN_IN_MS));
     return describe(user);
   };
 
@@ -203,6 +220,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       throw new ApiError(429, "too_many_tries", "Too many wrong codes. Wait 15 minutes, then try again.");
     }
     if (!store.useCode(user.id, code, now())) {
+      noteFailed(user, key, "wrong code");
       throw new ApiError(401, "wrong_code", "That code did not work. Each works once, so wait for the next one, then try again.");
     }
     throttle.clear(key);
@@ -261,7 +279,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       if (store.hasUsers()) throw taken;
       const user = store.createUser({ name: name.trim(), email, role: "owner", passwordHash }, now());
       if (!user) throw taken;
-      return begin(request, reply, user);
+      store.audit.add({ by: user.id, area: "people", action: "added", person: user, detail: "owner" }, now());
+      return begin(request, reply, user, "password");
     },
   );
 
@@ -278,13 +297,18 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     async (request, reply) => {
       const { email, password } = request.body;
       const found = store.userByEmail(email);
-      const right = await check(`email:${cleanEmail(email)}`, password, found?.passwordHash ?? null);
+      const key = `email:${cleanEmail(email)}`;
+      const right = await check(key, password, found?.passwordHash ?? null);
+      if (found && !right) noteFailed(found, key, "wrong password");
       if (!found || !right) throw new ApiError(401, "wrong_password", "That email and password do not match.");
       // Read again, since the account may have changed during the check.
       const user = store.user(found.id);
-      if (user?.status !== "active") throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
+      if (user?.status !== "active") {
+        noteFailed(found, key, "account is turned off");
+        throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
+      }
       checkCode(user, request.body.code);
-      return begin(request, reply, user);
+      return begin(request, reply, user, "password");
     },
   );
 
@@ -309,7 +333,7 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       const user = store.user(await orRefuse(request, ...wrong, passkeys.signIn(request.body.credential, needSite(request), now())));
       if (!user) throw new ApiError(...wrong);
       if (user.status !== "active") throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
-      return begin(request, reply, user);
+      return begin(request, reply, user, "passkey");
     },
   );
 
@@ -329,7 +353,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       if (!waiting || store.user(waiting.person)?.status !== "active") {
         throw new ApiError(401, "bad_code", "That link was already used or has ended. Make a new one in the web app, under Devices.");
       }
-      const { token } = store.createDevice(waiting.name, waiting.person, null, now());
+      const { token } = store.together(() => {
+        noteOwn(waiting.person, "device_added", waiting.name, "devices");
+        return store.createDevice(waiting.name, waiting.person, null, now());
+      });
       return { name: waiting.name, token };
     },
   );
@@ -361,8 +388,12 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       const passwordHash = await whenFree(hashPassword(password));
       // Last, so a code is not used up for nothing.
       checkCode(store.userForLink(token, now()) ?? badLink(), request.body.code);
-      const id = store.usePasswordLink(token, passwordHash, now())?.id;
-      return begin(request, reply, (id && store.user(id)) || badLink());
+      const id = store.together(() => {
+        const used = store.usePasswordLink(token, passwordHash, now())?.id;
+        if (used) noteOwn(used, "password_changed", "with a link");
+        return used;
+      });
+      return begin(request, reply, (id && store.user(id)) || badLink(), "password link");
     },
   );
 
@@ -377,7 +408,9 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
 
     const confirmPassword = async (request: FastifyRequest, password: string) => {
       const user = store.userByEmail(store.user(userId(request))!.email)!;
-      if (await check(`user:${user.id}`, password, user.passwordHash)) return user;
+      const key = `user:${user.id}`;
+      if (await check(key, password, user.passwordHash)) return user;
+      noteFailed(user, key, "wrong password while signed in");
       throw new ApiError(400, "wrong_password", "Your current password is not right.");
     };
 
@@ -385,7 +418,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       "/auth/sign-out",
       { config: { beforeTwoFactor: true }, schema: { summary: "Sign out this browser", security: signedIn, response: { 200: body({}), "4xx": errorBody } } },
       (request, reply) => {
-        store.signOut(request.caller.signIn!);
+        store.together(() => {
+          store.signOut(request.caller.signIn!);
+          noteOwn(userId(request), "signed_out");
+        });
         reply.header("set-cookie", cookie(request, "", 0));
         return {};
       },
@@ -420,7 +456,13 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
       (request) => {
         const { name, idleMinutes, awayMinutes, keepActivityDays } = request.body;
-        if (name !== undefined) store.renameUser(userId(request), name.trim());
+        const before = store.user(userId(request))!;
+        if (name !== undefined && name.trim() !== before.name) {
+          store.together(() => {
+            store.renameUser(before.id, name.trim());
+            store.notePersonChange(before.id, { id: before.id, name: name.trim() }, "name", before.name, now());
+          });
+        }
         if (idleMinutes !== undefined) store.setLimit("idle_times", userId(request), idleMinutes, now());
         if (awayMinutes !== undefined) store.setLimit("away_limits", userId(request), awayMinutes, now());
         if (keepActivityDays !== undefined) store.setKeepActivityDays(userId(request), keepActivityDays);
@@ -441,7 +483,11 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       async (request) => {
         const user = await confirmPassword(request, request.body.current);
         checkCode(user, request.body.code);
-        store.setPassword(user.id, await whenFree(hashPassword(request.body.password)), request.caller.signIn);
+        const passwordHash = await whenFree(hashPassword(request.body.password));
+        store.together(() => {
+          store.setPassword(user.id, passwordHash, request.caller.signIn);
+          noteOwn(user.id, "password_changed");
+        });
         return {};
       },
     );
@@ -483,7 +529,9 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
       async (request) => {
         const added = passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now());
-        return orRefuse(request, 400, "bad_passkey", "That passkey could not be added. If your device or password manager saved it, remove it there, then start again.", added);
+        const saved = await orRefuse(request, 400, "bad_passkey", "That passkey could not be added. If your device or password manager saved it, remove it there, then start again.", added);
+        noteOwn(userId(request), "passkey_added", saved.name);
+        return saved;
       },
     );
 
@@ -498,7 +546,11 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        if (!store.removePasskey(userId(request), request.params.id)) throw new ApiError(404, "not_found", "You have no such passkey.");
+        store.together(() => {
+          const name = store.passkeysOf(userId(request)).find(({ id }) => id === request.params.id)?.name ?? "";
+          if (!store.removePasskey(userId(request), request.params.id)) throw new ApiError(404, "not_found", "You have no such passkey.");
+          noteOwn(userId(request), "passkey_removed", name);
+        });
         return {};
       },
     );
@@ -537,7 +589,11 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        const codes = store.confirmAuthenticator(userId(request), request.body.code, now(), request.caller.signIn!);
+        const codes = store.together(() => {
+          const made = store.confirmAuthenticator(userId(request), request.body.code, now(), request.caller.signIn!);
+          if (made) noteOwn(userId(request), "two_factor_on");
+          return made;
+        });
         if (!codes) {
           throw new ApiError(400, "wrong_code", "That code did not work. Check that your phone sets its time automatically, then try the next one.");
         }
@@ -559,7 +615,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         const user = await confirmPassword(request, request.body.password);
         if (!user.twoFactor) throw new ApiError(409, "not_on", "Two-factor sign-in is off.");
         checkCode(user, request.body.code);
-        return { recoveryCodes: store.replaceRecoveryCodes(user.id) };
+        return store.together(() => {
+          noteOwn(user.id, "recovery_codes");
+          return { recoveryCodes: store.replaceRecoveryCodes(user.id) };
+        });
       },
     );
 
@@ -577,7 +636,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         const user = await confirmPassword(request, request.body.password);
         if (store.settings().requireTwoFactor) throw new ApiError(409, "two_factor_required", "This server requires two-factor sign-in, so it cannot be turned off.");
         checkCode(user, request.body.code);
-        store.removeAuthenticator(user.id);
+        store.together(() => {
+          store.removeAuthenticator(user.id);
+          noteOwn(user.id, "two_factor_off");
+        });
         return {};
       },
     );
@@ -707,7 +769,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       (request) => {
         const { agent } = request.body;
         const name = request.body.name.trim();
-        const added = store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null, now());
+        const added = store.together(() => {
+          noteOwn(userId(request), agent ? "agent_added" : "device_added", name, "devices");
+          return store.createDevice(name, userId(request), agent ? { id: name, forPerson: agent.forPerson, expiresAt: now() + agent.days * 86_400_000 } : null, now());
+        });
         return { ...added, device: { lastRecordedAt: null, regular: false, ...added.device } };
       },
     );
@@ -738,7 +803,12 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        if (!store.renameDevice(userId(request), request.params.id, request.body.name.trim())) noDevice();
+        store.together(() => {
+          const before = store.devicesOf(userId(request)).find(({ id }) => id === request.params.id)?.name ?? "";
+          const name = request.body.name.trim();
+          if (!store.renameDevice(userId(request), request.params.id, name)) noDevice();
+          if (name !== before) noteOwn(userId(request), "device_renamed", `${before} to ${name}`, "devices");
+        });
         return {};
       },
     );
@@ -754,7 +824,11 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       (request) => {
-        if (!store.revokeDevice(request.params.id, userId(request), now())) noDevice();
+        store.together(() => {
+          const name = store.devicesOf(userId(request)).find(({ id }) => id === request.params.id)?.name ?? "";
+          if (!store.revokeDevice(request.params.id, userId(request), now())) noDevice();
+          noteOwn(userId(request), "device_removed", name, "devices");
+        });
         return {};
       },
     );
@@ -779,8 +853,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       const mayGive = (request: FastifyRequest, wanted: Role) => {
         if (!mayManage(request.caller.role, wanted)) throw new ApiError(403, "not_allowed", "Only an owner can make someone an owner or admin.");
       };
-      const note = (request: FastifyRequest, user: Pick<User, "id" | "name">, action: PersonAction, detail = "") =>
-        store.notePersonChange(userId(request), user, action, detail, now());
+      const note = (request: FastifyRequest, user: Pick<User, "id" | "name">, action: PersonAction, detail = "", changes: FieldChange[] = []) =>
+        store.notePersonChange(userId(request), user, action, detail, now(), changes);
 
       people.get(
         "/people",
@@ -813,9 +887,11 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         (request) => {
           mayGive(request, request.body.role);
           checkEmail(request.body.email);
-          const user = store.createUser({ ...request.body, name: request.body.name.trim() }, now()) ?? emailTaken();
-          note(request, user, "added", user.role);
-          return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
+          return store.together(() => {
+            const user = store.createUser({ ...request.body, name: request.body.name.trim() }, now()) ?? emailTaken();
+            note(request, user, "added", user.role);
+            return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
+          });
         },
       );
 
@@ -864,16 +940,18 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
           if (role) mayGive(request, role);
           if (email !== undefined) checkEmail(email);
           const name = request.body.name?.trim();
-          const result = store.changeUser(before.id, { ...request.body, ...(name && { name }) }, now());
-          if (result === "missing") noPerson();
-          if (result === "email_taken") emailTaken();
-          if (result === "last_owner") throw new ApiError(409, "last_owner", "The server needs at least one owner.");
-          const after = store.user(before.id)!;
-          if (after.name !== before.name) note(request, after, "name", before.name);
-          if (after.email !== before.email) note(request, after, "email");
-          if (after.role !== before.role) note(request, after, "role", after.role);
-          if (disabled !== undefined && disabled !== (before.status === "disabled")) note(request, after, disabled ? "off" : "on");
-          return shown(request, after);
+          return store.together(() => {
+            const result = store.changeUser(before.id, { ...request.body, ...(name && { name }) }, now());
+            if (result === "missing") noPerson();
+            if (result === "email_taken") emailTaken();
+            if (result === "last_owner") throw new ApiError(409, "last_owner", "The server needs at least one owner.");
+            const after = store.user(before.id)!;
+            if (after.name !== before.name) note(request, after, "name", before.name);
+            if (after.email !== before.email) note(request, after, "email");
+            if (after.role !== before.role) note(request, after, "role", after.role);
+            if (disabled !== undefined && disabled !== (before.status === "disabled")) note(request, after, disabled ? "off" : "on");
+            return shown(request, after);
+          });
         },
       );
 
@@ -894,10 +972,12 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
           if (joined && !permissionsOf(request.caller.role).includes("server.manage")) {
             throw new ApiError(403, "not_allowed", "Only an owner can delete someone who joined, since their time goes too.");
           }
-          const result = joined ? store.deletePerson(user.id) : store.deleteInvited(user.id);
-          if (result === "in_use") throw new ApiError(409, "in_use", "Turn the account off first. That keeps their time, and may be all you need.");
+          store.together(() => {
+            const result = joined ? store.deletePerson(user.id) : store.deleteInvited(user.id);
+            if (result === "in_use") throw new ApiError(409, "in_use", "Turn the account off first. That keeps their time, and may be all you need.");
+            note(request, user, "deleted", joined ? "time" : "");
+          });
           store.flush();
-          note(request, user, "deleted", joined ? "time" : "");
           return {};
         },
       );
@@ -915,8 +995,13 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
         (request) => {
           const user = target(request, request.params.id);
-          store.work.setProjectsOf(user.id, request.body.projectIds);
-          note(request, user, "projects");
+          const names = () => store.work.projects().filter(({ membersOnly, memberIds }) => membersOnly && memberIds.includes(user.id)).map(({ name }) => name).join(", ");
+          store.together(() => {
+            const from = names();
+            store.work.setProjectsOf(user.id, request.body.projectIds);
+            const to = names();
+            if (from !== to) note(request, user, "projects", "", [{ field: "projects", from, to }]);
+          });
           return {};
         },
       );
@@ -934,8 +1019,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         (request) => {
           const user = target(request, request.params.id);
           const found = store.devicesOf(user.id).find(({ id }) => id === request.params.deviceId);
-          if (!found || !store.revokeDevice(found.id, user.id, now())) throw new ApiError(404, "no_device", "They have no device like that. It may already be removed.");
-          note(request, user, "device_removed", found.name);
+          store.together(() => {
+            if (!found || !store.revokeDevice(found.id, user.id, now())) throw new ApiError(404, "no_device", "They have no device like that. It may already be removed.");
+            note(request, user, "device_removed", found.name);
+          });
           return {};
         },
       );
@@ -952,8 +1039,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
         (request) => {
           const user = target(request, request.params.id);
-          store.signOutEverywhere(user.id);
-          note(request, user, "signed_out");
+          store.together(() => {
+            store.signOutEverywhere(user.id);
+            note(request, user, "signed_out");
+          });
           return {};
         },
       );
@@ -970,7 +1059,9 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
         (request) => {
           const user = target(request, request.params.id);
-          if (store.removeAuthenticator(user.id)) note(request, user, "two_factor_off");
+          store.together(() => {
+            if (store.removeAuthenticator(user.id)) note(request, user, "two_factor_off");
+          });
           return shown(request, store.user(user.id)!);
         },
       );
@@ -988,8 +1079,10 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         (request) => {
           const user = target(request, request.params.id);
           if (user.status === "disabled") throw new ApiError(409, "account_off", "Turn the account on first.");
-          note(request, user, "link");
-          return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
+          return store.together(() => {
+            note(request, user, "link");
+            return { person: shown(request, user), link: store.createPasswordLink(user.id, now()) };
+          });
         },
       );
     });

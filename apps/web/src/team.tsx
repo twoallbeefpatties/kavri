@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { accountText } from "./audit-text.js";
 import { RefusedError, type Person, type PersonChange } from "./api.js";
 import { dateAndClock, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
@@ -316,6 +317,10 @@ function PersonPage({ id }: { id: string }) {
         </section>
       )}
 
+      <p>
+        <To to={`audit/${id}`}>Everything by or about {name} in the audit log</To>
+      </p>
+
       {link && <LinkDialog {...link} onClose={() => setLink(undefined)} />}
       {asking?.kind === "delete" && (
         <DeletePerson
@@ -474,22 +479,6 @@ function ProjectsCard({ person }: { person: Person }) {
   );
 }
 
-const whose = (person: string) => (person === "them" ? "their" : `${person}'s`);
-const SAID: Record<string, (person: string, detail: string) => string> = {
-  added: (person, role) => `added ${person} as ${roleName(role)}`,
-  name: (person, before) => person === "them" ? `changed their name, which was ${before}` : `renamed ${before} to ${person}`,
-  email: (person) => `changed ${whose(person)} email`,
-  role: (person, role) => `made ${person} ${role === "user" ? "a User" : `an ${roleName(role)}`}`,
-  off: (person) => `turned off ${whose(person)} account`,
-  on: (person) => `turned on ${whose(person)} account`,
-  link: (person) => `made a password link for ${person}`,
-  two_factor_off: (person) => `turned off two-factor for ${person}`,
-  signed_out: (person) => `signed out ${person} everywhere`,
-  device_removed: (person, device) => `removed ${whose(person)} device ${device}`,
-  projects: (person) => `changed ${whose(person)} projects`,
-  deleted: (person, what) => (what === "time" ? `deleted ${person} and all their time` : `deleted ${person}, who never joined`),
-};
-
 function Changes({ changes, named = false }: { changes: readonly PersonChange[]; named?: boolean }) {
   return (
     <ul className="changes">
@@ -497,7 +486,7 @@ function Changes({ changes, named = false }: { changes: readonly PersonChange[];
         <li key={id}>
           <span className="muted">{dateAndClock.format(at)}</span>
           <span>
-            {byName} {SAID[action]?.(named ? personName : "them", detail) ?? action}
+            {byName} {accountText(action, named ? personName : "them", detail)}
           </span>
         </li>
       ))}
