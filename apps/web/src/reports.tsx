@@ -1,6 +1,6 @@
 import { formatDuration, isWaiting, itemsOf, shortKey, type Range, type Review, type TimeEntry } from "@kavri/core";
 import { useEffect, useRef, useState } from "react";
-import { LinkChanger } from "./link-changer.js";
+import { BulkBar } from "./bulk-bar.js";
 import { dateText, fullDate, longDate, moneyText, timesOf } from "./format.js";
 import {
   amountOf,
@@ -25,7 +25,7 @@ import {
   type ReportRow,
 } from "./report.js";
 import { dayOf, shiftDay } from "./day.js";
-import { DrillRow, entryPlace } from "./drill.js";
+import { DrillRow, entryPlace, PickAll, Picking, withPicked } from "./drill.js";
 import { LinkText } from "./links.js";
 import { To, useRemembered, useShared } from "./shared.js";
 import { choicesOf } from "./work.js";
@@ -96,7 +96,7 @@ export function ReportsPage({ week = "" }: { week?: string }) {
   const shown = tab === "detail" ? filterParts(parts, filter, catalog) : parts;
   const filtered = tab === "detail" && Object.values(filter).some(Boolean);
   // What is out of sight is never changed.
-  const picked = tab === "detail" ? entriesIn(shown).filter(({ id }) => selected.has(id)) : [];
+  const picked = tab === "summary" ? [] : entriesIn(shown).filter(({ id }) => selected.has(id));
   const percent = sum.total ? Math.round((sum.accepted / sum.total) * 100) : 0;
   const isNow = now >= start && now < end;
 
@@ -248,7 +248,12 @@ export function ReportsPage({ week = "" }: { week?: string }) {
 
           <div className="tabs" role="group" aria-label="Show time by">
             {(Object.keys(TABS) as Tab[]).map((name) => (
-              <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
+              <button key={name} aria-pressed={tab === name}
+                onClick={() => {
+                  setTab(name);
+                  setSelected(new Set());
+                }}
+              >
                 {TABS[name]}
               </button>
             ))}
@@ -273,7 +278,9 @@ export function ReportsPage({ week = "" }: { week?: string }) {
               })}
             />
           ) : (
-            <Summary key={tab} by={tab} rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab, catalog) : linkRowsOf(parts, tab, catalog)} sum={sum} />
+            <Picking.Provider value={{ selected, onSelect: setSelected }}>
+              <Summary key={tab} by={tab} rows={tab === "key" || tab === "branch" ? rowsOf(parts, tab, catalog) : linkRowsOf(parts, tab, catalog)} sum={sum} />
+            </Picking.Provider>
           )}
           {tab in { client: 1, project: 1, task: 1 } && sum.toReview > 0 && (
             <p className="muted footnote">Time to accept is placed by what it is probably for.</p>
@@ -286,7 +293,7 @@ export function ReportsPage({ week = "" }: { week?: string }) {
           )}
         </>
       )}
-      {picked.length > 0 && <LinkChanger entries={picked} onDone={() => setSelected(new Set())} />}
+      {picked.length > 0 && <BulkBar key={tab} items={picked} onDone={() => setSelected(new Set())} />}
     </>
   );
 }
@@ -449,15 +456,8 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
   const { days, selected, onSelect } = props;
   const { catalog } = useShared();
   const entries = entriesIn(days.flatMap(({ parts }) => parts));
-  const chosen = entries.filter(({ id }) => selected.has(id)).length;
   const paid = days.some(({ parts }) => sumOf(parts, catalog).amount > 0);
   const money = (cents: number) => <td>{cents > 0 && moneyText(cents, catalog.currency)}</td>;
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(selected);
-    if (on) next.add(id);
-    else next.delete(id);
-    onSelect(next);
-  };
   return (
     <div className="scroll framed">
       <table className="report text-2 text-3">
@@ -465,15 +465,11 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
           <tr>
             <th scope="col">
               <span className="pick">
-                <input
-                  type="checkbox"
-                  aria-label="Select all shown"
-                  disabled={entries.length === 0}
-                  checked={chosen > 0 && chosen === entries.length}
-                  ref={(box) => {
-                    if (box) box.indeterminate = chosen > 0 && chosen < entries.length;
-                  }}
-                  onChange={(event) => onSelect(new Set(event.target.checked ? entries.map(({ id }) => id) : []))}
+                <PickAll
+                  label="Select all shown"
+                  ids={entries.map(({ id }) => id)}
+                  selected={selected}
+                  onSelect={(on) => onSelect(new Set(on ? entries.map(({ id }) => id) : []))}
                 />
                 Name
               </span>
@@ -507,7 +503,7 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
                           title={status === "draft" ? "It can be changed once it is saved" : undefined}
                           disabled={status === "draft"}
                           checked={selected.has(id)}
-                          onChange={(event) => toggle(id, event.target.checked)}
+                          onChange={(event) => onSelect(withPicked(selected, [id], event.target.checked))}
                         />
                         <span>
                           {shortKey(context.key)}

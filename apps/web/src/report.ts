@@ -85,6 +85,8 @@ export interface Listed extends Links, Range {
   branch?: string;
   agent?: string;
   toAccept?: boolean;
+  /** Whether it is an entry yet. Until then nothing can be changed on it here. */
+  saved?: boolean;
   /** Whose it is, when a page can hold time of several people. */
   personId?: string;
 }
@@ -99,6 +101,7 @@ export const listedOf = (parts: readonly Part[]): Listed[] =>
     ...(item.context.branch && { branch: item.context.branch }),
     ...(item.actor.type === "agent" && { agent: item.actor.id }),
     ...(isWaiting(item) && { toAccept: true }),
+    ...(item.status !== "draft" && { saved: true }),
     ...linksOf(item),
   }));
 

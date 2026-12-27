@@ -4,6 +4,7 @@ import { dayOf, shiftDay } from "./day.js";
 import { fullDate, shortDay } from "./format.js";
 import { LinkText } from "./links.js";
 import { DrillRow } from "./drill.js";
+import { Gaps, type GapActions } from "./gaps.js";
 import { listedIn } from "./report.js";
 import { PageHead, PersonLink, Table, To, useChange, useLoad, useRemembered, useShared } from "./shared.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
@@ -82,7 +83,8 @@ function ReviewBar({ monday, named, items, reviews }: { monday: string; named: b
 
 const idOf = ({ personId, projectId, week }: ProjectReview) => `${personId} ${projectId} ${week}`;
 
-export function ReviewPage() {
+/** `item` is a day of the week whose gaps to show. */
+export function ReviewPage({ item, ...onGap }: GapActions & { item: string }) {
   const { api, catalog, me, now, reviews: canReview } = useShared();
   const { busy, problem, change } = useChange();
   const [openId, setOpenId] = useRemembered<string | undefined>("review", undefined);
@@ -145,10 +147,12 @@ export function ReviewPage() {
         title="Review"
         hint={
           canReview
-            ? "Time that people submitted on projects that need review. You see what they accepted, never the activity it came from."
-            : "Your time on projects that need review. You submit it week by week in the Timesheet."
+            ? "Gaps between your own time, and weeks that people submitted on projects that need review. You see what they accepted, never the activity it came from."
+            : "Gaps between your time, and your weeks on projects that need review. You submit those in the Timesheet."
         }
       />
+      <Gaps asked={item} {...onGap} />
+      <h2>Submitted weeks</h2>
       {asking.length === 0 && (
         <p>
           No project needs review, so no time has to be submitted.
@@ -167,7 +171,7 @@ export function ReviewPage() {
           list &&
           list.length > 0 && (
             <section key={name}>
-              <h2>{name}</h2>
+              <h3>{name}</h3>
               <Table stack head={["Person", "Project", "Hours", "Status", ""]} text={[2, 4]}>{list.map(row)}</Table>
               {opened && list.includes(opened) && <Submitted review={opened} own={opened.personId === me.id} />}
             </section>

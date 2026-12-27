@@ -12,7 +12,7 @@ import {
   type WorkContext,
 } from "@kavri/core";
 import type { MergedPull } from "./api.js";
-import { linksOf } from "./work.js";
+import { linksOf, relink, type LinkChange, type Task } from "./work.js";
 
 export function shiftDay(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
@@ -121,10 +121,51 @@ export function decide(
   };
 }
 
+/** What to change on many items at once. Whatever is missing stays as it is. */
+export interface BulkChange {
+  links: LinkChange;
+  key?: string;
+  branch?: string;
+}
+
+/** One of many items after the same change. Its times never change. */
+export function bulkEdited(item: Item, { links, key, branch }: BulkChange, tasks: readonly Task[], newId: () => string): TimeEntry {
+  const label = branch ?? item.context.branch;
+  const context = { ...item.context, key: key ?? item.context.key, ...(label && { branch: label }) };
+  return decide(item, { status: "accepted", context, links: relink(item, links, tasks) }, newId);
+}
+
 /** What a gap can count as with one click: the work before it, or after it if that was something else. */
 export function gapChoices(before: Item, after: Item): Item[] {
   const what = ({ context, projectId, taskId, workTypeId }: Item) => JSON.stringify([context.key, context.branch, projectId, taskId, workTypeId]);
   return what(before) === what(after) ? [before] : [before, after];
+}
+
+/** Time between two of a person's items that they have not decided on. */
+export interface OpenGap extends Range {
+  /** What it could be more of. */
+  choices: Item[];
+}
+/** Changes when the time beside a gap does, so a gap that was put aside is asked about again. */
+export const gapKey = ({ start, end }: Range) => `${start}-${end}`;
+
+/** The gaps in a day, as the Day view shows them, less time that the person deleted, since they decided on that. */
+export function gapsOf(items: readonly Item[], day: Range): OpenGap[] {
+  const own = items.filter((item) => item.actor.type === "person" && item.start < day.end && item.end > day.start);
+  const deleted = own.filter((item) => item.status === "deleted").sort((a, b) => a.start - b.start);
+  return linesOf(own.filter((item) => item.status !== "deleted"), []).flatMap((line) => {
+    if (line.type !== "gap") return [];
+    const choices = gapChoices(line.before, line.after);
+    const until = line.after.start;
+    const open: OpenGap[] = [];
+    let start = line.before.end;
+    for (const cut of [...deleted, { start: until, end: until }]) {
+      const end = Math.min(cut.start, until);
+      if (end - start >= SHOW_IDLE_MS) open.push({ start, end, choices });
+      start = Math.max(start, cut.end);
+    }
+    return open;
+  });
 }
 
 /** Whether two stretches are one piece of work that only a pause or a restart cut in two. */

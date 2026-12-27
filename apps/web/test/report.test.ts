@@ -114,9 +114,9 @@ describe("the entries behind a number", () => {
       expect(time(listedOf(row.parts))).toBe(row.total);
     }
     expect(listedOf(rowsOf(parts, "branch")[0]!.parts)).toEqual([
-      { id: `app${at(22, 9)}`, day: at(22, 0), key: "app", start: at(22, 9), end: at(22, 9, 2) },
+      { id: `app${at(22, 9)}`, day: at(22, 0), key: "app", start: at(22, 9), end: at(22, 9, 2), saved: true },
       { id: `app${at(22, 10)}`, day: at(22, 0), key: "app", projectId: "p", toAccept: true, start: at(22, 10), end: at(22, 11) },
-      { id: `app${at(22, 12)}`, day: at(22, 0), key: "app", agent: "claude", start: at(22, 12), end: at(22, 13) },
+      { id: `app${at(22, 12)}`, day: at(22, 0), key: "app", agent: "claude", start: at(22, 12), end: at(22, 13), saved: true },
     ]);
   });
 

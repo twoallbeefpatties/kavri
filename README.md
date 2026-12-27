@@ -265,7 +265,7 @@ An AI agent can answer questions about your time, and track its own. In **Device
 - **Accept** is only for projects that need review, and keeps a session as it is. **Accept all** does the week or day on screen. Agent time is only shown in Day.
 - **Edit** changes the repo, branch, times, project, task, or work type, and accepts it. Recorded time you cut off is deleted, and Day lists it under Deleted.
 - **Split**, in Day, cuts time in two and lets you say what the second part was for.
-- A gap between sessions has buttons to count it as the work before or after it, or as something else. Your git commits from VS Code show between them, to help you remember.
+- A gap between sessions has buttons to count it as the work before or after it, or as something else. A line above the timesheet says how many gaps the week has, and opens them in **Review**. Your git commits from VS Code show between them, to help you remember.
 - A gap, or a row that begins right after another, says why when that is known: you were away, paused, or closed VS Code.
 - If a device that recorded on most days sends nothing for 2 weekdays, the timesheet says so.
 - From Monday, last week is shown in short above the timesheet, until you read it or put it away.
@@ -275,7 +275,8 @@ An AI agent can answer questions about your time, and track its own. In **Device
 - **Add time** enters time by hand. It takes the place of anything recorded then, but never of time you entered, changed, or accepted yourself.
 - **Start timer** and **Stop timer** work on the same timer as VS Code and the CLI.
 - **Join with the one above**, under ⋯, makes one entry of two that touch and are for the same work, such as after recording was turned off for a moment.
-- **Merge**, in Day, joins the sessions you select. It covers everything between them, gaps included, and shows how much time that adds.
+- Select several entries in Day to change their project, task, work type, repo, or branch together, or to merge or delete them. One **Undo** takes all of it back.
+- **Merge** joins the ones you select. It covers everything between them, gaps included, and shows how much time that adds.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
 - **Undo** takes back your last change. In Day, it also takes back any decision, so the time is as it was recorded.
 
@@ -283,9 +284,16 @@ Agent time has its own section and total.
 
 ## Reports
 
-**Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Every entry** can be searched, and the ones you select can be given a project, task, or work type together. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
+**Reports** adds up a week, month, quarter, year, or your own dates by repo, branch, client, project, task, or work type, or entry by entry. It shows accepted time and time still to accept separately. Agent time has its own view and is never added to yours. **Every entry** can be searched. Select entries there, or in any row you open, to edit or delete them together. Entries in a week you submitted are left out. **Export for spreadsheet** saves the time on screen as a CSV file. **Written summary** turns it into a few lines of text to copy, with your commits and notes.
 
 Click a row in **Reports**, **Dashboards**, or an opened week in **Review** to see the entries behind its number. An entry of yours opens its day in the timesheet with that entry marked, and going back returns to the same numbers.
+
+## Review
+
+**Review** has two parts:
+
+- **Gaps** lists every gap between your own time, a week at a time, with the same choices as in Day. **Not work** puts one aside, such as lunch, and you can put it back later. This browser remembers that, so another one still lists it. A gap whose start or end changes is listed again.
+- **Submitted weeks** has time on projects that need review, for you and for whoever reviews it.
 
 ## Projects and tasks
 

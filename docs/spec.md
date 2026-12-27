@@ -364,10 +364,11 @@ None of these stages change how time is recorded.
 - Time that was accepted by itself still gives way to time entered by hand, but never to an import. Editing, splitting, or merging it makes it the person's own. Whatever an edit cuts off is deleted, or it would be accepted again
 - Time from before the first account waits for that account
 - Accounts came before the rest of v1, because the web app is the server's own page and should not connect like a device. People sign in; only capture clients are devices
-- **Changing many entries** sets their project, task, or work type together, with one undo. Entries in a submitted week are left out, and the page says how many
+- **Changing many entries** sets their project, task, work type, repo, or branch together, or deletes them, with one undo. It works in Day, and in Reports from every entry or an opened row. Their times never change. Entries in a submitted week are left out, and the page says how many
+- **Gaps** are listed on the Review page, a week at a time, for the person themselves only. They are the ones Day shows, less any time the person deleted. One can be put aside as not work. That is kept in the browser, by its start and end, since it says nothing about any time
 - **Rates** belong to projects and are kept as a history, so a new one changes only time from its moment on. A work type can be marked as not billable. Only Owners and Admins see rates
 - Agent time is worth nothing, and neither is time still to accept. There is one currency for the server, and nothing is converted
-- **A calendar** can be read from its secret address, one for each person. A meeting that is over is offered in the Day view, but only where there is no time yet. It never becomes time by itself, since a calendar does not say who was there
+- **A calendar** can be read from its secret address, one for each person. A meeting that is over is offered in the Day view and among the gaps in Review, but only where there is no time yet. It never becomes time by itself, since a calendar does not say who was there
 - Names of meetings are off by default, like window titles, and are never saved. Only the address is stored, and it is never shown again. Kavri reads calendars over HTTPS from public addresses only, so an address cannot be used to reach the server's own network
 - Everyone works on the board. Only Owners and Admins change clients, projects, work types, plans, and people's hours
 

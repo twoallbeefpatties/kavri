@@ -90,7 +90,19 @@ export function DayList(props: DayListProps) {
     if (entry.type === "gap") {
       return (
         <li key={`gap-${entry.id}`} className="aside gap">
-          <Gap before={entry.before} after={entry.after} meetings={entry.meetings} {...props} />
+          <Gap
+            gap={{ start: entry.before.end, end: entry.after.start }}
+            meetings={entry.meetings}
+            // Time in a submitted week cannot be added to.
+            choices={gapChoices(entry.before, entry.after).filter((item) => !props.reviewOf(item))}
+            away={props.away}
+            returns={props.returns}
+            stops={props.stops}
+            busy={props.busy}
+            onFill={props.onFill}
+            onMeeting={props.onMeeting}
+            onAdd={props.onAdd}
+          />
         </li>
       );
     }
@@ -252,8 +264,18 @@ const STOPPED: Record<StopReason, string> = {
   off: "recording was turned off",
 };
 
-function Gap({ before, after, meetings, onMeeting, away, returns, stops, busy, reviewOf, onFill, onAdd }: DayListProps & { before: Item; after: Item; meetings: OpenMeeting[] }) {
-  const gap = { start: before.end, end: after.start };
+type GapProps = Pick<DayListProps, "away" | "returns" | "stops" | "busy" | "onFill" | "onMeeting" | "onAdd"> & {
+  gap: Range;
+  meetings: readonly OpenMeeting[];
+  /** What it can be counted as more of. */
+  choices: readonly Item[];
+  /** Says when it was, for a list without the time around it. */
+  timed?: boolean;
+  onSkip?: () => void;
+};
+
+/** What is known about a gap, and what can be done with it. */
+export function Gap({ gap, meetings, choices, timed = false, away, returns, stops, busy, onFill, onMeeting, onAdd, onSkip }: GapProps) {
   const length = formatDuration(gap.end - gap.start);
   const kind = gapKind(gap, away, returns, stops);
   const why =
@@ -262,12 +284,11 @@ function Gap({ before, after, meetings, onMeeting, away, returns, stops, busy, r
         ? "at the computer, in other apps"
         : STOPPED[kind]
       : kind && (formatDuration(kind.away) === length ? "away" : `away for ${formatDuration(kind.away)}`);
-  // Time in a submitted week cannot be added to.
-  const choices = gapChoices(before, after).filter((item) => !reviewOf(item));
   const same = choices.length === 2 && choices[0]!.context.key === choices[1]!.context.key;
   return (
     <>
-      <span className="times">{length} gap</span>
+      <span className="times">{timed ? timesOf(gap) : `${length} gap`}</span>
+      {timed && <strong>{length}</strong>}
       {why && <span>{why}</span>}
       {meetings.map((meeting) => (
         <button key={meeting.start} className="link" disabled={busy} onClick={() => onMeeting({ start: meeting.start, end: meeting.end })}>
@@ -285,6 +306,11 @@ function Gap({ before, after, meetings, onMeeting, away, returns, stops, busy, r
       <button className="link" disabled={busy} onClick={() => onAdd(gap)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as something else`}>
         Something else
       </button>
+      {onSkip && (
+        <button className="link" onClick={onSkip} aria-label={`The ${length} gap at ${timesOf(gap)} was not work`}>
+          Not work
+        </button>
+      )}
     </>
   );
 }

@@ -42,7 +42,9 @@ import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
 import { DevicesPage } from "./devices.js";
 import { ForecastPage } from "./forecast.js";
+import { GapsLine } from "./gaps.js";
 import { LastWeek } from "./last-week.js";
+import { BulkBar } from "./bulk-bar.js";
 import { MergeBar } from "./merge-bar.js";
 import { QuietNotice } from "./quiet-notice.js";
 import { UpdateNotice } from "./update-notice.js";
@@ -126,6 +128,7 @@ export function TimesheetPage(props: {
   const [now, setNow] = useState(Date.now);
   const [loaded, setLoaded] = useState<Loaded>();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [merging, setMerging] = useState(false);
   const [editing, setEditing] = useState<Editing>();
   const [splitting, setSplitting] = useState<Item>();
   const [noteEditing, setNoteEditing] = useState<Note>();
@@ -313,6 +316,10 @@ export function TimesheetPage(props: {
   const dayItems = overlapping(items, day);
   const picked = dayItems.filter((item) => item.status !== "deleted" && selected.has(item.id));
   const plan = planMerge(picked, items);
+  // The next selection starts with every choice again.
+  useEffect(() => {
+    if (picked.length === 0) setMerging(false);
+  }, [picked.length]);
 
   const recentMine = loaded ? [...itemsOf(loaded.recent), ...liveItems(loaded.recent, now)].filter(isMine) : [];
   const sums: [string, Range][] = [
@@ -404,7 +411,9 @@ export function TimesheetPage(props: {
   };
   const fillGap = (gap: Range, like: Pick<Item, "context"> & Links) =>
     change(async () => {
-      const plan = planSave(undefined, { context: like.context, links: linksOf(like), ...gap }, items, {
+      // The Review page also has gaps of other weeks.
+      const around = itemsOf(await api.review(gap.start, gap.end));
+      const plan = planSave(undefined, { context: like.context, links: linksOf(like), ...gap }, around, {
         now: Date.now(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         newId,
@@ -527,7 +536,7 @@ export function TimesheetPage(props: {
     startTimer,
   };
   const pages = {
-    review: <ReviewPage />,
+    review: <ReviewPage key={item} item={item} busy={busy} onFill={fillGap} onMeeting={countMeeting} onAdd={edit} />,
     reports: <ReportsPage key={item} week={item} />,
     dashboards: <DashboardsPage key={item} item={item} />,
     forecast: <ForecastPage />,
@@ -672,6 +681,7 @@ export function TimesheetPage(props: {
             )}
 
             {review && <ReviewBars shown={week} items={items} reviews={reviews} />}
+            {review && <GapsLine items={items} days={days} />}
             {review && loaded && overlapping(items, week).length === 0 && recentMine.length === 0 && !loaded.running && (
               <p className="notice">
                 No time here yet. Start a timer, add time by hand, or <a href="#devices">connect a device</a> so your
@@ -813,14 +823,18 @@ export function TimesheetPage(props: {
         />
       )}
 
-      {picked.length > 0 && view === "day" && place === "timesheet" && (
+      {picked.length > 0 && view === "day" && place === "timesheet" && !merging && (
+        <BulkBar items={picked} onDone={() => setSelected(new Set())} {...(picked.length > 1 && { onMerge: () => setMerging(true) })} />
+      )}
+      {picked.length > 0 && view === "day" && place === "timesheet" && merging && (
         <MergeBar
           key={picked.map((item) => item.id).join()}
           count={picked.length}
           plan={plan}
           busy={busy}
-          onCancel={() => setSelected(new Set())}
+          onCancel={() => setMerging(false)}
           onMerge={(context) => {
+            setMerging(false);
             if (plan) merge(plan, context, "Merged");
           }}
         />

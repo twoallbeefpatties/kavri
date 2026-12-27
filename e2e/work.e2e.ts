@@ -19,11 +19,11 @@ test("finds entries, changes them together, and takes it back in one step", asyn
   await expect(page.getByRole("status").filter({ hasText: "3 entries" })).toBeVisible();
 
   await page.getByLabel("Select all shown").check();
-  await page.getByRole("button", { name: "Change what they are for" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
   await dialog.getByLabel("Work type").selectOption("Design");
-  await dialog.getByRole("button", { name: "Change" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(message(page)).toContainText("Changed 3 entries");
   await page.getByLabel("Work type", { exact: true }).selectOption("Design");
   await expect(rows).toHaveCount(3);
@@ -42,10 +42,84 @@ test("leaves out time that was submitted for review", async ({ page, server, ope
   await open("reports");
   await everyEntry(page);
   await page.getByLabel("Select all shown").check();
-  await page.getByRole("button", { name: "Change what they are for" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator("dialog[open]").getByLabel("Work type").selectOption("Design");
-  await page.locator("dialog[open]").getByRole("button", { name: "Change" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
   await expect(message(page)).toContainText("Changed 3 entries. 1 entry left out");
+});
+
+test("changes entries from an opened row of a report, and the row follows", async ({ page, open }) => {
+  await open("reports");
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  await page.getByLabel("Select all entries of me/app").check();
+  const bar = page.getByRole("region", { name: "Selected entries" });
+  await expect(bar).toContainText("3 entries, 8h 30m");
+  // What is out of sight is never changed.
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  await page.getByLabel(/^Select me\/app, .*Jan 5/).first().check();
+  await expect(bar).toContainText("1 entry");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bulk-row.png` });
+  await page.getByLabel("Select all entries of me/app").check();
+  await bar.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByLabel("Repo or label").fill("Planning");
+  await dialog.getByLabel("Branch").fill("spring");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bulk-dialog.png` });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(message(page)).toContainText("Changed 3 entries");
+  await expect(page.getByRole("button", { name: "Entries of Planning" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entries of me/app" })).toHaveCount(0);
+  await message(page).getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Entries of me/app" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Entries of Planning" })).toHaveCount(0);
+});
+
+test("edits, merges, and deletes selected time in Day, time to accept included", async ({ page, open }) => {
+  await open(`timesheet/${MONDAY}`);
+  const rows = page.getByRole("list", { name: "Your time" }).locator("li.item");
+  await expect(rows).toHaveCount(3);
+  const bar = page.getByRole("region", { name: "Selected entries" });
+  const pickAll = async () => {
+    for (const box of await rows.getByRole("checkbox").all()) await box.check();
+  };
+  await pickAll();
+  await expect(bar).toContainText("3 entries, 4h");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bulk-day.png` });
+  await bar.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByText("Time still to accept is accepted too.")).toBeVisible();
+  await dialog.getByLabel("Work type").selectOption("Design");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(message(page)).toContainText("Changed 3 entries");
+  await expect(rows.filter({ hasText: "Design" })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Accept all" })).toHaveCount(0);
+  await message(page).getByRole("button", { name: "Undo" }).click();
+  await expect(rows.filter({ hasText: "Design" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Accept all" })).toBeVisible();
+
+  await pickAll();
+  await bar.getByRole("button", { name: "Delete" }).click();
+  await expect(rows).toHaveCount(3);
+  await bar.getByRole("button", { name: "Delete 3 entries?" }).click();
+  await expect(message(page)).toContainText("Deleted 3 entries");
+  await expect(rows).toHaveCount(0);
+  await message(page).getByRole("button", { name: "Undo" }).click();
+  await expect(rows).toHaveCount(3);
+
+  // Clearing the boxes while merging leaves nothing of it for the next selection.
+  await pickAll();
+  await bar.getByRole("button", { name: "Merge" }).click();
+  for (const box of await rows.getByRole("checkbox").all()) await box.uncheck();
+  await pickAll();
+  await expect(bar).toBeVisible();
+  await bar.getByRole("button", { name: "Merge" }).click();
+  await expect(bar).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/bulk-merge.png` });
+  await page.locator(".merge").getByRole("button", { name: /^Merge/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("6h");
 });
 
 test("a rate shows what time is worth", async ({ page, open }) => {

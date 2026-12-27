@@ -246,6 +246,8 @@ main { min-width: 0; padding: 1.25rem max(1.75rem, calc((100% - 88rem) / 2)) 6re
   background: var(--side);
 }
 .to-review > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.3rem; }
+.gaps > section { margin-top: 1rem; }
+.gaps-line { margin: 0 0 0.9rem; font-size: 0.87rem; }
 .footnote { margin-top: 0.75rem; font-size: 0.87rem; }
 
 .card { margin-bottom: 1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shade); }
@@ -512,6 +514,7 @@ summary { cursor: pointer; color: var(--muted); margin-bottom: 0.5rem; }
   background: var(--raised);
   border-top: 1px solid var(--line);
 }
+.merge p { margin: 0; }
 .merge select { max-width: min(22rem, 100%); }
 
 /* At the bottom, clear of the page's heading and its buttons. */
@@ -600,8 +603,11 @@ dialog button { min-height: 2.3rem; }
 .chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
 .framed .drill > td { padding: 0.25rem 1rem 0.75rem 2.4rem; text-align: left; white-space: normal; }
 .drill ul { width: 100%; margin: 0; padding: 0; list-style: none; }
-.drill li { display: grid; grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr) auto; gap: 0.1rem 1rem; padding: 0.4rem 0; border-top: 1px solid var(--line); font-weight: 400; }
+.drill li { display: grid; grid-template-columns: minmax(8rem, 18.5rem) minmax(0, 1fr) auto; gap: 0.1rem 1rem; padding: 0.4rem 0; border-top: 1px solid var(--line); font-weight: 400; }
 .drill li:first-child { border-top: 0; }
+.drill-when { display: flex; align-items: flex-start; gap: 0.6rem; }
+.drill-when input { flex: none; margin-top: 0.15rem; }
+.pick-all { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line); color: var(--muted); font-weight: 400; cursor: pointer; }
 .drill-what { overflow-wrap: anywhere; }
 .drill-time { white-space: nowrap; }
 /* The entry another page led to. */

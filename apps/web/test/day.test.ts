@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { decide, gapChoices, joins, keyStep, linesOf, mergedEntry, nextClock, openMeetings, planMerge, splitItem } from "../src/day.js";
+import { bulkEdited, decide, gapChoices, gapsOf, joins, keyStep, linesOf, mergedEntry, nextClock, openMeetings, planMerge, splitItem } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -191,4 +191,28 @@ describe("meetings", () => {
     expect(lines[2]).toMatchObject({ meetings: [meeting(30, 45)] });
     expect(linesOf([], [], [], [meeting(1, 5)])).toEqual([{ type: "meeting", meeting: meeting(1, 5) }]);
   });
+});
+
+it("changes many items at once, and leaves the rest of each as it was", () => {
+  const id = () => "new";
+  const task = { id: "t", projectId: "p" } as Parameters<typeof bulkEdited>[2][number];
+  const saved = entry(10, 20, "app", { workTypeId: "w" });
+  const moved = bulkEdited(saved, { links: { taskId: "t" }, key: "other", branch: "b" }, [task], id);
+  expect(moved).toMatchObject({ id: saved.id, status: "accepted", start: saved.start, end: saved.end, context: { key: "other", branch: "b" }, taskId: "t", projectId: "p", workTypeId: "w" });
+  expect(bulkEdited(draft(10, 20), { links: { workTypeId: "w" } }, [], id)).toMatchObject({ id: "new", status: "accepted", workTypeId: "w", context: draft(10, 20).context });
+});
+
+it("lists the gaps of a day, less what was deleted or belongs to agents", () => {
+  const min = (minutes: number) => minutes * 60_000;
+  const day = { start: 0, end: min(1440) };
+  const a = entry(10, 20);
+  const b = entry(60, 70, "b");
+  const range = (gaps: ReturnType<typeof gapsOf>) => gaps.map(({ start, end }) => [start / 60_000, end / 60_000]);
+  expect(gapsOf([a, b], day)).toEqual([{ start: min(20), end: min(60), choices: [a, b] }]);
+  expect(range(gapsOf([a, entry(30, 40, "x", { status: "deleted" }), b], day))).toEqual([[20, 30], [40, 60]]);
+  expect(gapsOf([a, entry(15, 65, "x", { status: "deleted" }), b], day)).toEqual([]);
+  expect(range(gapsOf([a, entry(25, 50, "x", agent), b], day))).toEqual([[20, 60]]);
+  // Only days that hold the time on both sides have the gap between them.
+  expect(gapsOf([a, b], { start: min(30), end: min(1440) })).toEqual([]);
+  expect(gapsOf([a, entry(20.5, 30)], day)).toEqual([]);
 });
