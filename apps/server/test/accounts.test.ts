@@ -421,9 +421,9 @@ describe("managing people", () => {
     expect(await names()).toEqual(["Open", "Other"]);
   });
 
-  it("deletes only someone who never joined", async () => {
+  it("lets an admin delete only someone who never joined", async () => {
     const { ada, sam } = await three();
-    expect(code(await call("DELETE", `/people/${sam.id}`, ada.session))).toEqual([409, "in_use"]);
+    expect(code(await call("DELETE", `/people/${sam.id}`, ada.session))).toEqual([403, "not_allowed"]);
     const add = async () => (await call("POST", "/people", ada.session, { name: "Typo", email: "typo@example.com", role: "user" })).json();
     const { person, link } = await add();
     expect((await call("DELETE", `/people/${person.id}`, ada.session)).statusCode).toBe(200);
@@ -434,6 +434,58 @@ describe("managing people", () => {
     await call("POST", "/events", bearer(token), { events: [event("a", 0)] });
     expect(code(await call("DELETE", `/people/${again.id}`, ada.session))).toEqual([409, "in_use"]);
     expect((await call("GET", "/timer", bearer(token))).statusCode).toBe(200);
+  });
+
+  it("deletes someone and everything of theirs, once their account is off, and nobody else's", async () => {
+    // In a file, so that every table can be read afterwards.
+    const folder = mkdtempSync(join(tmpdir(), "kavri-delete-"));
+    await app.close();
+    store.close();
+    store = new Store(join(folder, "kavri.sqlite"));
+    app = await buildApp({ store, now: () => now });
+    const { zach, zachId, ada, sam } = await three();
+    const project = (await call("POST", "/projects", zach, { name: "Site", repos: ["github.com/owner/repo"], needsReview: true })).json().id;
+    for (const [who, id] of [[sam.session, sam.id], [ada.session, ada.id]] as const) {
+      const { token } = store.createDevice("laptop", id);
+      await call("POST", "/events", bearer(token), { events: [event("a", 0), event("b", 5)] });
+      store.addMarks(store.devicesOf(id)[0]!.id, [{ id: "n", kind: "note", at: T0, timeZone: "UTC", actor: { type: "person" }, text: "hello" }], now);
+      store.putEntry(id, { ...entry(60, 90), id: `entry-${id}`, projectId: project } as TimeEntry, [], now);
+      store.setCalendar(id, { url: "https://example.com/a.ics", titles: false });
+      store.setGithub(id, { token: "t", login: "l" });
+      store.work.setPlan({ personId: id, projectId: project, week: "2026-01-05", hours: 5 });
+      store.work.submitWeek(id, { week: "2026-01-05", start: T0 - DAY, end: T0 + DAY }, now);
+      expect((await reviewed(who)).entries).toHaveLength(1);
+    }
+    const { reviews } = (await call("GET", "/reviews?from=2026-01-05&to=2026-01-05", zach)).json();
+    expect(reviews).toHaveLength(2);
+    store.work.addTask(ada.id, { name: "Fix it", projectId: project, personId: sam.id, column: "todo" }, now);
+    const before = await reviewed(ada.session);
+
+    const device = store.devicesOf(sam.id)[0]!.id;
+    const remove = (who: Record<string, string>) => call("DELETE", `/people/${sam.id}`, who);
+    expect(code(await remove(zach))).toEqual([409, "in_use"]);
+    await call("PUT", `/people/${sam.id}`, zach, { disabled: true });
+    // An admin can turn someone off, but not take their time.
+    expect(code(await remove(ada.session))).toEqual([403, "not_allowed"]);
+    expect((await remove(zach)).statusCode).toBe(200);
+    expect(code(await remove(zach))).toEqual([404, "no_person"]);
+
+    // Nothing in any table still names them, apart from the list of what was done to accounts.
+    const db = new DatabaseSync(join(folder, "kavri.sqlite"), { readOnly: true });
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'people_changes'").all();
+    const holding = tables.filter(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(sam.id) || JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(device));
+    db.close();
+    rmSync(folder, { recursive: true });
+    expect(holding).toEqual([]);
+        expect(store.eventsBetween(sam.id, 0, now)).toEqual([]);
+    expect(store.entriesBetween(sam.id, 0, now)).toEqual([]);
+    expect(await reviewed(ada.session)).toEqual(before);
+    const left = (await call("GET", "/reviews?from=2026-01-05&to=2026-01-05", zach)).json().reviews;
+    expect(left.map(({ personId }: { personId: string }) => personId)).toEqual([ada.id]);
+    expect(store.work.catalog(zachId).tasks.map(({ personId }) => personId)).toEqual([null]);
+    expect((await call("GET", "/people/changes", zach)).json().changes[0]).toMatchObject({ action: "deleted", detail: "time", personName: "Sam" });
+    // The email is free again.
+    expect((await call("POST", "/people", zach, { name: "Sam", email: "sam@example.com", role: "user" })).statusCode).toBeLessThan(300);
   });
 
   it("notes who changed what, without emails or links", async () => {

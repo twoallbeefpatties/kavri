@@ -1,10 +1,9 @@
-import { formatDuration, shortKey, type TimeEntry } from "@kavri/core";
+import { formatDuration, shortKey } from "@kavri/core";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { dateText, timesOf, weekdayDate } from "./format.js";
 import { LinkText } from "./links.js";
-import { listedWhole, type Listed } from "./report.js";
+import type { Listed } from "./report.js";
 import { To, useRemembered, useShared } from "./shared.js";
-import { Hint } from "./ui.js";
 import { nameOf } from "./work.js";
 
 /** A long period can have thousands. */
@@ -98,28 +97,6 @@ export function DrillRow(props: { id: string; name: string; title: ReactNode; en
   );
 }
 
-/** How many entries were wrong, which opens to show them. */
-export function Fixes({ fixed, text }: { fixed: readonly TimeEntry[]; text: string }) {
-  const [open, setOpen] = useRemembered("fixes", false);
-  const list = useId();
-  if (fixed.length === 0) return <p className="muted footnote">{text}.</p>;
-  return (
-    <div className="fixes">
-      <p className="muted footnote">
-        <button className="link" aria-expanded={open} aria-controls={open ? list : undefined} onClick={() => setOpen(!open)}>
-          {text}
-        </button>{" "}
-        <Hint about="fixes">Time you added by hand, deleted, or whose times, repo, or branch you changed.</Hint>
-      </p>
-      {open && (
-        <div className="drill framed" id={list}>
-          <Entries name="Needed a fix" entries={listedWhole(fixed)} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Entries({ name, entries }: { name: string; entries: readonly Listed[] }) {
   const { catalog, me } = useShared();
   const [all, setAll] = useState(false);
@@ -145,7 +122,7 @@ function Entries({ name, entries }: { name: string; entries: readonly Listed[] }
       )}
       <ul aria-label={`Entries of ${name}`}>
         {shown.map((entry) => {
-          const { id, start, personId, agent, branch, toAccept, deleted } = entry;
+          const { id, start, personId, agent, branch, toAccept } = entry;
           const when = `${weekdayDate.format(start)}, ${timesOf(entry)}`;
           const others = personId !== undefined && personId !== me.id;
           return (
@@ -167,7 +144,7 @@ function Entries({ name, entries }: { name: string; entries: readonly Listed[] }
               <span className="drill-what">
                 {shortKey(entry.key)}
                 <span className="part">
-                  {[others && nameOf(catalog.people, personId), branch, agent && `by ${agent}`, toAccept && "To accept", deleted && "Deleted"].filter(Boolean).join(", ")}
+                  {[others && nameOf(catalog.people, personId), branch, agent && `by ${agent}`, toAccept && "To accept"].filter(Boolean).join(", ")}
                 </span>
                 <span className="part">
                   <LinkText links={entry} />

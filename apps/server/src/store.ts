@@ -658,6 +658,25 @@ export class Store {
     }
   }
 
+  /**
+   * Everything about someone, for good: their account, time, activity, notes, devices, and submitted weeks. Only once
+   * their account is off, so nothing is still recording. Tasks stay, without a person, and so does the list of what was
+   * done to accounts. A table that is missing here makes this fail as a whole, since they all point at the user.
+   */
+  deletePerson(id: string): "deleted" | "missing" | "in_use" {
+    const user = this.user(id);
+    if (!user) return "missing";
+    if (user.status !== "disabled") return "in_use";
+    this.#transaction(() => {
+      for (const table of ["events", "marks"]) this.#db.prepare(`DELETE FROM ${table} WHERE ${OWN_DEVICE}`).run(id);
+      this.#db.prepare("UPDATE tasks SET user_id = NULL WHERE user_id = ?").run(id);
+      this.#db.prepare("UPDATE reviews SET decided_by = NULL WHERE decided_by = ?").run(id);
+      for (const table of PERSONAL) this.#db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
+      this.#db.prepare("DELETE FROM users WHERE id = ?").run(id);
+    });
+    return "deleted";
+  }
+
   /** Turning an account off ends its sign-ins and stops its devices, and keeps its time. */
   changeUser(
     id: string,
@@ -1442,6 +1461,11 @@ function actorAndContext(row: Record<string, unknown>): { actor: Actor; context:
   };
 }
 
+/** Every table with a person's own rows. Events and marks belong to their devices instead. */
+const PERSONAL = [
+  "entries", "reviews", "plans", "project_members", "repo_ids", "idle_times", "away_limits", "calendars", "github_accounts",
+  "sign_ins", "password_links", "passkeys", "recovery_codes", "authenticators", "devices",
+];
 const OWN_DEVICE = "device_id IN (SELECT id FROM devices WHERE user_id IS ?)";
 
 /** A condition and its values. Without an actor, anyone's. */

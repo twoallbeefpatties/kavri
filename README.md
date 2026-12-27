@@ -41,7 +41,7 @@ To use another port, put `KAVRI_PORT=<port>` in a file called `.env` next to `co
 | Admin | Also manage users, clients, projects, rates, and plans, and review time |
 | Owner | Also manage admins and other owners, backups, and server settings |
 
-Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. **What was changed** lists who did what. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
+Owners and admins add people under **Team**, and send each one a link to choose a password. Each person has a page there to change their name, email, role, and projects, reset their password, sign them out, remove a lost device, or turn off the account. Turning it off keeps their time. After that, an owner can delete the person with everything they recorded, for good. **What was changed** lists who did what. Kavri does not send email. Everyone has their own time and devices. A project can be limited to its members, so that others do not see it, its tasks, or its client. The app shows no one else's, with one exception: owners and admins see time that someone submits on a project that needs review. Whoever runs the server can still read its database file, and an owner or admin who resets someone's password could use the link themselves. That signs the person out, and is listed.
 
 ### Back up and restore
 
@@ -126,6 +126,7 @@ docker compose run --rm kavri user two-factor-off you@example.com
 
 - **Delete for good**, on deleted time in Day, also removes the activity, notes, and commits recorded in it.
 - **Settings → Your data → Delete days for good** removes everything on the days you choose. You see how much first.
+- **Team → a person → Delete person and their time** removes someone else's account and everything in it, submitted and reviewed time too. Only an owner can, once the account is turned off. Their tasks stay, and **What was changed** still shows their name.
 - **Settings → Your data → Keep recorded activity** removes the minute-by-minute record once it is older than you choose. It is kept for good unless you change this. Accepted time stays, and so does activity you have not accepted or deleted yet.
 
 Backups made earlier still hold what you delete until they are replaced, 14 days by default. The copies the server keeps before an update (`kavri.sqlite.before-v8`) and a restore (`kavri.sqlite.before-restore-…`) stay until you remove them.
@@ -277,7 +278,6 @@ An AI agent can answer questions about your time, and track its own. In **Device
 - **Join with the one above**, under ⋯, makes one entry of two that touch and are for the same work, such as after recording was turned off for a moment.
 - Select several entries in Day to change their project, task, work type, repo, or branch together, or to merge or delete them. One **Undo** takes all of it back.
 - **Merge** joins the ones you select. It covers everything between them, gaps included, and shows how much time that adds.
-- The line under the timesheet that says how many entries needed a fix opens a list of them: time you added by hand, changed, or deleted.
 - **Delete** leaves time out of your totals. The activity itself stays in the database.
 - **Undo** takes back your last change. In Day, it also takes back any decision, so the time is as it was recorded.
 

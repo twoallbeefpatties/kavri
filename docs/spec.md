@@ -256,7 +256,7 @@ The code checks individual permissions rather than role names, so a role can cha
 - Backups and server settings are for Owners only
 - What is done to an account is noted, with who did it, and Owners and Admins can read that. It never holds emails or links
 - Owners and Admins see the names of someone's devices, but not when they connected, since that would tell when the person works
-- Someone who never joined can be deleted. Anyone else's account is turned off, which keeps their time
+- Someone who never joined can be deleted. Anyone else's account is turned off, which keeps their time. Once it is off, an Owner can delete the person and everything of theirs for good, reviewed time included, after typing their name. Their tasks stay without a person, and the list of what was done to accounts keeps their name. The Owner is not told how much time goes, since that is the person's own
 - Owners and Admins decide who sees a project: everyone on the server, which is the default, or only its members
 - Someone who is not a member does not see its name, tasks, or client, nor people they share no project with. Owners and Admins are always visible, and see every project
 - To them, a hidden project does not exist: asking for it answers "not found", and time they record in its repos does not join it
@@ -432,7 +432,7 @@ A repo is named after its git remote, or its folder without one. The name change
 
 | Page | Leads to |
 | --- | --- |
-| Timesheet | An entry opens its task and project. In Week, a row opens the entries behind it and a time opens its day. The line about fixes opens the entries it counts |
+| Timesheet | An entry opens its task and project. In Week, a row opens the entries behind it and a time opens its day. |
 | Clients | A client opens its projects and their time |
 | Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |

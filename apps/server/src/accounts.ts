@@ -881,7 +881,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         "/people/:id",
         {
           schema: {
-            summary: "Delete someone who never joined. Turn off the account of anyone else, which keeps their time",
+            summary: "Delete someone for good, with all their time",
+            description: "Someone who joined has to be turned off first, and then only an owner can do it. Submitted and reviewed time goes too. Backups keep it until they are replaced.",
             security: signedIn,
             params: idParams,
             response: { 200: body({}), "4xx": errorBody },
@@ -889,10 +890,14 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
         (request) => {
           const user = target(request, request.params.id);
-          if (store.deleteInvited(user.id) === "in_use") {
-            throw new ApiError(409, "in_use", "Only someone who never joined can be deleted. Turn the account off instead, which keeps its time.");
+          const joined = user.status !== "invited";
+          if (joined && !permissionsOf(request.caller.role).includes("server.manage")) {
+            throw new ApiError(403, "not_allowed", "Only an owner can delete someone who joined, since their time goes too.");
           }
-          note(request, user, "deleted");
+          const result = joined ? store.deletePerson(user.id) : store.deleteInvited(user.id);
+          if (result === "in_use") throw new ApiError(409, "in_use", "Turn the account off first. That keeps their time, and may be all you need.");
+          store.flush();
+          note(request, user, "deleted", joined ? "time" : "");
           return {};
         },
       );

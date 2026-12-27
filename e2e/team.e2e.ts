@@ -76,3 +76,28 @@ test("an admin manages users only", async ({ page, context, server }) => {
   await expect(page.locator("#appearance")).toBeVisible();
   await expect(page.locator("#server")).toHaveCount(0);
 });
+
+test("an owner deletes someone and their time, after turning them off and typing their name", async ({ page, server, open }) => {
+  const { store, sam } = server;
+  store.putEntry(sam, { id: "sams", status: "accepted", corrected: false, actor: { type: "person" }, context: { key: "Desk" }, start: NOW - 7_200_000, end: NOW - 3_600_000, timeZone: "UTC" }, [], NOW);
+  await open(`team/${sam}`);
+  const remove = page.getByRole("button", { name: "Delete person and their time" });
+  await expect(remove).toHaveCount(0);
+  await page.getByRole("button", { name: "Turn off account" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "Turn off account" }).click();
+  await remove.click();
+  const dialog = page.locator("dialog[open]");
+  const sure = dialog.getByRole("button", { name: "Delete for good" });
+  await expect(sure).toBeDisabled();
+  await dialog.getByLabel("Type Sam Example to confirm").fill("Sam");
+  await expect(sure).toBeDisabled();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/delete-person.png` });
+  await dialog.getByLabel("Type Sam Example to confirm").fill("Sam Example");
+  await sure.click();
+  await expect(page.locator("main h1")).toHaveText("Team");
+  await expect(page.locator(".message")).toContainText("Deleted Sam Example");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByText(/^What was changed/).click();
+  await expect(page.locator(".changes")).toContainText("deleted Sam Example and all their time");
+  expect(store.user(sam)).toBeUndefined();
+});

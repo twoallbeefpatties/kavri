@@ -40,7 +40,6 @@ import { dateAndClock, dateText, longDate, timesOf, weekText } from "./format.js
 import { mayOpen, tabTitle, timerText, type Look } from "./look.js";
 import { ClientsPage, ProjectsPage } from "./clients.js";
 import { DashboardsPage } from "./dashboards.js";
-import { Fixes } from "./drill.js";
 import { DevicesPage } from "./devices.js";
 import { ForecastPage } from "./forecast.js";
 import { GapsLine } from "./gaps.js";
@@ -327,8 +326,6 @@ export function TimesheetPage(props: {
   const reviewOf = (item: Item) => reviewOver(item, reviews);
   // Time on a project whose week was submitted has to wait until it comes back.
   const drafts = inScope.filter((item) => isWaiting(item) && isMine(item) && !reviewOf(item));
-  const decided = inScope.filter((item): item is TimeEntry => item.status !== "draft" && !(item.status === "deleted" && item.automatic));
-  const corrected = decided.filter((item) => item.corrected);
   const mine = items.filter((item) => isMine(item) && item.status !== "deleted");
   const live = review ? liveItems(review, now).filter(isMine) : [];
   const agentTime = total(
@@ -767,9 +764,6 @@ export function TimesheetPage(props: {
               </>
             )}
 
-            {review && decided.length > 0 && (
-              <Fixes key={scope.start} fixed={corrected} text={`${corrected.length} of ${decided.length} ${decided.length === 1 ? "entry" : "entries"} ${view === "day" ? "on this day" : "this week"} needed a fix`} />
-            )}
             {review && view !== "day" && agentTime > 0 && (
               <p className="muted footnote">
                 Agents worked {formatDuration(agentTime)}, not part of your time. Open a day to see it.

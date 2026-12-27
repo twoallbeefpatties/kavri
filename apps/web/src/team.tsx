@@ -158,7 +158,7 @@ function LinkDialog({ person, link, onClose }: { person: Person; link: string; o
   );
 }
 
-type Asking = { kind: "sign-out" | "two-factor" | "off" } | { kind: "device"; id: string; name: string };
+type Asking = { kind: "sign-out" | "two-factor" | "off" | "delete" } | { kind: "device"; id: string; name: string };
 
 /** Everything about one account, in one place. */
 function PersonPage({ id }: { id: string }) {
@@ -276,7 +276,7 @@ function PersonPage({ id }: { id: string }) {
             {status === "invited"
               ? "They never joined, so they can be deleted. Planned hours go too, and their tasks are left without a person."
               : status === "disabled"
-                ? "They cannot sign in, and their devices cannot connect. Their time is kept."
+                ? "They cannot sign in, and their devices cannot connect. Their time is kept, unless you delete them."
                 : "Turning off an account signs them out and stops their devices. Their time is kept, and you can turn it back on."}
           </p>
           <div className="buttons">
@@ -291,9 +291,16 @@ function PersonPage({ id }: { id: string }) {
                 }
               />
             ) : status === "disabled" ? (
-              <button disabled={busy} onClick={() => change(() => api.changePerson(id, { disabled: false }), done(`Turned on ${name}'s account`))}>
-                Turn on account
-              </button>
+              <>
+                <button disabled={busy} onClick={() => change(() => api.changePerson(id, { disabled: false }), done(`Turned on ${name}'s account`))}>
+                  Turn on account
+                </button>
+                {me.permissions.includes("server.manage") && (
+                  <button className="danger" onClick={() => setAsking({ kind: "delete" })}>
+                    Delete person and their time
+                  </button>
+                )}
+              </>
             ) : (
               <button className="danger" onClick={() => setAsking({ kind: "off" })}>
                 Turn off account
@@ -310,6 +317,20 @@ function PersonPage({ id }: { id: string }) {
       )}
 
       {link && <LinkDialog {...link} onClose={() => setLink(undefined)} />}
+      {asking?.kind === "delete" && (
+        <DeletePerson
+          name={name}
+          busy={busy}
+          problem={problem}
+          onClose={() => setAsking(undefined)}
+          onDelete={() =>
+            change(async () => {
+              await api.deletePerson(id);
+              location.hash = "team";
+            }, done(`Deleted ${name}`))
+          }
+        />
+      )}
       {ask && (
         <Dialog title={ask.title} closeName="Cancel" onClose={() => setAsking(undefined)}>
           <div className="options">
@@ -324,6 +345,41 @@ function PersonPage({ id }: { id: string }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+/** Asks for the name, since this takes everything someone recorded and nothing brings it back. */
+function DeletePerson(props: { name: string; busy: boolean; problem: string; onClose: () => void; onDelete: () => void }) {
+  const { name, busy, problem, onClose, onDelete } = props;
+  const [typed, setTyped] = useState("");
+  return (
+    <Dialog title={`Delete ${name} for good?`} closeName="Cancel" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onDelete();
+        }}
+      >
+        <p>
+          This deletes their account and everything in it: time, notes, commits, devices, planned hours, and weeks they submitted, reviewed ones
+          too. That time leaves your reports and project totals. It cannot be undone.
+        </p>
+        <p className="muted">
+          Their tasks stay, without a person. What was changed on accounts still shows their name. Backups made earlier hold everything until they
+          are replaced.
+        </p>
+        <label>
+          Type {name} to confirm
+          <input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
+        </label>
+        <Problem text={problem} />
+        <div className="buttons">
+          <button className="danger" disabled={busy || typed.trim() !== name.trim()}>
+            Delete for good
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -418,19 +474,20 @@ function ProjectsCard({ person }: { person: Person }) {
   );
 }
 
+const whose = (person: string) => (person === "them" ? "their" : `${person}'s`);
 const SAID: Record<string, (person: string, detail: string) => string> = {
   added: (person, role) => `added ${person} as ${roleName(role)}`,
-  name: (person, before) => person === "them" ? `changed the name, which was ${before}` : `renamed ${before} to ${person}`,
-  email: (person) => `changed the email of ${person}`,
+  name: (person, before) => person === "them" ? `changed their name, which was ${before}` : `renamed ${before} to ${person}`,
+  email: (person) => `changed ${whose(person)} email`,
   role: (person, role) => `made ${person} ${role === "user" ? "a User" : `an ${roleName(role)}`}`,
-  off: (person) => `turned off the account of ${person}`,
-  on: (person) => `turned on the account of ${person}`,
+  off: (person) => `turned off ${whose(person)} account`,
+  on: (person) => `turned on ${whose(person)} account`,
   link: (person) => `made a password link for ${person}`,
   two_factor_off: (person) => `turned off two-factor for ${person}`,
   signed_out: (person) => `signed out ${person} everywhere`,
-  device_removed: (person, device) => `removed ${device}, a device of ${person}`,
-  projects: (person) => `changed the projects of ${person}`,
-  deleted: (person) => `deleted ${person}, who never joined`,
+  device_removed: (person, device) => `removed ${whose(person)} device ${device}`,
+  projects: (person) => `changed ${whose(person)} projects`,
+  deleted: (person, what) => (what === "time" ? `deleted ${person} and all their time` : `deleted ${person}, who never joined`),
 };
 
 function Changes({ changes, named = false }: { changes: readonly PersonChange[]; named?: boolean }) {

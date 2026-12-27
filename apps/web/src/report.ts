@@ -1,4 +1,4 @@
-import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, type Links, type Note, type Range, type Review, type TimeEntry } from "@kavri/core";
+import { dayRange, formatDuration, isWaiting, shortKey, type Commit, type Item, type Links, type Note, type Range, type Review } from "@kavri/core";
 import { shiftDay } from "./day.js";
 import { dateText, fullDate, shortDay } from "./format.js";
 import { weekOf } from "./week.js";
@@ -87,15 +87,9 @@ export interface Listed extends Links, Range {
   toAccept?: boolean;
   /** Whether it is an entry yet. Until then nothing can be changed on it here. */
   saved?: boolean;
-  /** Only where deleted time is listed too. */
-  deleted?: boolean;
   /** Whose it is, when a page can hold time of several people. */
   personId?: string;
 }
-
-/** Whole entries, one line for each even across midnight, deleted ones included. */
-export const listedWhole = (entries: readonly TimeEntry[]): Listed[] =>
-  listedOf(entries.map((item) => ({ item, day: dayRange(new Date(item.start)).start, start: item.start, end: item.end })).sort(byStart));
 
 export const listedOf = (parts: readonly Part[]): Listed[] =>
   parts.map(({ item, day, start, end }) => ({
@@ -108,7 +102,6 @@ export const listedOf = (parts: readonly Part[]): Listed[] =>
     ...(item.actor.type === "agent" && { agent: item.actor.id }),
     ...(isWaiting(item) && { toAccept: true }),
     ...(item.status !== "draft" && { saved: true }),
-    ...(item.status === "deleted" && { deleted: true }),
     ...linksOf(item),
   }));
 

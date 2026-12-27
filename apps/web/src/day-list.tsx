@@ -247,8 +247,7 @@ export function DayList(props: DayListProps) {
       )}
 
       {deleted.length > 0 && (
-        // A link can lead to a deleted entry, which has to be in sight then.
-        <details open={deleted.some(({ id }) => encodeURIComponent(id) === props.marked) || undefined}>
+        <details>
           <summary>Deleted ({deleted.length})</summary>
           <ol className="items">{deleted.map(row)}</ol>
         </details>
