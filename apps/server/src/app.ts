@@ -239,7 +239,8 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
     openapi: {
       info: {
         title: "Kavri API",
-        version: version ?? "0.0.1",
+        // Of the API, as in /v1. The server's release is only for those signed in, since it says which flaws are not fixed yet.
+        version: "1",
         description:
           "Times are UTC milliseconds since 1970.\n\n**Try it out** uses your real data. If you are signed in to Kavri in this browser, calls run as you. To call as a device, choose Authorize and enter its token.",
       },

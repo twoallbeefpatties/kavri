@@ -129,6 +129,11 @@ describe("signing in", () => {
     expect(plain).not.toContain("Secure");
     const secure = await call("POST", "/auth/sign-in", { "x-forwarded-proto": "https" }, { email: "z@example.com", password: PASSWORD });
     expect(String(secure.headers["set-cookie"])).toContain("; Secure");
+    // Several proxies each add what they saw.
+    for (const [proto, isSecure] of [["https,http", true], ["http, https", true], ["http", false]] as const) {
+      const reply = await call("POST", "/auth/sign-in", { "x-forwarded-proto": proto }, { email: "z@example.com", password: PASSWORD });
+      expect([proto, String(reply.headers["set-cookie"]).includes("; Secure")]).toEqual([proto, isSecure]);
+    }
     expect(reply.headers["cache-control"]).toBe("no-store");
   });
 

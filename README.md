@@ -195,7 +195,8 @@ docker compose pull && docker compose up --detach
 - On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
 - Give VS Code, the browser extension, and the CLI the same `https://` address. They refuse to sign in over plain `http://`, except on the server's own computer.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
-- Kavri sends its own security headers. If your Traefik adds a middleware with `customFrameOptionsValue`, `referrerPolicy`, or `stsPreload`, its values win, so leave Kavri out of it or keep them as strict.
+- Kavri sends its own security headers. If your Traefik adds a `headers` middleware, its values win, so leave Kavri out of it. Look for `stsIncludeSubdomains`, `stsPreload`, `referrerPolicy`, `permissionsPolicy`, `customFrameOptionsValue`, and `accessControlAllowMethods`, also on the entrypoint, which covers every router.
+- [deploy/compose.yaml](deploy/compose.yaml) has an optional limit on how often one address can try to sign in. Turn it on if Traefik sees each visitor's own address.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code, the browser extension, and the CLI, which only send a device token. An `ipAllowList` does not.
 
 ### Know when to update

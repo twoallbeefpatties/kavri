@@ -60,10 +60,13 @@ export function readCookie(request: FastifyRequest): string | undefined {
   return find(COOKIE) ?? find(OLD_COOKIE);
 }
 
-/** Whether the browser reached Kavri over HTTPS, directly or through a proxy such as Traefik that says so. */
+/**
+ * Whether the browser reached Kavri over HTTPS, directly or through a proxy such as Traefik that says so. With several
+ * proxies, one that says so is enough: a wrong "yes" only makes the cookie stricter, and a wrong "no" would make it weaker.
+ */
 export function isHttps(request: FastifyRequest): boolean {
-  const forwarded = String(request.headers["x-forwarded-proto"] ?? "").split(",")[0]!.trim();
-  return request.protocol === "https" || forwarded === "https";
+  const forwarded = String(request.headers["x-forwarded-proto"] ?? "").split(",");
+  return request.protocol === "https" || forwarded.some((one) => one.trim().toLowerCase() === "https");
 }
 
 /** Scripts cannot read it, and other sites cannot make the browser send it. */

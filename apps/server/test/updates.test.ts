@@ -53,6 +53,13 @@ describe("updates", () => {
     expect((await owner.get("/v1/updates")).json().newer).toBeNull();
   });
 
+  it("tells nobody its release before they sign in", async () => {
+    for (const url of ["/openapi.json", "/health", "/v1/auth", "/v1/review", "/nowhere"]) {
+      const { body, headers } = await app.inject(url);
+      expect([url, (body + JSON.stringify(headers)).includes("0.2.0")]).toEqual([url, false]);
+    }
+  });
+
   it("is only for owners, and never for devices", async () => {
     const owner = person("owner");
     for (const role of ["admin", "user"] as const) expect((await person(role).get("/v1/updates")).statusCode).toBe(403);
