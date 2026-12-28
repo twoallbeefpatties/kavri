@@ -1,7 +1,7 @@
 import type { Queue } from "@kavri/core";
 import { newPair, openWith, sealFor, type Pair } from "./sealed.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 interface Item {
@@ -56,13 +56,13 @@ export class DiskQueue<T extends Item> implements Queue<T> {
       this.#known.set(pair.id, privateKey);
       const part = `${this.#publicKey}.${pair.id}.tmp`;
       await writeFile(part, JSON.stringify(pair), { mode: 0o600 });
-      await rename(part, this.#publicKey);
+      await patiently(() => rename(part, this.#publicKey));
     }
     for (const folder of [this.#waiting, this.#refused]) {
       for (const name of (await list(folder)).filter(isPlain)) {
-        const item = parse<T>((await ignoreMissing(readFile(join(folder, name), "utf8"))) ?? "");
+        const item = parse<T>((await ignoreMissing(patiently(() => readFile(join(folder, name), "utf8")))) ?? "");
         // If another window uploads it meanwhile, it is sent twice, which is safe.
-        if (item && nameOf(item) === stem(name)) await this.#write(folder, item).then(() => rm(join(folder, name), { force: true }));
+        if (item && nameOf(item) === stem(name)) await this.#write(folder, item).then(() => patiently(() => rm(join(folder, name), { force: true })));
       }
     }
   }
@@ -73,7 +73,7 @@ export class DiskQueue<T extends Item> implements Queue<T> {
   }
 
   async #readPublicKey(): Promise<Omit<Pair, "privateKey"> | undefined> {
-    const text = await ignoreMissing(readFile(this.#publicKey, "utf8"));
+    const text = await ignoreMissing(patiently(() => readFile(this.#publicKey, "utf8")));
     try {
       const pair = JSON.parse(text ?? "");
       return typeof pair?.id === "string" && typeof pair.publicKey === "string" ? pair : undefined;
@@ -106,7 +106,13 @@ export class DiskQueue<T extends Item> implements Queue<T> {
     // Two windows can write the same record, when both encrypt what waited before.
     const part = `${path}.${randomUUID()}.tmp`;
     await writeFile(part, pair ? sealFor(pair.publicKey, text, nameOf(item)) : text, { mode: 0o600 });
-    await rename(part, path);
+    try {
+      await patiently(() => rename(part, path));
+    } catch (error) {
+      await rm(part, { force: true }).catch(() => {});
+      // The name says which record it is, so one that is there already is this one, written by another window.
+      if (!(await access(path).then(() => true, () => false))) throw error;
+    }
   }
 
   /** Which key a record needs. Undefined if it is not encrypted, or false if the key is not here now. */
@@ -185,5 +191,18 @@ async function ignoreMissing<T>(work: Promise<T>): Promise<T | undefined> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
+  }
+}
+
+const IN_USE = new Set(["EPERM", "EACCES", "EBUSY"]);
+/** Windows refuses to touch a file for the moment that another window is replacing or deleting it. */
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
+  for (let wait = 5; ; wait *= 2) {
+    try {
+      return await work();
+    } catch (error) {
+      if (wait > 160 || !IN_USE.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
   }
 }
