@@ -3,7 +3,7 @@ import { useState } from "react";
 import { dayOf, gapKey, gapsOf, openMeetings, shiftDay, type OpenGap } from "./day.js";
 import { Gap } from "./day-list.js";
 import { dateText, longDate, timesOf, weekdayDate, weekText } from "./format.js";
-import { Empty, Loading, To, useLoad, useRemembered, useShared } from "./shared.js";
+import { DayBars, Empty, Loading, To, useLoad, useRemembered, useShared } from "./shared.js";
 import { liveItems, overlapping, weekOf } from "./week.js";
 import { mondaysIn, reviewOver, type ProjectReview } from "./work.js";
 
@@ -71,8 +71,7 @@ export function Gaps({ asked, ...on }: GapActions & { asked: string }) {
   const move = (by: number) => setShown(dateText(shiftDay(dayOf(shown), by).getTime()));
   return (
     <section className="gaps" aria-label="Gaps">
-      <div className="section-head">
-        <h2>Gaps</h2>
+      <div className="bar">
         <div className="stepper" role="group" aria-label="Week of gaps">
           <button onClick={() => move(-7)} aria-label="Previous week" title="Previous week">
             ←
@@ -101,27 +100,43 @@ function Week({ days, ...props }: Shown & { days: readonly Range[] }) {
   const left = open.flatMap(({ gaps }) => gaps);
   return (
     <>
-      {left.length === 0 ? (
-        <Empty>{skipped.length > 0 ? "No gaps left in this week." : "There are no gaps between your time in this week."}</Empty>
-      ) : (
-        <p>
-          <strong>{countOf(left.length)}</strong>, {formatDuration(lengthOf(left))} in all
-        </p>
+      {left.length + skipped.length > 0 && (
+        <div className="card figures">
+          <div className={left.length > 0 ? "main with-chart" : "main"}>
+            <div>
+              <p>Time in gaps</p>
+              <strong className="big">{formatDuration(lengthOf(left))}</strong>
+            </div>
+            {left.length > 0 && <DayBars days={all.map(({ day }) => ({ day: day.start, accepted: lengthOf(open.find((one) => one.day === day)?.gaps ?? []) }))} />}
+          </div>
+          <div className="side">
+            <p>Gaps to look at</p>
+            <strong className="big">{left.length}</strong>
+          </div>
+          {skipped.length > 0 && (
+            <div className="side">
+              <p>Not work</p>
+              <strong className="big">{skipped.length}</strong>
+            </div>
+          )}
+        </div>
       )}
+      {left.length === 0 && <Empty>{skipped.length > 0 ? "No gaps left in this week." : "There are no gaps between your time in this week."}</Empty>}
       {open.map(({ day, gaps }) => (
         <Day key={day.start} day={day} gaps={gaps} items={items} onSkip={(gap) => skip(gap, true)} {...props} />
       ))}
       {skipped.length > 0 && (
         <details>
           <summary>Not work ({skipped.length})</summary>
-          <ol className="items">
+          <ol className="framed gap-list">
             {skipped.map((gap) => (
-              <li key={gapKey(gap)} className="aside gap">
-                <span className="times">
-                  {weekdayDate.format(gap.start)}, {timesOf(gap)}
+              <li key={gapKey(gap)}>
+                <span className="span">
+                  {timesOf(gap)}
+                  <span className="sub">{weekdayDate.format(gap.start)}</span>
                 </span>
-                <span>{formatDuration(gap.end - gap.start)}</span>
-                <button className="link" onClick={() => skip(gap, false)} aria-label={`Put back the gap on ${weekdayDate.format(gap.start)} at ${timesOf(gap)}`}>
+                <strong>{formatDuration(gap.end - gap.start)}</strong>
+                <button className="skip" onClick={() => skip(gap, false)} aria-label={`Put back the gap on ${weekdayDate.format(gap.start)} at ${timesOf(gap)}`}>
                   Put back
                 </button>
               </li>
@@ -140,16 +155,19 @@ function Day({ day, gaps, items, review, reviews, busy, onFill, onMeeting, onAdd
   const own = [...overlapping(items, day), ...liveItems(review, now)].filter(({ actor }) => actor.type === "person");
   const meetings = openMeetings(calendar?.meetings ?? [], own, now);
   return (
-    <section>
-      <h3>
-        <To to={`timesheet/${dateText(day.start)}`}>{longDate.format(day.start)}</To>
-      </h3>
-      <ol className="items" aria-label={`Gaps on ${longDate.format(day.start)}`}>
+    <section className="framed gap-day">
+      <header>
+        <h2>
+          <To to={`timesheet/${dateText(day.start)}`}>{longDate.format(day.start)}</To>
+        </h2>
+        <span>{formatDuration(lengthOf(gaps))}</span>
+      </header>
+      <ol className="gap-list" aria-label={`Gaps on ${longDate.format(day.start)}`}>
         {gaps.map((gap) => (
-          <li key={gapKey(gap)} className="aside gap">
+          <li key={gapKey(gap)}>
             <Gap
               gap={gap}
-              timed
+              listed
               meetings={meetings.filter(({ start, end }) => start >= gap.start && end <= gap.end)}
               // Time in a submitted week cannot be added to.
               choices={gap.choices.filter((item) => !reviewOver(item, reviews))}

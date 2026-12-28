@@ -147,14 +147,14 @@ export function ReviewPage({ item, ...onGap }: GapActions & { item: string }) {
         title="Review"
         hint={
           canReview
-            ? "Gaps between your own time, and weeks that people submitted on projects that need review. You see what they accepted, never the activity it came from."
-            : "Gaps between your time, and your weeks on projects that need review. You submit those in the Timesheet."
+            ? "Gaps of up to 4 hours between your own time, and weeks that people submitted on projects that need review. You see what they accepted, never the activity it came from."
+            : "Gaps of up to 4 hours between your time, and your weeks on projects that need review. You submit those in the Timesheet."
         }
       />
       <Gaps asked={item} {...onGap} />
       <h2>Submitted weeks</h2>
       {asking.length === 0 && (
-        <p>
+        <p className="muted">
           No project needs review, so no time has to be submitted.
           {canReview && (
             <>

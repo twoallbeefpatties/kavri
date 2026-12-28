@@ -33,10 +33,13 @@ function deleteOldActivityOf(store: Store, person: string, before: number): numb
     const old = stretches.filter(({ end }) => end + MAX_IDLE < before);
     if (old.length === 0) return 0;
     const { sessions } = sessionsBetween(store, person, 0, before);
-    const open = draftsFrom(sessions, store.entriesBetween(person, 0, before + 2 * DAY), timersOf(store, person));
+    const timers = timersOf(store, person);
+    const open = draftsFrom(sessions, store.entriesBetween(person, 0, before + 2 * DAY), timers);
+    // A timer hides what was recorded since it started, and a stop can still arrive that shows it again.
+    const hidden = Math.min(Infinity, ...timers.filter((timer) => timer.end === undefined).map((timer) => timer.start));
     let removed = 0;
     for (const { start, end } of old) {
-      if (open.some((draft) => draft.start <= end && draft.end >= start)) continue;
+      if (end >= hidden || open.some((draft) => draft.start <= end && draft.end >= start)) continue;
       removed += store.deleteActivity(person, start, end);
       store.deletePauses(person, start, end + MAX_IDLE);
     }
@@ -65,7 +68,8 @@ interface Range {
 
 /**
  * Deletes everything about a range of time for good. Nothing outside the range changes: it refuses if something
- * reaches across an edge, and repairs what is left so that timers and sessions end where they did.
+ * reaches across an edge, and repairs what is left so that timers end where they did and no session
+ * carries on across the hole.
  */
 export function erase(store: Store, person: Person, webDevice: string, range: Range, now: number, preview = false): Erased {
   return store.together(() => {
@@ -100,13 +104,14 @@ export function erase(store: Store, person: Person, webDevice: string, range: Ra
 
     const beside = (part: { from: number; to: number }) => store.eventsBetween(person, part.from, part.to);
     const earlier = beside({ from: from - MAX_IDLE, to: from - 1 });
-    // The end belongs to what comes next, if anything does.
+    // The end belongs to what comes next, if that starts right there. Otherwise it would stay behind, and could count again.
+    const goesOn = [...found.entries, ...found.drafts].filter(about).some(({ start }) => start === to);
     const later = beside({ from: to + 1, to: to + MAX_IDLE }).filter(about);
     const actors = [...new Map(earlier.filter(about).map((event) => [JSON.stringify(event.actor), event])).values()]
       .filter((event) => later.some((next) => sameActor(next.actor, event.actor)));
 
     for (const { id } of entries) store.eraseEntry(person, id);
-    store.eraseRecorded(person, from, to, actor, actor !== undefined && later.length === 0);
+    store.eraseRecorded(person, from, to, actor, actor !== undefined && !goesOn);
 
     // Without this, a session would carry on across the hole and the time would come back.
     const { timeZone = "UTC" } = [...entries, ...drafts, ...earlier][0] ?? {};

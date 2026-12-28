@@ -73,7 +73,7 @@ export interface TrackerOptions {
 }
 
 type StopWhy = "paused" | "manual" | "skipped";
-type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" | "away" | "back" | "closed" } | { kind: "pause"; reason?: StopWhy } | { kind: "note"; text: string };
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop"; started?: number } | { kind: "away" | "back" | "closed" } | { kind: "pause"; reason?: StopWhy } | { kind: "note"; text: string };
 
 /** Timers, pauses, and how long the person has been working or away. */
 export class Tracker {
@@ -117,7 +117,8 @@ export class Tracker {
   }
 
   stop(at = this.#options.now()) {
-    this.#mark(at, { kind: "stop" });
+    const { running } = this.#state;
+    this.#mark(at, { kind: "stop", ...(running && { started: running.start }) });
     this.#update({ running: undefined, freeSince: at });
   }
 
@@ -153,7 +154,7 @@ export class Tracker {
    */
   add({ start, end }: Range, context: WorkContext, taskId?: string) {
     this.#mark(start + 1, { kind: "start", context, ...(taskId && { taskId }) });
-    this.#mark(end - 1, { kind: "stop" });
+    this.#mark(end - 1, { kind: "stop", started: start + 1 });
   }
 
   /** The person said what a gap was, or that it was nothing. */

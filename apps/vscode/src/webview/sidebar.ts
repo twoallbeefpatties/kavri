@@ -25,7 +25,9 @@ function draw(now: View) {
   get("automatic").setAttribute("aria-pressed", String(automatic));
   get("manual").setAttribute("aria-pressed", String(!automatic));
 
-  get("problem").hidden = !problem;
+  get("signing-in").hidden = !now.signingIn;
+  setText("code", now.signingIn ?? "");
+  get("problem").hidden = !problem || !!now.signingIn;
   setText("problem-text", problem?.text ?? "");
   setText("problem-fix", problem?.fix.title ?? "");
   get("update").hidden = !now.update;
@@ -188,6 +190,8 @@ get("problem-fix").addEventListener("click", () => {
   if (view?.problem) send({ type: "command", command: view.problem.fix.command });
 });
 get("pause").addEventListener("click", () => send({ type: "command", command: view?.paused ? "kavri.resume" : "kavri.pause" }));
+onClick("sign-in-page", "kavri.openSignInPage");
+onClick("sign-in-cancel", "kavri.cancelSignIn");
 onClick("start-other", "kavri.startTimer");
 onClick("stop", "kavri.stopTimer");
 onClick("review", "kavri.reviewToday");

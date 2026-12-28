@@ -106,6 +106,12 @@ export function createMcp({ connection, cwd, now = Date.now }: McpOptions) {
     const result = await sendMarks(connection, marks);
     if (result.status === "refused") throw new ToolError(result.message);
     if (result.status !== "saved") answered(result);
+    return at;
+  }
+
+  /** The server sets aside what comes from the future, until it is no longer. */
+  function checkUsed(used: boolean) {
+    if (!used) throw new ToolError("It was sent, but the server is not using it. This computer's clock is probably wrong. Do not send it again: ask the person to check the clock.");
   }
 
   async function findWork({ task: key, label }: Record<string, any>): Promise<{ context: WorkContext; taskId?: string }> {
@@ -146,13 +152,15 @@ export function createMcp({ connection, cwd, now = Date.now }: McpOptions) {
         };
       case "start_timer": {
         const work = await findWork(args);
-        await save(actor, [{ kind: "start", ...work }]);
+        const at = await save(actor, [{ kind: "start", ...work }]);
+        checkUsed(answered(await currentTimer(connection, actor)).running?.start === at);
         return { started: work.context.key, whose: actor.type };
       }
       case "stop_timer": {
         const { running } = answered(await currentTimer(connection, actor));
         if (!running) return { stopped: null, message: "No timer was running" };
-        await save(actor, [{ kind: "stop" }]);
+        await save(actor, [{ kind: "stop", started: running.start }]);
+        checkUsed(answered(await currentTimer(connection, actor)).running?.start !== running.start);
         return { stopped: running.context.key, time: spent(now() - running.start), whose: actor.type };
       }
       case "log_time": {
@@ -161,7 +169,8 @@ export function createMcp({ connection, cwd, now = Date.now }: McpOptions) {
         if (running) throw new ToolError("Your timer is running, so this time is counted already. Stop it instead.");
         if (last && last.end > start) throw new ToolError(`Your last timer ended at ${iso(last.end)}, so this would count some time twice. Log less, or nothing.`);
         const work = await findWork(args);
-        await save(self, [{ kind: "start", at: start, ...work }, { kind: "stop" }]);
+        const at = await save(self, [{ kind: "start", at: start, ...work }, { kind: "stop", started: start }]);
+        checkUsed(answered(await currentTimer(connection, self)).last?.end === at);
         return { logged: work.context.key, time: spent(args.minutes * 60_000) };
       }
       case "add_note":
@@ -273,6 +282,7 @@ function rangeOf({ period, from, to }: Record<string, any>, now: number): { star
     if (period !== undefined || from === undefined) throw new ToolError("Give a period, or first and last days, not both.");
     const parse = (value: string, extra: number) => {
       const [year, month, date] = value.split("-").map(Number) as [number, number, number];
+      if (new Date(year, month - 1, date).getDate() !== date || month < 1 || month > 12) throw new ToolError(`There is no ${value}.`);
       return new Date(year, month - 1, date + extra).getTime();
     };
     const range = { start: parse(from, 0), end: parse(to ?? from, 1) };

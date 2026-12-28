@@ -16,7 +16,8 @@ export type NewMark = {
   actor: Actor;
 } & (
   | { kind: "start"; context: WorkContext; /** The task it was started from. */ taskId?: string }
-  | { kind: "stop" }
+  /** `started` says which timer it means, by its start, so one that arrives late cannot end another. Without it, it ends whichever runs. */
+  | { kind: "stop"; started?: Timestamp }
   /** Recording was turned off here on purpose, so a session must not carry on across it. Timers are not affected. */
   | { kind: "pause"; /** An older extension does not say. */ reason?: "paused" | "manual" | "skipped" }
   /** VS Code was last seen open here, and is open again. Only explains a gap, and changes no time. */
@@ -46,7 +47,7 @@ export interface Timer {
 
 /**
  * Timers in order of their start. Starting one stops the last, so a person has one at a time,
- * and so does each agent. A stop with nothing running does nothing.
+ * and so does each agent. A stop does nothing if nothing runs, or another timer than it was for.
  */
 export function buildTimers(marks: readonly Mark[]): Timer[] {
   const timers: Timer[] = [];
@@ -56,6 +57,8 @@ export function buildTimers(marks: readonly Mark[]): Timer[] {
     if (mark.kind !== "start" && mark.kind !== "stop") continue;
     const who = mark.actor.type === "agent" ? `agent:${mark.actor.id}` : "person";
     const current = running.get(who);
+    // The timer it was for has ended already, such as by a start on another device.
+    if (mark.kind === "stop" && mark.started !== undefined && current?.start !== mark.started) continue;
     if (current) current.end = mark.at;
     running.delete(who);
     if (mark.kind === "start") {

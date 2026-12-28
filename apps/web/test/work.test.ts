@@ -152,9 +152,10 @@ describe("review", () => {
   });
 
   it("keep each day whole in a week when the clocks go forward", () => {
-    const HOUR = 3_600_000;
-    const late = { id: "a", personId: "me", key: "app", start: 4 * 24 * HOUR + 23.9 * HOUR, end: 5 * 24 * HOUR };
-    expect(weekRows([late], { start: 0, end: 167 * HOUR })[0]!.days.findIndex(Boolean)).toBe(4);
+    // On a Sunday in most places, and on a Friday in some.
+    const on = (day: number, hour: number, minute: number) => new Date(2026, 2, day, hour, minute).getTime();
+    const dayAt = (start: number) => weekRows([{ id: "a", personId: "me", key: "app", start, end: start + 1 }], { start: on(23, 0, 0), end: on(30, 0, 0) })[0]!.days.findIndex(Boolean);
+    expect([dayAt(on(27, 23, 54)), dayAt(on(28, 0, 15)), dayAt(on(29, 23, 54))]).toEqual([4, 5, 6]);
   });
 
   it("shows every minute on the day it starts", () => {

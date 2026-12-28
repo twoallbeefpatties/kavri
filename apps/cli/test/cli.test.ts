@@ -168,6 +168,16 @@ describe("without a server", () => {
     expect(store.notesBetween(null, 0, T0 * 2)).toHaveLength(1);
   });
 
+  it("never ends a timer of another device with a stop made offline", async () => {
+    offline();
+    await kavri(["start", "Train"]);
+    later(60);
+    await kavri(["stop"]);
+    store.addMarks(store.createDevice("web").device.id, [{ id: "w", kind: "start", at: T0 + 30 * MIN, timeZone: "UTC", actor: { type: "person" }, context: { key: "Desk" } }], now);
+    online();
+    expect((await kavri(["status", "--json"])).json).toMatchObject({ waiting: 0, timer: { label: "Desk", start: T0 + 30 * MIN } });
+  });
+
   it("saves a stop for a timer started elsewhere", async () => {
     await kavri(["start", "app"]);
     offline();
@@ -219,7 +229,7 @@ describe("connect", () => {
     expect(kept.get(join(folder, "home"))).toBe(token);
 
     locked = true;
-    expect((await kavri(["start", "app", "--json"], { keychain })).json).toMatchObject({ uploaded: false, waiting: 1, problem: "locked" });
+    expect(await kavri(["start", "app", "--json"], { keychain })).toMatchObject({ code: 0, json: { uploaded: false, waiting: 1, problem: "locked" } });
     const waits = join(folder, "home", "marks", "waiting");
     const [saved] = await readdir(waits);
     expect(await readFile(join(waits, saved!), "utf8")).not.toContain("app");
@@ -386,6 +396,50 @@ describe("tasks", () => {
   it("explains what went wrong", async () => {
     expect(await kavri(["start", "--task", "BOOK-9"])).toMatchObject({ code: 1, err: expect.stringContaining("no task called BOOK-9") });
     expect((await kavri(["stop", "--task", "BOOK-1"])).code).toBe(2);
+  });
+});
+
+describe("what cannot be uploaded", () => {
+  const person = async () => {
+    const user = store.createUser({ name: "Ann", email: "ann@example.com", role: "owner", passwordHash: "x" }, now)!;
+    await mkdir(join(folder, "home"), { recursive: true });
+    await writeFile(join(folder, "home", "config.json"), JSON.stringify({ url, keychain: false, token: store.createDevice("mine", user.id).token }));
+    return user.id;
+  };
+
+  it("never goes up with another token from the environment", async () => {
+    const id = await person();
+    env.KAVRI_TOKEN = undefined;
+    offline();
+    expect((await kavri(["note", "Mine"])).code).toBe(0);
+    online();
+    env.KAVRI_TOKEN = token;
+    expect((await kavri(["status", "--json"])).json).toMatchObject({ online: true, waiting: 0 });
+    expect(store.notesBetween(null, 0, T0 * 2)).toEqual([]);
+    env.KAVRI_TOKEN = undefined;
+    await kavri(["status"]);
+    expect(store.notesBetween(id, 0, T0 * 2)).toMatchObject([{ text: "Mine" }]);
+  });
+
+  it("does not hold up the rest when an agent's token is used for the person", async () => {
+    const id = await person();
+    env.KAVRI_TOKEN = store.createDevice("claude", id, { id: "claude", forPerson: false, expiresAt: Date.now() + 86_400_000 }).token;
+    expect(await kavri(["note", "hi", "--json"])).toMatchObject({ code: 1, json: { uploaded: false, refused: 1, waiting: 0 } });
+    expect(await kavri(["start", "app", "--agent", "claude"])).toMatchObject({ code: 0, out: "Started app" });
+  });
+
+  it("says that a stop from a clock that is ahead does not count", async () => {
+    await kavri(["start", "app"]);
+    const real = now;
+    const ahead = await run(["stop"], { env, cwd: folder, out: () => {}, err: () => {}, readToken: async () => "", now: () => real + 10 * MIN });
+    expect(ahead).toBe(1);
+  });
+
+  it("does not send the saved token over plain HTTP", async () => {
+    await person();
+    env.KAVRI_TOKEN = undefined;
+    env.KAVRI_URL = "http://nas.example.com:4170";
+    expect((await kavri(["status"])).err).toContain("https://");
   });
 });
 

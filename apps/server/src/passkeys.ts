@@ -74,7 +74,8 @@ export class Passkeys {
   }
 
   /** Throws PasskeyRefused if the answer is not right. */
-  async add(person: string, name: string, response: RegistrationResponseJSON, site: { origin: string; name: string }, now: number): Promise<Passkey> {
+  /** `noted` is saved together with the passkey, or neither is. */
+  async add(person: string, name: string, response: RegistrationResponseJSON, site: { origin: string; name: string }, now: number, noted: (saved: Passkey) => void): Promise<Passkey> {
     try {
       const { verified, registrationInfo } = await verifyRegistrationResponse({
         response,
@@ -88,7 +89,11 @@ export class Passkeys {
       if (!verified) throw new PasskeyRefused("wrong", "the attestation is wrong");
       if (!registrationInfo.userVerified) throw unchecked();
       const { id, publicKey, counter } = registrationInfo.credential;
-      return this.#store.addPasskey(person, { id, publicKey, counter, site: site.name, name }, now);
+      return this.#store.together(() => {
+        const saved = this.#store.addPasskey(person, { id, publicKey, counter, site: site.name, name }, now);
+        noted(saved);
+        return saved;
+      });
     } catch (error) {
       throw refused(error);
     }

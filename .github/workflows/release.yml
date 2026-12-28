@@ -78,6 +78,7 @@ jobs:
           # - { os: macos-latest, name: macos-arm64 }
           - { os: windows-latest, name: windows-x64, end: .exe }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: write
     defaults:
@@ -171,9 +172,9 @@ jobs:
           CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           CHROME_SERVICE_ACCOUNT: ${{ secrets.CHROME_SERVICE_ACCOUNT }}
 
-  # Waits for the signed file, since the VS Code extension has to come last. Without one, the release goes on.
+  # Waits for all other files, since the VS Code extension has to come last. Without one of them, the release goes on.
   extensions:
-    needs: [image, firefox]
+    needs: [image, cli, firefox]
     if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

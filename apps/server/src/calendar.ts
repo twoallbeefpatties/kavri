@@ -1,6 +1,7 @@
 import { lookup } from "node:dns";
 import { request } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Worker } from "node:worker_threads";
 import ICAL from "ical.js";
 
 /** A meeting in someone's calendar. It is only ever offered as a way to fill a gap, and never becomes time by itself. */
@@ -22,8 +23,13 @@ const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 /** How long a calendar is used before it is read again. */
 const FRESH_MS = 10 * 60_000;
-/** Repeats are counted from the first one, so a hostile calendar could keep the server busy without a limit. */
+/** Repeats are counted from the first one. The library can also search for the next one without end, so this alone is not enough. */
 const MAX_STEPS = 300_000;
+/** How long working out a calendar may take, and the memory for it. It runs apart, so the server answers others meanwhile. */
+const WORK_MS = 5_000;
+const WORK_MB = 256;
+/** Tests run the source, and a worker needs the built file. */
+const WORKER = new URL(import.meta.url.endsWith(".ts") ? "../dist/calendar-worker.js" : "./calendar-worker.js", import.meta.url);
 const DAY = 86_400_000;
 
 /** Everything that is not a public address, so a calendar's address cannot be used to reach the server's own network. */
@@ -194,12 +200,21 @@ function zoneOf(name: string): string | undefined {
   }
 }
 
-/** The moment a clock in this zone shows this time. */
-function zonedTime({ year, month, day, hour, minute, second }: ICAL.Time, timeZone: string): number {
-  const wanted = Date.UTC(year, month - 1, day, hour, minute, second);
+const formats = new Map<string, Intl.DateTimeFormat>();
+function formatFor(timeZone: string): Intl.DateTimeFormat {
+  const known = formats.get(timeZone);
+  if (known) return known;
   const format = new Intl.DateTimeFormat("en-US", {
     timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
   });
+  formats.set(timeZone, format);
+  return format;
+}
+
+/** The moment a clock in this zone shows this time. */
+function zonedTime({ year, month, day, hour, minute, second }: ICAL.Time, timeZone: string): number {
+  const wanted = Date.UTC(year, month - 1, day, hour, minute, second);
+  const format = formatFor(timeZone);
   const shownAt = (at: number) => {
     const parts = Object.fromEntries(format.formatToParts(at).map(({ type, value }) => [type, Number(value)]));
     return Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!, parts.second!);
@@ -209,28 +224,69 @@ function zonedTime({ year, month, day, hour, minute, second }: ICAL.Time, timeZo
   return guess - (shownAt(guess) - wanted);
 }
 
+interface Asked {
+  from: number;
+  to: number;
+  timeZone: string;
+}
+
+/** Works out the meetings in a thread of its own, and stops it when it takes too long or too much memory. */
+function workOut(text: string, asked: Asked, limitMs: number): Promise<Meeting[]> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(WORKER, { workerData: { text, ...asked }, resourceLimits: { maxOldGenerationSizeMb: WORK_MB } });
+    const stop = setTimeout(() => finish(undefined), limitMs);
+    const finish = (found: Meeting[] | undefined) => {
+      clearTimeout(stop);
+      void worker.terminate();
+      if (found) resolve(found);
+      else reject(new CalendarError());
+    };
+    worker.once("message", finish);
+    worker.once("error", () => finish(undefined));
+    worker.once("exit", () => finish(undefined));
+  });
+}
+
+interface Kept {
+  url: string;
+  at: number;
+  text: Promise<string>;
+  /** One at a time for each person, so many questions at once cannot start many threads. */
+  last: Promise<unknown>;
+  /** It could not be worked out, so it is not tried again until it is read again. */
+  failed: boolean;
+}
+
 /** Calendars that were read lately. They are kept in memory only. */
 export class Calendars {
   readonly #read: (url: string) => Promise<string>;
-  readonly #kept = new Map<string, { url: string; at: number; calendar: Promise<ICAL.Component> }>();
+  readonly #limitMs: number;
+  readonly #kept = new Map<string, Kept>();
 
-  constructor(read: (url: string) => Promise<string> = download) {
+  constructor(read: (url: string) => Promise<string> = download, limitMs = WORK_MS) {
     this.#read = read;
+    this.#limitMs = limitMs;
   }
 
   /** Fails with a CalendarError, whatever went wrong. */
-  async meetings(person: string, url: string, range: { from: number; to: number; timeZone: string }, now: number): Promise<Meeting[]> {
+  async meetings(person: string, url: string, range: Asked, now: number): Promise<Meeting[]> {
     let kept = this.#kept.get(person);
     if (!kept || kept.url !== url || now - kept.at >= FRESH_MS) {
-      const calendar = this.#read(url).then(parseCalendar);
-      kept = { url, at: now, calendar };
+      kept = { url, at: now, text: this.#read(url), last: Promise.resolve(), failed: false };
       this.#kept.set(person, kept);
     }
-    try {
-      return meetingsBetween(await kept.calendar, range.from, range.to, range.timeZone);
-    } catch {
-      throw new CalendarError();
-    }
+    const calendar = kept;
+    const work = calendar.last.then(async () => {
+      if (calendar.failed) throw new CalendarError();
+      try {
+        return await workOut(await calendar.text, range, this.#limitMs);
+      } catch {
+        calendar.failed = true;
+        throw new CalendarError();
+      }
+    });
+    calendar.last = work.catch(() => {});
+    return work;
   }
 
   forget(person: string) {

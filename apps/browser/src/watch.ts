@@ -62,7 +62,9 @@ export function watch(before: Watched, look: Look, options: WatchOptions): Watch
   };
   /** The moment of the last input, not of now, so a session ends when the person stopped. */
   const recordInput = (key: string) => {
-    if (input !== undefined && input > Math.max(recordedAt, since)) record(key, input);
+    // Just before the next page, or the two would be at the same moment and nothing would say which came first.
+    const time = input === undefined ? undefined : label === last || label === undefined ? input : Math.min(input, at - 1);
+    if (time !== undefined && time > Math.max(recordedAt, since)) record(key, time);
   };
 
   if (input !== undefined) tracker.observe(input, first);

@@ -11,7 +11,7 @@ To build it instead, run `npm install` and `npm run package -w kavri-vscode` fro
 Then:
 
 1. Choose **Sign in** in the Kavri sidebar, or run **Kavri: Sign In**, and enter your server's address.
-2. Your browser opens your server. Sign in as you always do, check that it shows the same code as VS Code, and choose **Connect**.
+2. Your browser opens your server. Sign in as you always do, check that it shows the same code as the Kavri sidebar, and choose **Connect**.
 
 You have 10 minutes for that. **Devices** in the web app also has a button that opens VS Code with the address filled in. The address has to start with `https://`, unless the server is on this computer. VS Code never sees your password, and keeps the key it gets in its encrypted storage.
 
@@ -44,7 +44,7 @@ A timer is the same one everywhere, so you can start it here and stop it with th
 
 ## Settings
 
-Run **Kavri: Device Settings**, or use the gear in the sidebar. They are also in VS Code's own settings under Kavri. They stay on this computer: Settings Sync does not copy them, and a repo cannot change them.
+Run **Kavri: Device Settings**, or use the gear in the sidebar. They are also in VS Code's own settings under Kavri. They stay on this computer: Settings Sync does not copy them, and a repo cannot change them. If the server's address changes without signing in, nothing is sent until you sign in there.
 
 | Setting | Default |
 | --- | --- |
@@ -64,9 +64,9 @@ In automatic mode, one small record a minute while the window has focus and you 
 - the branch
 - the folder's name, such as `local/notes`, when there is no usable remote
 
-Commits send the first line of the message, the commit ID, and the time, repo, and branch. Only your own are sent, only ones made while time is being recorded in this window, and never from a repo you skip. A commit is shown beside your time and never counts as time.
+Commits send the first line of the message, the commit ID, and the time, repo, and branch. Only ones under your name are sent, and only ones made while recording is on, or in manual mode while a timer runs. That includes commits an agent makes under your name. Ones from a repo you skip are never sent. A commit is shown beside your time and never counts as time.
 
-Timers send when they start and stop, and their label. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped and which of these it was, so the session ends there. When VS Code opens again, it sends when it was last open, to explain the gap.
+Timers send when they start and stop, and their label or repo, branch, and task. Notes send their text. Pausing, switching to manual, or opening a skipped repo sends the time recording stopped and which of these it was, so the session ends there. When VS Code opens again, it sends when it was last open, to explain the gap, where the computer says when it was last used. Signing in sends this computer's name.
 
 To notice breaks, it asks your computer once a minute how long ago it was last used, in any app. That is one number: it never learns which app, key, or window. When you leave for 2 minutes or more, and when you come back, it sends the time. It only does this within 2 hours of recorded work.
 
@@ -76,7 +76,7 @@ It never records code, file names, or paths.
 
 ## When uploads fail
 
-Records are saved on this computer first and removed only once the server confirms them. The status bar shows how many are waiting. Records the server refuses are kept too; **Kavri: Retry Refused Activity** sends them again.
+Records are saved on this computer first and removed only once the server confirms them. Point at the status bar to see how many are waiting when something is wrong. Records the server refuses are kept too; **Kavri: Retry Refused Activity** sends them again.
 
 ## Limits
 

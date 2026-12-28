@@ -83,3 +83,23 @@ it("sets a changed record aside", async () => {
   expect(await ids(queue)).toEqual([]);
   expect(await queue.counts()).toEqual({ waiting: 0, locked: 0, refused: 1 });
 });
+
+it("saves without a damaged key, and makes a new one", async () => {
+  const { store } = keychain();
+  await (await open(store)).add(event("a", 1));
+  await writeFile(join(folder, "queue-key.json"), "");
+  await (await open()).add(event("b", 2));
+  const queue = await open(store);
+  await queue.add(event("c", 3));
+  expect(await files()).not.toContain("client-x");
+  expect(await ids(queue)).toEqual(["a", "b", "c"]);
+});
+
+it("can be encrypted by several windows at once", async () => {
+  const plain = await open();
+  for (let i = 0; i < 40; i++) await plain.add(event(`e${i}`, i));
+  const { store } = keychain();
+  const queues = await Promise.all([open(store), open(store), open(store)]);
+  expect(new Set(await ids(queues[0]!)).size).toBe(40);
+  expect(await files()).not.toContain("client-x");
+});

@@ -440,6 +440,12 @@ describe("review", () => {
     expect((await save("two", entry(60, 90, { projectId: client }), sam)).statusCode).toBe(200);
     expect((await submit()).statusCode).toBe(200);
     expect(await reviews(zach)).toMatchObject([{ status: "submitted", decidedBy: null, total: 60 * MIN }]);
+    // Taking it back would unlock what was reviewed.
+    expect(code(await takeBack())).toEqual([409, "reviewed_before"]);
+    expect(code(await save("one", entry(0, 20, { projectId: client }), sam))).toEqual([409, "time_locked"]);
+    await decide("returned", now);
+    expect((await submit()).statusCode).toBe(200);
+    expect((await takeBack()).statusCode).toBe(200);
   });
 
   it("locks submitted time against every kind of change, and nothing else", async () => {
@@ -573,7 +579,7 @@ it("keeps every timer, note, and task link when commits are allowed", () => {
     expect(upgraded.timerMarks("u")).toMatchObject([{ kind: "start", taskId: "t", context: { key: "app", branch: "main" } }, { kind: "stop" }]);
     upgraded.close();
     const after = new DatabaseSync(path);
-    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null, reason: null })));
+    expect(after.prepare("SELECT * FROM marks ORDER BY rowid").all()).toEqual(before.map((row) => ({ ...row, target: null, reason: null, started_at: null })));
     after.close();
   } finally {
     rmSync(folder, { recursive: true, force: true });

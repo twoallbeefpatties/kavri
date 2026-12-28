@@ -8,13 +8,18 @@ const range = (start: number, end: number) => ({ start: at(start), end: at(end) 
 
 describe("being away", () => {
   it("lasts until input comes back, in whatever order the marks arrive", () => {
-    expect(awayPeriods([mark("back", 20), mark("away", 10)], [at(10), at(20)])).toEqual([range(10, 20)]);
+    expect(awayPeriods([mark("back", 20), mark("away", 10)], [{ at: at(10) }, { at: at(20) }])).toEqual([range(10, 20)]);
   });
   it("ends with activity on another computer", () => {
-    expect(awayPeriods([mark("away", 10), mark("back", 60)], [at(10), at(11), at(14)])).toEqual([range(10, 14)]);
+    const on = (deviceId: string, minute: number) => ({ at: at(minute), deviceId });
+    const marks = [{ ...mark("away", 10), deviceId: "a" }, mark("back", 60)];
+    expect(awayPeriods(marks, [on("a", 10), on("a", 11), on("b", 14)])).toEqual([range(10, 14)]);
+    // At once, not only after a while: just what the same device still records does not count.
+    expect(awayPeriods(marks, [on("a", 10), on("a", 11), on("b", 11.5), on("b", 30)])).toEqual([range(10, 11.5)]);
+    expect(awayPeriods(marks, [on("b", 10.1)])).toEqual([range(10, 60)]);
   });
   it("goes on for as long as nobody was seen again", () => {
-    expect(awayPeriods([mark("away", 10)], [at(10)])).toEqual([{ start: at(10), end: Infinity }]);
+    expect(awayPeriods([mark("away", 10)], [{ at: at(10) }])).toEqual([{ start: at(10), end: Infinity }]);
   });
 });
 

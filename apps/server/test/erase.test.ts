@@ -105,6 +105,17 @@ describe("one entry", () => {
     store = new Store(join(folder, "db.sqlite"));
   });
 
+  it("leaves no signal behind that could count again", async () => {
+    await work(zach, 0, 30, "secret");
+    await mark(zach, "away", 29.8);
+    await mark(zach, "back", 42);
+    await work(zach, 42, 60, "other");
+    await decide(zach, "s", 0, 30, "deleted", "secret");
+    await web(zach, "POST", "/entries/s/erase");
+    expect(await seen(zach)).toEqual([["activity", 42, 60]]);
+    expect(store.eventsBetween(zach, 0, NOW).some(({ context }) => context.key === "secret")).toBe(false);
+  });
+
   it("waits while recorded time beside it is still to accept, since that would change", async () => {
     await work(zach, 0, 60);
     await decide(zach, "b", 20, 40, "deleted");
@@ -205,4 +216,44 @@ describe("activity older than people keep", () => {
     expect(store.keepActivityDays(zach)).toBeNull();
     expect((await web(zach, "PUT", "/me", { keepActivityDays: 1 })).error.code).toBe("invalid_request");
   });
+
+  it("keeps what a running timer hides, since a late stop can show it again", async () => {
+    await mark(zach, "start", -10, { context: { key: "forgotten" } });
+    await work(zach, 0, 60);
+    await web(zach, "PUT", "/me", { keepActivityDays: 7 });
+    expect(deleteOldActivity(store, NOW)).toBe(0);
+    await mark(zach, "stop", -5);
+    expect(await seen(zach)).toContainEqual(["activity", 0, 60]);
+  });
+});
+
+it("corrects accepted time together with the upload, or not at all, so a retry repairs it", async () => {
+  await work(zach, 0, 60);
+  const real = store.reopen.bind(store);
+  store.reopen = () => {
+    throw new Error("busy");
+  };
+  const marks = [{ id: "s", kind: "start", at: T0 + 20 * MIN, timeZone: "UTC", actor: person, context: { key: "call" } }];
+  const post = () => app.inject({ method: "POST", url: "/v1/marks", headers: { authorization: `Bearer ${tokens[zach]}` }, payload: { marks } });
+  expect((await post()).statusCode).toBe(500);
+  store.reopen = real;
+  expect((await post()).json()).toMatchObject({ added: 1 });
+});
+
+it("tells a device about its last timer only while that is recent", async () => {
+  await mark(zach, "start", 0, { context: { key: "old" } });
+  await mark(zach, "stop", 60);
+  const reply = await app.inject({ url: "/v1/timer", headers: { authorization: `Bearer ${tokens[zach]}` } });
+  expect(reply.json()).toEqual({});
+  expect((await web(zach, "GET", "/timer")).last.context.key).toBe("old");
+});
+
+it("a stop that arrives late ends only the timer it was for", async () => {
+  await mark(zach, "start", 30, { context: { key: "B" } });
+  await mark(zach, "stop", 120, { started: T0 + 30 * MIN });
+  await mark(zach, "start", 0, { context: { key: "A" } });
+  await mark(zach, "stop", 60, { started: T0 });
+  expect(await seen(zach)).toEqual([["timer", 0, 30], ["timer", 30, 120]]);
+  const wrong = await web(zach, "POST", "/marks", { marks: [{ id: "x", kind: "note", at: T0, timeZone: "UTC", actor: person, text: "a", started: 5 }] });
+  expect(wrong.error.code).toBe("invalid_mark");
 });

@@ -295,13 +295,13 @@ type GapProps = Pick<DayListProps, "away" | "returns" | "stops" | "busy" | "onFi
   meetings: readonly OpenMeeting[];
   /** What it can be counted as more of. */
   choices: readonly Item[];
-  /** Says when it was, for a list without the time around it. */
-  timed?: boolean;
+  /** One row in a list of gaps, rather than a line between the entries of a day. */
+  listed?: boolean;
   onSkip?: () => void;
 };
 
 /** What is known about a gap, and what can be done with it. */
-export function Gap({ gap, meetings, choices, timed = false, away, returns, stops, busy, onFill, onMeeting, onAdd, onSkip }: GapProps) {
+export function Gap({ gap, meetings, choices, listed = false, away, returns, stops, busy, onFill, onMeeting, onAdd, onSkip }: GapProps) {
   const length = formatDuration(gap.end - gap.start);
   const kind = gapKind(gap, away, returns, stops);
   const why =
@@ -310,32 +310,47 @@ export function Gap({ gap, meetings, choices, timed = false, away, returns, stop
         ? "at the computer, in other apps"
         : STOPPED[kind]
       : kind && (formatDuration(kind.away) === length ? "away" : `away for ${formatDuration(kind.away)}`);
+  // In a list of gaps each row lines up, so its choices can be buttons. In a day they are words in a line.
+  const look = listed ? undefined : "link";
   const same = choices.length === 2 && choices[0]!.context.key === choices[1]!.context.key;
   return (
     <>
-      <span className="times">{timed ? timesOf(gap) : `${length} gap`}</span>
-      {timed && <strong>{length}</strong>}
-      {why && <span>{why}</span>}
-      {meetings.map((meeting) => (
-        <button key={meeting.start} className="link" disabled={busy} onClick={() => onMeeting({ start: meeting.start, end: meeting.end })}>
-          Count {timesOf(meeting)} as meeting{meeting.title && `, ${meeting.title}`}
-        </button>
-      ))}
-      {/* Said once here. Each button says all of it to a screen reader. */}
-      <span aria-hidden="true">Count as</span>
-      {choices.map((item) => {
-        const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
-        return (
-          <button key={item.id} className="link" disabled={busy} onClick={() => onFill(gap, item)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as ${name}`}>
-            {name}
+      {listed ? (
+        <>
+          <span className="span">
+            {timesOf(gap)}
+            {why && <span className="sub">{why}</span>}
+          </span>
+          <strong>{length}</strong>
+        </>
+      ) : (
+        <>
+          <span className="times">{length} gap</span>
+          {why && <span>{why}</span>}
+        </>
+      )}
+      <span className="choices">
+        {meetings.map((meeting) => (
+          <button key={meeting.start} className={look} disabled={busy} onClick={() => onMeeting({ start: meeting.start, end: meeting.end })}>
+            Count {timesOf(meeting)} as meeting{meeting.title && `, ${meeting.title}`}
           </button>
-        );
-      })}
-      <button className="link" disabled={busy} onClick={() => onAdd(gap)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as something else`}>
-        something else
-      </button>
+        ))}
+        {/* Said once here. Each button says all of it to a screen reader. */}
+        <span aria-hidden="true">Count as</span>
+        {choices.map((item) => {
+          const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
+          return (
+            <button key={item.id} className={look} disabled={busy} onClick={() => onFill(gap, item)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as ${name}`}>
+              {name}
+            </button>
+          );
+        })}
+        <button className={look} disabled={busy} onClick={() => onAdd(gap)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as something else`}>
+          something else
+        </button>
+      </span>
       {onSkip && (
-        <button className="link skip" onClick={onSkip} aria-label={`The ${length} gap at ${timesOf(gap)} was not work`}>
+        <button className="skip" onClick={onSkip} aria-label={`The ${length} gap at ${timesOf(gap)} was not work`}>
           Not work
         </button>
       )}
@@ -523,10 +538,10 @@ function Row({ item, above, day, tones, stops, busy, selected, marked, reviewOf,
                 ...(canSplit && !long ? [{ text: "Split", run: () => on.onSplit(item) }] : []),
                 ...(canJoin ? [{ text: "Join with the one above", run: () => on.onJoin(above, item) }] : []),
                 ...(long && !isWaiting(item) ? [{ text: "Time is right", run: () => on.onDecide(item, "accepted") }] : []),
-                ...(recorded
-                  ? [{ text: "Delete", danger: true, run: () => on.onDecide(item, "deleted") }]
-                  : fixed
-                    ? []
+                ...(fixed
+                  ? []
+                  : recorded
+                    ? [{ text: "Delete", danger: true, run: () => on.onDecide(item, "deleted") }]
                     : [{ text: "Undo", run: () => on.onUndo(item) }]),
               ]}
             />

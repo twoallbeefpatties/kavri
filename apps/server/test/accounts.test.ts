@@ -511,6 +511,23 @@ describe("managing people", () => {
   });
 });
 
+it("ends a password link when its person gets another role, so whoever made it cannot use it", async () => {
+  const zach = await setUp();
+  const { person, link } = (await call("POST", "/people", zach, { name: "Bob", email: "bob@example.com", role: "user" })).json();
+  expect((await call("PUT", `/people/${person.id}`, zach, { role: "admin" })).statusCode).toBe(200);
+  expect((await call("POST", "/auth/join", {}, { token: link, password: PASSWORD })).statusCode).toBeGreaterThanOrEqual(400);
+});
+
+it("does not count a try that a busy server never checked, and notes an account that is off only so often", async () => {
+  const zach = await setUp();
+  await Promise.all(Array.from({ length: 40 }, (_, i) => (i < 25 ? signIn(`nobody${i}@example.com`) : signIn("zach@example.com"))));
+  expect((await signIn("zach@example.com")).statusCode).toBe(200);
+  const sam = await invite(zach);
+  await call("PUT", `/people/${sam.id}`, zach, { disabled: true });
+  for (let i = 0; i < 13; i++) await signIn("sam@example.com");
+  expect(store.audit.list({}, 100).filter(({ detail }) => detail.startsWith("account is turned off"))).toHaveLength(10);
+}, 60_000);
+
 it("lets people in when made-up emails fill the memory for wrong passwords", () => {
   const throttle = new Throttle(3, 100, 5);
   for (let i = 0; i < 3; i++) throttle.allow("guessed", 0);

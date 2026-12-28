@@ -10,6 +10,8 @@ export const PAGE_COMMANDS = [
   "kavri.resume",
   "kavri.reviewToday",
   "kavri.connect",
+  "kavri.openSignInPage",
+  "kavri.cancelSignIn",
   "kavri.disconnect",
   "kavri.showLog",
   "kavri.showUpdate",

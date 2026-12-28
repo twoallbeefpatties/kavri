@@ -147,3 +147,25 @@ it("tells of a repo even when a folder beside it has a name the server refuses",
   expect(store.repos.of(id)).toEqual([{ key: "github.com/owner/repo", firstCommit }]);
   expect(await sendRepos(own, [{ key: "local/app@2", firstCommit }])).toBe(true);
 });
+
+it("leaves out which timer a stop is for when the server is too old to know", async () => {
+  const seen: object[] = [];
+  const old: Server = createServer((request, response) => {
+    let text = "";
+    request.on("data", (part) => (text += part)).on("end", () => {
+      const { marks } = JSON.parse(text);
+      seen.push(marks);
+      const known = marks.every((mark: object) => !("started" in mark));
+      response.writeHead(known ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify(known ? { added: marks.length, duplicates: 0 } : { error: { code: "invalid_request", message: "no" } }));
+    });
+  });
+  await new Promise<void>((resolve) => old.listen(0, "127.0.0.1", resolve));
+  try {
+    const url = `http://127.0.0.1:${(old.address() as AddressInfo).port}`;
+    const stop: NewMark = { id: "s", kind: "stop", at: T0, timeZone: "UTC", actor: { type: "person" }, started: T0 - 1 };
+    expect(await sendMarks({ ...connection, url }, [stop])).toEqual({ status: "saved" });
+    expect(seen).toHaveLength(2);
+  } finally {
+    await new Promise((resolve) => old.close(resolve));
+  }
+});

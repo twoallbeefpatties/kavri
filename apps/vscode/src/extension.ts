@@ -1,4 +1,4 @@
-import { askToSignIn, DiskQueue, loadReview, loadTasks, readServer, sendEvents, sendMarks, sendRepos, waitForSignIn, type Connection, type RepoId } from "@kavri/client";
+import { askToSignIn, DiskQueue, loadReview, loadTasks, readServer, sendEvents, sendMarks, sendRepos, waitForSignIn, type Connection, type RepoId, type SignInRequest } from "@kavri/client";
 import {
   contextForTask,
   dayRange,
@@ -26,7 +26,7 @@ import { rm } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import type { OwnCommit } from "./commits.js";
+import { CommitGate, type OwnCommit } from "./commits.js";
 import { Git } from "./git.js";
 import { idleClock, LastInput, LOOK_AGAIN_MS, noClock, SLEPT_MS } from "./idle-clock.js";
 import { readLink } from "./link.js";
@@ -44,6 +44,8 @@ import { clock, contextFrom, dayView, lastGap, nameOf, statusLabel, taskName, ty
 const FORGOT_PAUSE_MINUTES = 30;
 const GAP_CHOICES: readonly GapChoice[] = ["same", "call", "other", "leave"];
 const TOKEN_KEY = "deviceToken";
+/** The server that the token is for. Beside the token, since other windows see a change there at once. */
+const TOKEN_URL_KEY = "deviceTokenServer";
 const TASKS_KEY = "tasks";
 const IDLE_KEY = "idleMinutes";
 const AWAY_KEY = "awayMinutes";
@@ -77,6 +79,7 @@ export async function activate(extension: vscode.ExtensionContext) {
   const here = vscode.env.remoteName === undefined && vscode.env.uiKind === vscode.UIKind.Desktop;
   const clockHere = here ? idleClock() : noClock;
   const git = new Git();
+  const gate = new CommitGate();
   const sidebar = new Sidebar(extension.extensionUri, fromPage);
   const settingsPage = new SettingsPage(
     extension.extensionUri,
@@ -150,6 +153,9 @@ export async function activate(extension: vscode.ExtensionContext) {
   let uploading: Promise<void> | undefined;
   let uploadAgain = false;
   let problem: Problem | undefined;
+  /** Waiting for the person to allow this device in their browser. */
+  let request: SignInRequest | undefined;
+  let stopSignIn = false;
   let refusedCount = 0;
   let lockedCount = 0;
   let waitingCount = 0;
@@ -205,9 +211,11 @@ export async function activate(extension: vscode.ExtensionContext) {
     const { recordCommits, trackingMode } = readSettings();
     const context = contextFor(root);
     const recording = trackingMode === "manual" ? tracker.running !== undefined : !tracker.paused;
-    if (!recordCommits || !recording || !context || context === "loading" || isSkipped(context)) return;
+    if (!context || context === "loading") return;
+    // Git tells of earlier commits again with the next one, so those made while this was off stay out for good.
+    const wanted = gate.pass(commits, recordCommits && recording && !isSkipped(context));
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    for (const { id, at, subject } of commits) {
+    for (const { id, at, subject } of wanted) {
       saveMark({ id, at, timeZone, actor: { type: "person" }, kind: "commit", context, text: subject });
     }
   }
@@ -239,11 +247,17 @@ export async function activate(extension: vscode.ExtensionContext) {
   async function runUpload() {
     const token = await extension.secrets.get(TOKEN_KEY);
     const before = problem?.text;
-    problem = token
-      ? await exchange({ url: serverUrl(), token, onClock: (ahead) => (clockAhead = ahead), onRelease: (release) => (serverRelease = release) })
+    const url = serverUrl();
+    let server = token && (await extension.secrets.get(TOKEN_URL_KEY));
+    // A token from before this was kept is for the address that is there now.
+    if (token && !server) await extension.secrets.store(TOKEN_URL_KEY, (server = url));
+    // The setting can change without signing in, such as by hand. Neither the token nor what waits goes to another server.
+    const moved = token !== undefined && server !== url;
+    problem = token && !moved
+      ? await exchange({ url, token, onClock: (ahead) => (clockAhead = ahead), onRelease: (release) => (serverRelease = release) })
       : {
           icon: "plug",
-          text: "Not connected to a server yet. Time is kept on this computer.",
+          text: moved ? "The server's address changed. Sign in there. Time is kept on this computer." : "Not connected to a server yet. Time is kept on this computer.",
           fix: { title: "Sign in", command: "kavri.connect" },
         };
     if (problem?.text !== before) {
@@ -364,6 +378,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       paused,
       pausedUntil: tracker.pausedUntil,
       problem,
+      signingIn: request?.code,
       recording: paused ? "paused" : !context ? "nothing" : isSkipped(context) ? "skipped" : "on",
       running: running && { context: running.context, start: running.start, task: taskName(tasks, running.taskId) },
       here: fillLabel ? context : undefined,
@@ -542,7 +557,8 @@ export async function activate(extension: vscode.ExtensionContext) {
       `Stopped the timer for ${nameOf(timer.context)} at ${timeOfDay.format(left)}, when you were last here.`,
       keep,
     );
-    if (answer === keep && !tracker.running) startTimer(timer.context, left, timer.taskId);
+    // A moment later, or the stop could be read after this start and end it.
+    if (answer === keep && !tracker.running) startTimer(timer.context, left + 1, timer.taskId);
   }
 
   async function askAboutAway(timer: Timer, left: number, back: number) {
@@ -736,15 +752,20 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   /** The person signs in on the server's page, however their account asks for it, and allows this device there. */
   async function signIn(url: string) {
-    if (signingIn) return;
+    if (signingIn) return showSignIn();
     signingIn = true;
+    stopSignIn = false;
     try {
-      const request = await askToSignIn(url, `${hostname()}, ${vscode.env.appName}`);
-      if ("problem" in request) return void vscode.window.showErrorMessage(`Kavri is not connected: ${request.problem}.`);
-      await vscode.env.openExternal(vscode.Uri.parse(request.page, true));
+      const asked = await askToSignIn(url, `${hostname()}, ${vscode.env.appName}`);
+      if ("problem" in asked) return void vscode.window.showErrorMessage(`Kavri is not connected: ${asked.problem}.`);
+      request = asked;
+      render();
+      // The notification below can be hidden, such as by Do Not Disturb, and the person has to compare the code.
+      await showSignIn();
+      await openSignInPage();
       const answer = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, cancellable: true, title: `Sign in to Kavri in your browser, and check that it shows ${request.code}` },
-        (_, cancel) => waitForSignIn(url, request, () => cancel.isCancellationRequested),
+        { location: vscode.ProgressLocation.Notification, cancellable: true, title: `Sign in to Kavri in your browser, and check that it shows ${asked.code}` },
+        (_, cancel) => waitForSignIn(url, asked, () => stopSignIn || cancel.isCancellationRequested),
       );
       if (!answer) return;
       if ("problem" in answer) return void vscode.window.showErrorMessage(`Kavri is not connected: ${answer.problem}.`);
@@ -753,11 +774,20 @@ export async function activate(extension: vscode.ExtensionContext) {
         await extension.secrets.delete(TOKEN_KEY);
         await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
       }
+      await extension.secrets.store(TOKEN_URL_KEY, url);
       await extension.secrets.store(TOKEN_KEY, answer.token);
       void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
     } finally {
       signingIn = false;
+      request = undefined;
+      render();
     }
+  }
+
+  const showSignIn = async () => void (await vscode.commands.executeCommand("kavri.sidebar.focus"));
+
+  async function openSignInPage() {
+    if (request) await vscode.env.openExternal(vscode.Uri.parse(request.page, true));
   }
 
   /** The web app's link to VS Code. Any page can open one, so the person has to agree to the address. */
@@ -872,6 +902,8 @@ export async function activate(extension: vscode.ExtensionContext) {
     }),
     vscode.window.registerUriHandler({ handleUri: openLink }),
     vscode.commands.registerCommand("kavri.connect", connect),
+    vscode.commands.registerCommand("kavri.openSignInPage", openSignInPage),
+    vscode.commands.registerCommand("kavri.cancelSignIn", () => (stopSignIn = true)),
     vscode.commands.registerCommand("kavri.retry", retry),
     vscode.commands.registerCommand("kavri.update", update),
     vscode.commands.registerCommand("kavri.disconnect", () => extension.secrets.delete(TOKEN_KEY)),

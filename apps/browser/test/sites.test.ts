@@ -92,3 +92,11 @@ it("knows the pages of the Kavri server", () => {
   expect(isServer(undefined, server)).toBe(false);
   expect(isServer("https://time.example.com/", undefined)).toBe(false);
 });
+
+it("leaves out pages that only look like a repo", () => {
+  const sites = ["github.com", "codeberg.org", "bitbucket.org"].map((host) => ({ host, path: "", repos: true }));
+  for (const page of ["github.com/advisories/GHSA-1", "github.com/copilot/c/1", "codeberg.org/user/settings", "codeberg.org/explore/repos", "bitbucket.org/acme/workspace/projects/X"]) {
+    expect(labelOf(`https://${page}`, sites)).toBeUndefined();
+  }
+  expect(labelOf("https://codeberg.org/me/app/issues", sites)).toBe("codeberg.org/me/app");
+});

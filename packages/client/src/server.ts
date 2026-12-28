@@ -20,8 +20,15 @@ export function sendEvents(connection: Connection, events: readonly NewEvent[]):
   return send(connection, "events", events);
 }
 
-export function sendMarks(connection: Connection, marks: readonly NewMark[]): Promise<SendResult> {
-  return send(connection, "marks", marks);
+export async function sendMarks(connection: Connection, marks: readonly NewMark[]): Promise<SendResult> {
+  const result = await send(connection, "marks", marks);
+  if (result.status !== "refused" || !marks.some((mark) => mark.kind === "stop" && mark.started !== undefined)) return result;
+  // An older server does not know that a stop can say which timer it is for.
+  return send(connection, "marks", marks.map((mark) => {
+    if (mark.kind !== "stop") return mark;
+    const { started: _, ...plain } = mark;
+    return plain;
+  }));
 }
 
 async function send(connection: Connection, kind: "events" | "marks", items: readonly object[]): Promise<SendResult> {
@@ -35,7 +42,8 @@ async function send(connection: Connection, kind: "events" | "marks", items: rea
   const { code, body } = reply;
   // Check the counts, so a login page or another service cannot pass for a saved upload.
   if (code === 200 && body?.added + body?.duplicates === items.length) return { status: "saved" };
-  if (code === 400 && REFUSED.has(body?.error?.code)) {
+  // "not_allowed" is an AI agent's token used for someone else's time. Waiting does not help, and would hold up the rest.
+  if ((code === 400 && REFUSED.has(body?.error?.code)) || (code === 403 && body?.error?.code === "not_allowed")) {
     return { status: "refused", message: String(body.error.message) };
   }
   return { status: "unavailable", message: `Unexpected answer from the server (${code})` };

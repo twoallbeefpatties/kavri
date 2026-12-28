@@ -201,6 +201,10 @@ export function TimesheetPage(props: {
     }
     return true;
   }, [api, askedWeek.start, toLoad.start, toLoad.end, recent.start, recent.end, me.id, fail]);
+  // Someone can go to another week while a change is saved, and then that week has to be loaded, not the one before.
+  const loader = useRef(load);
+  loader.current = load;
+  const reload = () => loader.current();
 
   useEffect(() => {
     let since: number | undefined;
@@ -311,11 +315,12 @@ export function TimesheetPage(props: {
       setMessage(await work());
       setSelected(new Set());
       setEditing(undefined);
+      setSplitting(undefined);
     } catch (error) {
       failure = error;
     }
-    await load();
-    if (failure && editing && !(failure instanceof SignedOutError)) setFormProblem(messageOf(failure));
+    await reload();
+    if (failure && (editing || splitting) && !(failure instanceof SignedOutError)) setFormProblem(messageOf(failure));
     else if (failure) fail(failure);
     setBusy(false);
   }
@@ -413,7 +418,7 @@ export function TimesheetPage(props: {
     await api.mark(correctionMark({ kind: "edit", target: note.id, text }));
     setNoteEditing(undefined);
     setMessage({ text: "Note changed", correction: { kind: "edit", target: note.id, text: note.text } });
-    await load();
+    await reload();
   };
 
   const takeBack = (changes: Change[]) =>
@@ -454,7 +459,7 @@ export function TimesheetPage(props: {
   };
 
   const split = (item: Item, at: number, second: Parameters<typeof splitItem>[2]) => {
-    setSplitting(undefined);
+    setFormProblem("");
     return change(async () => {
       const [first, rest] = splitItem(item, at, second, newId);
       const changes: Change[] = [{ saved: first, before: item.status === "draft" ? [] : [item] }];
@@ -464,6 +469,8 @@ export function TimesheetPage(props: {
         await api.save(rest);
       } catch (error) {
         setMessage({ text: "Only the first part was saved", changes });
+        // What the form was about has changed now.
+        setSplitting(undefined);
         throw error;
       }
       return { text: "Split in two", changes: [...changes, { saved: rest, before: [] }] };
@@ -500,7 +507,7 @@ export function TimesheetPage(props: {
             plan.covered >= MINUTE ? `. It covers ${formatDuration(plan.covered)} that was recorded then` : "";
           setMessage({ text: (editing?.item ? "Saved" : "Time added") + took, changes: [plan.change, ...plan.cut.map((saved) => ({ saved, before: [] }))] });
           setEditing(undefined);
-          await load();
+          await reload();
         } else {
           setFormProblem(problemOf(plan));
         }
@@ -538,11 +545,11 @@ export function TimesheetPage(props: {
 
   const alert = problem && (
     <p className="problem" role="alert">
-      {problem} <button onClick={() => void load()}>Reload</button>
+      {problem} <button onClick={() => void reload()}>Reload</button>
     </p>
   );
 
-  const refresh = async () => void (await load());
+  const refresh = async () => void (await reload());
   const shared: Shared = {
     api,
     me,
@@ -836,6 +843,7 @@ export function TimesheetPage(props: {
           item={splitting}
           known={names}
           busy={busy}
+          problem={formProblem}
           onSplit={(at, second) => void split(splitting, at, second)}
           onClose={() => setSplitting(undefined)}
         />

@@ -97,6 +97,12 @@ export class Throttle {
     return (this.#tries.get(key)?.count ?? 0) >= this.limit;
   }
 
+  /** Takes a try back that was never checked. */
+  giveBack(key: string) {
+    const tries = this.#tries.get(key);
+    if (tries && tries.count > 0) tries.count--;
+  }
+
   clear(key: string) {
     this.#tries.delete(key);
   }

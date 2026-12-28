@@ -12,12 +12,12 @@ test("the Review page lists the gaps of a week, to count or put aside", async ({
   const gaps = page.getByRole("region", { name: "Gaps", exact: true });
   const rows = gaps.getByRole("list", { name: "Gaps on Monday, January 5" }).getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  await expect(gaps).toContainText("2 gaps, 2h 00m in all");
+  await expect(gaps).toContainText(/Time in gaps2h 00m.*Gaps to look at2/);
   if (process.env.SHOT_DIR) await page.screenshot({ path: shot("gaps"), fullPage: true });
 
   await rows.first().getByRole("button", { name: /was not work$/ }).click();
   await expect(rows).toHaveCount(1);
-  await expect(gaps).toContainText("1 gap, 1h 10m in all");
+  await expect(gaps).toContainText(/Time in gaps1h 10m.*Gaps to look at1Not work1/);
   await rows.first().getByRole("button", { name: /as me\/app$/ }).click();
   await expect(page.locator(".message")).toContainText("Counted 1h 10m as me/app");
   await expect(gaps).toContainText("No gaps left in this week.");
@@ -56,11 +56,11 @@ test("gaps of an earlier week can be counted, and deleted time is not a gap", as
   await open("review");
   const gaps = page.getByRole("region", { name: "Gaps", exact: true });
   await gaps.getByRole("button", { name: "Previous week" }).click();
-  await expect(gaps).toContainText("1 gap, 30m in all");
+  await expect(gaps).toContainText(/Time in gaps30m.*Gaps to look at1/);
   await gaps.getByRole("button", { name: /as Desk$/ }).click();
   await expect(gaps).toContainText("There are no gaps between your time in this week.");
   await page.locator(".message").getByRole("button", { name: "Undo" }).click();
-  await expect(gaps).toContainText("1 gap, 30m in all");
+  await expect(gaps).toContainText(/Time in gaps30m.*Gaps to look at1/);
 });
 
 test("a gap offers a meeting in it, and never work of a submitted week", async ({ page, open, server }) => {
@@ -86,7 +86,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   test("the gaps fit the screen", async ({ page, open }) => {
     await open(`review/${MONDAY}`);
-    await expect(page.getByText("2 gaps, 2h 00m in all")).toBeVisible();
+    await expect(page.locator(".gaps .figures")).toContainText("2h 00m");
     if (process.env.SHOT_DIR) await page.screenshot({ path: shot("gaps-phone"), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });

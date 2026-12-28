@@ -1,4 +1,5 @@
 import {
+  GAP_UP_TO_MS,
   isRecorded,
   sameActor,
   total,
@@ -167,7 +168,10 @@ export interface OpenGap extends Range {
 /** Changes when the time beside a gap does, so a gap that was put aside is asked about again. */
 export const gapKey = ({ start, end }: Range) => `${start}-${end}`;
 
-/** The gaps in a day, as the Day view shows them, less time that the person deleted, since they decided on that. */
+/**
+ * The gaps in a day, as the Day view shows them, less time that the person deleted, since they decided on that. Long
+ * ones, such as a night after working past midnight, are only in Day.
+ */
 export function gapsOf(items: readonly Item[], day: Range): OpenGap[] {
   const own = items.filter((item) => item.actor.type === "person" && item.start < day.end && item.end > day.start);
   const deleted = own.filter((item) => item.status === "deleted").sort((a, b) => a.start - b.start);
@@ -179,7 +183,7 @@ export function gapsOf(items: readonly Item[], day: Range): OpenGap[] {
     let start = line.before.end;
     for (const cut of [...deleted, { start: until, end: until }]) {
       const end = Math.min(cut.start, until);
-      if (end - start >= SHOW_IDLE_MS) open.push({ start, end, choices });
+      if (end - start >= SHOW_IDLE_MS && end - start <= GAP_UP_TO_MS) open.push({ start, end, choices });
       start = Math.max(start, cut.end);
     }
     return open;

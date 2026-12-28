@@ -149,7 +149,7 @@ function learn({ idleMinutes, awayMinutes, stops, running }: Review, url: string
     const timer = running.find(({ actor }) => actor.type === "person");
     // A mark that waits here is not in the answer, so what this browser knows is newer.
     const watched = saved.marks.length > 0 ? saved.watched : act(saved.watched, Date.now(), optionsFor(saved), (tracker) => tracker.sync(timer)).watched;
-    return { idleMinutes, awayMinutes, takesStops: stops !== undefined, askedAt, watched };
+    return { problem: undefined, idleMinutes, awayMinutes, takesStops: stops !== undefined, askedAt, watched };
   });
 }
 
@@ -221,7 +221,7 @@ const doWith = (work: (tracker: Tracker, saved: Saved) => void) =>
 /** The latest gap of today, unless the person already said what it was, or does not want to be asked. */
 async function gapNow({ asksGaps, manual, watched }: Saved): Promise<Gap | undefined> {
   const today = (await session())[TODAY];
-  return asksGaps && !manual && today ? lastGap(today.review, today.day, watched.tracker.settled ?? []) : undefined;
+  return asksGaps && !manual && today && Date.now() < today.day.end ? lastGap(today.review, today.day, watched.tracker.settled ?? []) : undefined;
 }
 
 /** What came before a gap, by its task if it has one. */
@@ -400,7 +400,8 @@ const run = (work: () => Promise<unknown>) =>
 
 chrome.tabs.onActivated.addListener(() => run(look));
 chrome.tabs.onUpdated.addListener((_, change) => {
-  if (change.url !== undefined) run(look);
+  // The browser does not give the address of a site that was not added, so leaving for one only shows as loading.
+  if (change.url !== undefined || change.status === "loading") run(look);
 });
 chrome.windows.onFocusChanged.addListener(() => run(look));
 chrome.permissions.onRemoved.addListener(() => run(look));

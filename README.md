@@ -7,7 +7,7 @@
 
 A self-hosted time tracker that captures dev work automatically. Early prototype.
 
-So far this repo holds the shared core, which turns raw activity into sessions, a small server that stores activity and returns those sessions, a VS Code extension that records it, a timesheet page to review it, run timers, and add time, and a command line tool for timers and notes.
+It has a server with a web app for your timesheet, reports, projects, and team, extensions that record your work in VS Code and on the sites you choose in your browser, and a `kavri` command for timers and notes, which AI agents can use too.
 
 ## Run the server
 
@@ -167,7 +167,7 @@ Backups made earlier still hold what you delete until they are replaced, 14 days
 - You see what will be added before anything is saved, and can undo it right after.
 - Lines at the same time as an entry you already have are left out. Importing the same file again adds nothing.
 - Harvest exports usually have hours but no start times. Those lines go one after another from 9:00, so the lengths are right but the times are made up.
-- Projects are matched by name. An owner or admin can add the missing ones in the same step.
+- Projects are matched by name, and by client if the file has one. An owner or admin can add the missing ones in the same step.
 - If an import stops halfway, press **Import** again. What was already added is not added twice, but **Undo import** then covers only the last try.
 
 ### Behind Traefik
@@ -193,7 +193,7 @@ docker compose pull && docker compose up --detach
 ```
 
 - On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
-- Give VS Code, the browser extension, and the CLI the same `https://` address. They refuse to sign in over plain `http://`, except on the server's own computer.
+- Give VS Code, the browser extension, and the CLI the same `https://` address. They refuse to sign in over plain `http://`, except on the server's own computer. Only a script that sets both `KAVRI_URL` and `KAVRI_TOKEN` can use it, and then anyone on the way can read the token.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - Kavri sends its own security headers. If your Traefik adds a `headers` middleware, its values win, so leave Kavri out of it. Look for `stsIncludeSubdomains`, `stsPreload`, `referrerPolicy`, `permissionsPolicy`, `customFrameOptionsValue`, and `accessControlAllowMethods`, also on the entrypoint, which covers every router.
 - [deploy/compose.yaml](deploy/compose.yaml) has an optional limit on how often one address can try to sign in. Turn it on if Traefik sees each visitor's own address.
@@ -209,7 +209,7 @@ Update the server first, then the rest.
 
 ### Publish a release
 
-Publish a release on GitHub with a tag such as `v0.1.0`. GitHub Actions then adds the extensions and the `kavri` command to the release, and builds `ghcr.io/twoallbeefpatties/kavri` for x86-64 and tags it `0.1.0`, `0.1`, and `latest`. A tag such as `v0.1.0-rc.1` does not become `latest`.
+Publish a release on GitHub with a tag such as `v0.1.0`. GitHub Actions then adds the extensions and the `kavri` command to the release, and builds `ghcr.io/twoallbeefpatties/kavri` for x86-64 and tags it `0.1.0`, `0.1`, and `latest`. A tag such as `v0.1.0-rc.1` does not become `latest`. Once [the stores are set up](docs/stores.md), it also sends the browser extension to the Chrome Web Store and has Mozilla sign it.
 
 ### Without Docker
 
@@ -232,7 +232,7 @@ npm run server
 | `POST /v1/events` | Saves activity. Sending the same event twice is safe. Not for an AI agent's token |
 | `GET /v1/sessions?from=&to=` | Returns draft sessions, idle gaps, and rejected events |
 | `POST /v1/marks` | Starts or stops a timer, adds or changes a note or commit, marks a pause in recording, or says when you left and came back. Safe to repeat |
-| `GET /v1/timer` | Returns the running timer and the last one that ended |
+| `GET /v1/timer` | Returns the running timer and the last one that ended, if that is recent enough for the token to read |
 | `GET /v1/timer-tasks` | Returns the tasks a timer can be started for |
 | `PUT /v1/repos` | Says which first commit a repo has, so the same repo under two names can be noticed |
 | `GET /v1/review?from=&to=` | Returns recorded time and entries, after accepting what is over and needs no review |
@@ -251,7 +251,7 @@ The docs also cover sign-in, devices, people, clients, projects, tasks, plans, a
 
 Times are UTC milliseconds. These endpoints need `Authorization: Bearer <token>` from a device, or a signed-in browser.
 
-- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`.
+- The server listens on this computer only. It has no HTTPS of its own, so put it behind a VPN or an HTTPS reverse proxy before you change the address in `compose.yaml` or `KAVRI_HOST`. Make the first account before that, since some proxies make visitors look like they are on the server's own computer.
 - An AI agent's token ends by itself, adds only timers and notes, never activity, and reads the last 35 days. See [AI agents](#ai-agents).
 - A device token adds activity, timers, and notes for its own person, and reads only the last two days. It cannot change or delete time, or manage devices, people, projects, or tasks.
 
@@ -262,7 +262,7 @@ Everything is on the [releases page](https://github.com/twoallbeefpatties/kavri/
 | File | What it is |
 | --- | --- |
 | `kavri-vscode-….vsix` | The VS Code extension. Run **Extensions: Install from VSIX...** and pick it |
-| `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). For Chrome, Edge, and others like them. Unpack it, then load the folder |
+| `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). For Chrome, Edge, and others like them. Unpack it, then load the folder. It is in the Chrome Web Store too, for people with the link |
 | `kavri-firefox-….xpi` | The same for Firefox, signed by Mozilla, so it stays and updates itself. Releases without it have only the `.zip`, which Firefox forgets when it closes |
 | `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
 | `kavri.js` | The same command for any computer with Node 22 or newer, such as a Mac. Run it with `node kavri.js` |
@@ -302,7 +302,7 @@ An AI agent can answer questions about your time, and track its own. In **Device
 - A gap between sessions has buttons to count it as the work before or after it, or as something else. A line above the timesheet says how many gaps the week has, and opens them in **Review**. Your git commits from VS Code show between them, to help you remember.
 - A gap, or a row that begins right after another, says why when that is known: you were away, paused, or closed VS Code.
 - If a device that recorded on most days sends nothing for 2 weekdays, the timesheet says so.
-- From Monday, last week is shown in short above the timesheet, until you read it or put it away.
+- When a new week starts, last week is shown in short above the timesheet, until you read it or put it away.
 - **⋯** beside a note edits or deletes it, and beside a commit deletes it. This only takes it off the timesheet. Deleting its time for good removes it from the database.
 - **Long: check this** marks 5 hours or more recorded without a break, in case you were not there the whole time. It counts either way. **Edit** or **Split** it, or choose **Time is right** under ⋯.
 - Meetings from your calendar are offered in Day, where you have no time. Add its secret iCal address in **Settings → Calendar**. A meeting counts only once you click it, and its name shows only if you turn that on.
@@ -326,7 +326,7 @@ Click a row in **Reports**, **Dashboards**, the timesheet's **Week**, or an open
 
 **Review** has two parts:
 
-- **Gaps** lists every gap between your own time, a week at a time, with the same choices as in Day. **Not work** puts one aside, such as lunch, and you can put it back later. This browser remembers that, so another one still lists it. A gap whose start or end changes is listed again.
+- **Gaps** lists the gaps of up to 4 hours between your own time, a week at a time, with the same choices as in Day. **Not work** puts one aside, such as lunch, and you can put it back later. This browser remembers that, so another one still lists it. A gap whose start or end changes is listed again.
 - **Submitted weeks** has time on projects that need review, for you and for whoever reviews it.
 
 ## Projects and tasks
@@ -345,13 +345,13 @@ All of this is optional, and time never needs a project. Hide pages you do not u
 
 A project can need review. It is off unless an owner or admin turns it on when editing the project, so time you record for yourself never needs an OK, not even your own.
 
-When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner or admin then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. If review was turned off and on again, a reviewed week can still take time later than what was reviewed. Submit the week again then, and all of it goes back to review. Reviewers see only that time, never the rest of the week or the activity behind it.
+When it is on, each person submits a week of their accepted time on that project from the timesheet. An owner or admin then marks it reviewed or sends it back, under **Review**. Submitted time cannot change until it comes back. If review was turned off and on again, a reviewed week can still take time later than what was reviewed. Submit the week again then, and all of it goes back to review. You cannot take it back then, only ask for it to be sent back. Reviewers see only that time, never the rest of the week or the activity behind it.
 
 ## Look
 
 **Settings** sets a light or dark theme, or matches your system. It also sets the color of buttons and highlights, and which pages the sidebar shows. The button at the top of the sidebar collapses it to icons. These choices stay in the browser you set them in.
 
-**Settings → Calendar** sets the day your week starts on, and whether the timesheet shows a full week or a work week, Monday to Friday. A weekend day with time still shows in a work week, so nothing is left out of a total. This also stays in your browser. Dashboards, Forecast, and weeks sent for review always go from Monday, so they are the same for everyone.
+**Settings → Calendar** sets the day your week starts on, and whether the timesheet shows a full week or a work week, Monday to Friday. A weekend day with time still shows in a work week, so nothing is left out of a total. This also stays in your browser. The gaps in **Review** follow it too. Dashboards, Forecast, and weeks sent for review always go from Monday, so they are the same for everyone.
 
 On a phone, the timesheet is a simple screen: start, switch, and stop a timer, add time or a note, and fix today's time. **Full site** opens everything else, and the phone remembers that. To go back, open the menu under your initials and choose **Simple timer**. Kavri needs a connection there, and says so if a tap did not reach the server.
 
@@ -382,10 +382,10 @@ kavri connect https://kavri.example.com
 
 - Starting a timer stops the last one.
 - A stopped timer's time is saved by itself, unless its project needs review. It takes the place of recorded activity at the same time.
-- If the server cannot be reached, commands are saved and sent by the next one. `status` then ends with code 1. You can still pick a task this computer has seen before.
+- If the server cannot be reached, commands are saved and sent by the next `start`, `stop`, `note`, or `status`. `status` then ends with code 1. You can still pick a task this computer has seen before.
 - `--json` prints one JSON object. `--agent <name>` keeps an agent's timer and notes apart from yours.
 - `connect` keeps the key it gets in the system's keychain, or on Windows encrypted for your account. Linux needs `secret-tool`, which many desktops have (`libsecret-tools` on Debian and Ubuntu). Without one, `connect` stops and says so. `kavri connect --no-keychain` keeps it in a file that only you can read, not encrypted, which suits a computer you only reach over SSH. What waits to be uploaded is encrypted the same way, or not.
-- Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`. Make their token under **Devices**, as **A script**.
+- Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`. Make their token under **Devices**, as **A script**. Beside a saved connection, what they could not send waits apart from yours, so it never ends up under the other account.
 
 The command links to this folder, so keep it. `npm run package -w @kavri/cli` makes a standalone file for another computer of the same kind.
 
@@ -394,6 +394,7 @@ The command links to this folder, so keep it. `npm run package -w @kavri/cli` ma
 | Rule | Default |
 | --- | --- |
 | A silence longer than this ends a session at the last activity. Change it in **Settings**. It counts for time recorded from then on, so earlier days stay as they were | 15 minutes |
+| Nobody touching the keyboard, mouse, or trackpad for this long ends it too, where the computer can tell. Change it in **Settings** as well | 5 minutes |
 | A shorter detour to another repo or branch is folded into the surrounding work | 1 minute |
 | Events further ahead of the server clock than this are set aside and reported | 2 minutes |
 

@@ -105,7 +105,7 @@ Database · Encrypted disk and backups
 - Secure WebSockets carry live updates; plain HTTPS requests cover catch-up after a disconnect
 - A reconnecting device asks for everything since its last sync, and retries cannot create duplicates
 - Timers store start and end times, so a sleeping device cannot break one
-- Starting a new timer stops the old one; overlaps found after offline work are flagged for review
+- Starting a new timer stops the old one. A stop says which timer it is for, so one that arrives late from an offline device never ends another. One from the web app, or from the CLI for a timer it did not start while offline, ends whichever runs
 - Times are stored in UTC with the original time zone, and device clock errors are detected
 - The server supports older client versions, and says clearly when an update is required
 
@@ -151,6 +151,7 @@ A break longer than the away limit ends the session at the last input, not when 
 | Lid closed for 10 minutes | 60 | 70 | 60 |
 | Lid closed for 45 minutes | 60 | 58 | 60 |
 | Two windows, or two computers at once | 60 | 60 | 60 |
+| Moving to another computer, then 10 minutes in a browser there | 71 | 71, or 61 if that began within 2 minutes | 71 |
 | Clock 10 minutes ahead | 60 | 0, set aside | 0, with a warning |
 | Clock 10 minutes behind | 60 | 60, at the wrong time | The same, with a warning |
 
@@ -162,7 +163,7 @@ A break longer than the away limit ends the session at the last input, not when 
 - **Calls and whiteboards:** look the same as being away. Use a timer, or fill the gap. VS Code's sidebar asks about the latest gap of 10 minutes to 4 hours: more of the same work, a call, something else, or nothing. It never asks in a popup, or about a gap made on purpose, and nothing counts until the person says so. The answer is saved as a timer that is over, so a device still only adds
 - **Another app:** joined on return if shorter than the idle time. A longer gap says whether the person was at the computer or away, for up to 2 hours after the last recorded work
 - **Sleep, a closed lid, or a locked screen:** the same away limit, counted from the last input. A computer that wakes by itself does not count as someone there
-- **Several windows or computers:** a computer left alone must not end a session that goes on elsewhere. Silence under 2 minutes is never a break, whatever one device says
+- **Several windows or computers:** a computer left alone must not end a session that goes on elsewhere. Silence under 2 minutes is never a break, whatever one device says. Activity on another device ends being away at once
 - **VS Code closes or crashes:** at most the last minute is lost. Nothing watched in the meantime, so the idle time decides whether the session goes on, and the gap says that VS Code was closed
 - **Recording turned off:** pausing, switching to timers only, or opening a skipped repo ends the session at that moment, and the gap says which it was. A row that starts right after says so too. The reason only explains: it never changes what counts
 - **A pause:** lasts until the person resumes, or for 30 or 60 minutes if they chose that. After 30 minutes of work in one that has no end, VS Code points it out once. It never resumes such a pause by itself
@@ -177,11 +178,11 @@ The server has to be updated before the extension, since an older one refuses a 
 
 **Recording in a browser**
 
-**Status: built, for Chrome and other browsers made from it.** It is for reviews and research on the web, which VS Code cannot see. It asks more of a person's trust than anything else here, so it does as little as it can.
+**Status: built, for Chrome and other browsers made from it, and for Firefox.** It is for reviews and research on the web, which VS Code cannot see. It asks more of a person's trust than anything else here, so it does as little as it can.
 
 - It records nothing until the person adds a site. The browser itself asks to allow each one, and does not tell the extension the address of any other page. The one exception is a click on its button, which shows it that one page so it can suggest the site
 - A site can be narrowed to one owner or repo, such as `github.com/acme`
-- What it records is a label: the repo, named as VS Code names it so that both join one project, or only the site's name. Never the rest of the address, the title, or anything on the page. Pages of GitHub that are not in a repo are left out
+- What it records is a label: the repo, named as VS Code names it so that both join one project, or only the site's name. Never the rest of the address, the title, or anything on the page. Pages of GitHub, Codeberg, and Bitbucket that are known not to be in a repo are left out
 - It never records private windows, and it puts no script in any page
 - A page counts while it is in front and the person used the computer in the last 2 minutes. The browser is asked how long ago that was, which is one number for the whole computer
 - It keeps its records until the server has them, reports breaks as VS Code does, and has its own pause. The button shows when it records and when it stopped working
@@ -355,7 +356,7 @@ The web app follows Harvest’s layout and feel, with Kavri’s own name, logo, 
 | | Members of a project | Built |
 | 5. Client work | Rates and amounts, finding and changing many entries | Built |
 | | The Admin role, and a page to manage each person | Built |
-| | Last week in short from Monday, and a written summary of any time | Built |
+| | Last week in short when a new one starts, and a written summary of any time | Built |
 | | The Reporting role, workspaces, and sharing levels | Later |
 
 None of these stages change how time is recorded.
@@ -364,7 +365,7 @@ None of these stages change how time is recorded.
 - **Work types** are kinds of work, such as design or meetings. They are a label on time, separate from tasks
 - **Review** is a setting on a project, off by default. Time without a project, or on any other project, never needs anyone's OK
 - On a project that needs review, people accept their own time first, then submit a week of it. An Owner or Admin marks it reviewed or sends it back. It cannot change in between, or once reviewed
-- Turning review off and on again leaves reviewed time reviewed. Time later in that week can then be added, and the person can submit the week again, which puts all of it up for review
+- Turning review off and on again leaves reviewed time reviewed. Time later in that week can then be added, and the person can submit the week again, which puts all of it up for review. It cannot be taken back then, since that would unlock what was reviewed
 - Reviewers see submitted entries on those projects, never other time and never raw activity
 - Recorded time is accepted by itself once it is over, unless its project needs review. "Over" means that the idle time has passed and no device has sent more of it for 5 minutes
 - On a project that needs review, recorded time is "to accept" until the person accepts it, so it is not mixed up with Review
@@ -372,11 +373,11 @@ None of these stages change how time is recorded.
 - Time from before the first account waits for that account
 - Accounts came before the rest of v1, because the web app is the server's own page and should not connect like a device. People sign in; only capture clients are devices
 - **Changing many entries** sets their project, task, work type, repo, or branch together, or deletes them, with one undo. It works in Day, and in Reports from every entry or an opened row. Their times never change. Entries in a submitted week are left out, and the page says how many
-- **Gaps** are listed on the Review page, a week at a time, for the person themselves only. They are the ones Day shows, less any time the person deleted. One can be put aside as not work. That is kept in the browser, by its start and end, since it says nothing about any time
+- **Gaps** are listed on the Review page, a week at a time, for the person themselves only. They are the ones Day shows, less any time the person deleted and any gap over 4 hours, which is more likely a night. The sidebar has the same limit. One can be put aside as not work. That is kept in the browser, by its start and end, since it says nothing about any time
 - **Rates** belong to projects and are kept as a history, so a new one changes only time from its moment on. A work type can be marked as not billable. Only Owners and Admins see rates
 - Agent time is worth nothing, and neither is time still to accept. There is one currency for the server, and nothing is converted
 - **A calendar** can be read from its secret address, one for each person. A meeting that is over is offered in the Day view and among the gaps in Review, but only where there is no time yet. It never becomes time by itself, since a calendar does not say who was there
-- Names of meetings are off by default, like window titles, and are never saved. Only the address is stored, and it is never shown again. Kavri reads calendars over HTTPS from public addresses only, so an address cannot be used to reach the server's own network
+- Names of meetings are off by default, like window titles, and are never saved. Only the address is stored, and it is never shown again. Kavri reads calendars over HTTPS from public addresses only, so an address cannot be used to reach the server's own network. Each is worked out in a thread of its own, which is stopped after 5 seconds, so no calendar can hold up the server
 - Everyone works on the board. Only Owners and Admins change clients, projects, work types, plans, and people's hours
 
 ## How everything connects
@@ -483,7 +484,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | License | AGPL, version 3 only, since allowing later versions could not be taken back. Outside contributions need an agreement that still allows other license terms |
 | Tasks and estimates | Tasks and their board are in the web app, and a branch name can suggest one. Time estimates are not built |
 | Idle timeout | 15 minutes by default, and tuned with prototype data. Each person sets their own for all their devices, and a change counts from then on, so earlier days do not change |
-| Commits | Only the first line of a person's own commits, only while time is recorded, and it can be turned off on each device. They are never time, and nothing about the changed files is sent |
+| Commits | Only the first line of a person's own commits, only while recording is on, or a timer runs in manual mode, and it can be turned off on each device. One made while it was off is never sent later. They are never time, and nothing about the changed files is sent |
 | Accepting recorded time | By itself, unless the project needs review. Zach decided this on Dec 24, 2026. Nobody may ever look at that time, so glance over your days now and then |
 | Two-week trial | Dropped by Zach on Dec 24, 2026, so that what waited for it could be built. Automatic sessions are therefore not yet shown to be accurate enough, only believed to be |
 | Device tokens | They add, and read the last two days. A stolen one cannot change or read back earlier time |

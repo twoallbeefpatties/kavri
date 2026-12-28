@@ -130,3 +130,25 @@ it("reads back a day that is full from midnight to midnight", () => {
 it("knows which days to look at", () => {
   expect(spanOf(read("Date,Hours\n2026-03-04,1\n2026-03-09,1"), "mdy")).toEqual({ start: at(4, 0), end: at(10, 0) });
 });
+
+describe("what a file could be mistaken for", () => {
+  const own = "Date,Start,End,Hours,Repo or label,Branch,Client,Project,Task,Work type,Status,Who\n";
+
+  it("never takes an agent's time as the person's", () => {
+    const file = read(`${own}2026-03-04,09:00,10:00,1.00,app,,,,,,Accepted,claude`);
+    expect(file.people).toEqual(["Me"]);
+    expect(plan(file).entries).toEqual([]);
+  });
+
+  it("does not use another client's project of the same name", () => {
+    const line = (client: string) => read(`Date,Client,Project,Hours\n2026-03-04,${client},Booking,1`);
+    expect(plan(line("Other"))).toMatchObject({ entries: [{ context: { key: "Booking" } }], missing: [{ client: "Other", project: "Booking" }] });
+    expect(plan(line("Other")).entries[0]).not.toHaveProperty("projectId");
+    expect(plan(line("")).entries[0]).toMatchObject({ projectId: "p" });
+  });
+
+  it("believes the length when the end looks earlier, as in the hour that clocks repeat", () => {
+    const [entry] = plan(read(`${own}2026-11-01,01:30,01:15,0.75,app,,,,,,Accepted,Me`), { now: at(1, 0, 0, 12) }).entries;
+    expect(entry!.end - entry!.start).toBe(45 * 60_000);
+  });
+});

@@ -35,7 +35,7 @@ export class Repos {
       .map((row) => ({ key: String(row.context_key), firstCommit: String(row.first_commit) }));
   }
 
-  /** Names come only from this person's own devices. Projects are ones that everyone can see. */
+  /** Names come only from this person's own devices. Projects can be hidden from them, so the route leaves those out. */
   matches(person: string): RepoMatch[] {
     const loose = this.#db
       .prepare(

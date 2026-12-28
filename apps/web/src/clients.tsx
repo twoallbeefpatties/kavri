@@ -204,18 +204,29 @@ function ProjectTable({ projects }: { projects: readonly Project[] }) {
 }
 
 /** Repos whose time belongs to a project. Each belongs to one project at most. */
-function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: string[]) => void }) {
+function useRepos(given: string[]) {
   const { known } = useShared();
+  const [repos, setRepos] = useState(given);
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState("");
-  const add = () => {
-    if (!typed.trim()) return;
+  /** Takes what is typed. Gives all of them, or undefined if it cannot be used. */
+  const add = (): string[] | undefined => {
+    if (!typed.trim()) return repos;
     const key = repoFrom(typed, known);
-    if (!key || key.includes("@")) return setProblem("Use a name for this, not a web address.");
+    if (!key || key.includes("@")) {
+      setProblem("Use a name for this, not a web address.");
+      return undefined;
+    }
     setProblem("");
     setTyped("");
-    if (!repos.includes(key)) onChange([...repos, key]);
+    const all = repos.includes(key) ? repos : [...repos, key];
+    setRepos(all);
+    return all;
   };
+  return { repos, setRepos, typed, setTyped, problem, add };
+}
+
+function RepoField({ repos, setRepos, typed, setTyped, problem, add }: ReturnType<typeof useRepos>) {
   return (
     <div className="repos">
       <div className="labeled">
@@ -227,7 +238,7 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
           {repos.map((repo) => (
             <li key={repo}>
               <span>{shortKey(repo)}</span>
-              <button type="button" aria-label={`Remove ${shortKey(repo)}`} onClick={() => onChange(repos.filter((one) => one !== repo))}>
+              <button type="button" aria-label={`Remove ${shortKey(repo)}`} onClick={() => setRepos(repos.filter((one) => one !== repo))}>
                 Remove
               </button>
             </li>
@@ -261,20 +272,25 @@ function RepoField({ repos, onChange }: { repos: string[]; onChange: (repos: str
 function ProjectForm({ project, repos: given = [], onClose }: { project?: Project; repos?: string[]; onClose: () => void }) {
   const { api, catalog, now } = useShared();
   const form = useChange();
-  const [repos, setRepos] = useState(project?.repos ?? given);
+  const repos = useRepos(project?.repos ?? given);
   // Owners and admins see every project, so there is nothing to choose for them.
   const others = catalog.people.filter(({ id, active, manages }) => !manages && (active || project?.memberIds.includes(id)));
   const [membersOnly, setMembersOnly] = useState(project?.membersOnly ?? false);
   const [members, setMembers] = useState<ReadonlySet<string>>(new Set(project?.membersOnly ? project.memberIds : others.map(({ id }) => id)));
   const cents = rateAt(project, now);
   const [rate, setRate] = useState(cents ? String(cents / 100) : "");
+  // Also when it has none now, since what it was worth before still counts.
+  const hadRate = (project?.rates.length ?? 0) > 0;
   const newCents = Math.round(Number(rate) * 100);
   return (
     <Dialog title={project ? "Edit project" : "Add project"} onClose={onClose}>
       <form
         onSubmit={(event) => {
           const field = fieldsOf(event);
-          const fields = { name: field("name"), clientId: field("client") || null, repos, needsReview: field("review") === "on",
+          // One that is typed but not added yet is meant too.
+          const all = repos.add();
+          if (!all) return;
+          const fields = { name: field("name"), clientId: field("client") || null, repos: all, needsReview: field("review") === "on",
             ...(others.length > 0 && { membersOnly, memberIds: membersOnly ? [...members] : [] }),
             // The first rate counts for all time, since there is nothing for it to change.
             ...(newCents !== cents && { rate: { since: field("since") === "today" ? dayRange(new Date(now)).start : 0, cents: newCents } }),
@@ -322,13 +338,13 @@ function ProjectForm({ project, repos: given = [], onClose }: { project?: Projec
             />
           </label>
         )}
-        <RepoField repos={repos} onChange={setRepos} />
+        <RepoField {...repos} />
         <div className="pair">
           <label>
             Hourly rate ({catalog.currency})
             <input type="number" min="0" max="1000000" step="0.01" inputMode="decimal" value={rate} placeholder="None" onChange={(event) => setRate(event.target.value)} />
           </label>
-          {cents > 0 && newCents !== cents && (
+          {hadRate && newCents !== cents && (
             <label>
               Counts for
               <select name="since" defaultValue="today">

@@ -7,10 +7,14 @@ export const SHORT_SILENCE_MS = 2 * MINUTE;
 /** After this long without activity, a device stops saying when its person comes and goes. */
 export const WATCH_MS = 120 * MINUTE;
 
+/** Clocks of two devices differ a little, so activity this soon after one says away can be from just before. */
+const OTHER_DEVICE_MS = 10_000;
+
 /** A device noticed its last input was at this time, or that input came back. */
 export interface PresenceMark {
   kind: "away" | "back";
   at: Timestamp;
+  deviceId?: string;
 }
 
 /** Why a device stopped recording: paused, switched to timers only, in a repo that is skipped, VS Code closed, or an extension that does not say. */
@@ -23,16 +27,19 @@ export interface Stop {
 /**
  * When the person was away from their computers. A device left alone says away too while they work at another one,
  * so any sign of them ends it: input on any device, or activity.
- * @param activity times of the person's own activity, in order
+ * A device can still record for a moment after its own last input, and only what comes from that one is let through.
+ * @param activity the person's own activity, in order
  */
-export function awayPeriods(marks: readonly PresenceMark[], activity: readonly Timestamp[]): Range[] {
+export function awayPeriods(marks: readonly PresenceMark[], activity: readonly { at: Timestamp; deviceId?: string }[]): Range[] {
   const sorted = [...marks].sort((a, b) => a.at - b.at);
   let next = 0;
-  return sorted.flatMap(({ kind, at: start }, index) => {
+  return sorted.flatMap(({ kind, at: start, deviceId }, index) => {
     if (kind !== "away") return [];
-    while (next < activity.length && activity[next]! <= start + SHORT_SILENCE_MS) next++;
+    while (next < activity.length && activity[next]!.at <= start + OTHER_DEVICE_MS) next++;
+    let seen = next;
+    while (seen < activity.length && activity[seen]!.deviceId === deviceId && activity[seen]!.at <= start + SHORT_SILENCE_MS) seen++;
     const back = sorted.find((mark, i) => i > index && mark.kind === "back" && mark.at > start)?.at ?? Infinity;
-    const end = Math.min(back, activity[next] ?? Infinity);
+    const end = Math.min(back, activity[seen]?.at ?? Infinity);
     return end > start ? [{ start, end }] : [];
   });
 }

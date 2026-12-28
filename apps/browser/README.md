@@ -6,7 +6,7 @@ Records time on the sites you choose, such as code reviews on GitHub, and sends 
 
 In Firefox, open `kavri-firefox-….xpi` from the [release](https://github.com/twoallbeefpatties/kavri/releases): in `about:addons`, choose the gear, then **Install Add-on From File**. Mozilla signed it, and Firefox updates it by itself. Older releases do not have it.
 
-In other browsers you load it by hand for now. Get the file for your browser from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. Or build both with `npm install` and `npm run build` from the repo root.
+In Chrome and others like it, install it from the Chrome Web Store if you have the link, since it is not listed there. It then updates by itself. Or load it by hand: get the file for your browser from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. Or build both with `npm install` and `npm run build` from the repo root.
 
 **Chrome, Edge, Brave, and others like them**
 
@@ -32,8 +32,8 @@ The server has to be updated before the extension.
 Nothing is recorded until you add a site. Click the button on a page and choose **Record…**, or type one in **Settings**. Your browser asks you to allow each one.
 
 - `github.com/acme` records only the repos of that owner. `github.com` records every repo you open there.
-- **The repo a page is in** uses the same name as VS Code, so both count for the same project. Pages that are not in a repo are left out. On a GitLab server, only pages inside a project count, not its first page.
-- **Only the site's name** is for anything else. Add that name to a project in Kavri to link its time.
+- **The repo a page is in** uses the same name as VS Code, so both count for the same project. Pages that are not in a repo are left out. On gitlab.com, only pages inside a project count, not its first page. On a GitLab of your own whose name does not start with `gitlab.`, the first page of a project in a subgroup counts for the group.
+- **Only the site's name** is for anything else. The name is what you added, so leave out any part of an address that should not be sent. Add that name to a project in Kavri to link its time.
 
 The button shows a dot while it records, how long a timer has run, and **!** when something needs you.
 
@@ -49,7 +49,7 @@ The button shows a dot while it records, how long a timer has run, and **!** whe
 
 One small record a minute while the page is in front and you are using the computer, plus one when you come to it or leave it. Each holds a random ID, the time and time zone, and the repo or the site's name.
 
-- Never the full address, the title, or anything on the page. No script runs in any page.
+- Never the address of the page, the title, or anything on the page. No script runs in any page.
 - Your browser does not tell it the address of any site you did not add. When you click its button, it sees that one page, to suggest the site.
 - Private windows are never recorded.
 - To notice breaks, it asks the browser how long ago the computer was last used, in any app. That is one number. When you leave for 2 minutes or more near recorded time, and when you come back, it sends the time.

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { calendarUrl, isPublic, meetingsBetween, parseCalendar } from "../src/calendar.js";
+import { Calendars, calendarUrl, isPublic, meetingsBetween, parseCalendar } from "../src/calendar.js";
 import { Store } from "../src/store.js";
 
 const DAY = 86_400_000;
@@ -174,4 +174,19 @@ describe("offering meetings", () => {
     for (let i = 0; i < 12; i++) tries.push((await call("PUT", "/me/calendar", sam, { url: `https://example.com/${i}` })).statusCode);
     expect([tries.filter((code) => code === 400).length, tries.at(-1)]).toEqual([10, 429]);
   });
+});
+
+it("stops a calendar that never comes to an end, and goes on answering meanwhile", async () => {
+  const endless = file(event("DTSTART:20200101T090000Z", "DTEND:20200101T093000Z", "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31", "SUMMARY:x"));
+  const calendars = new Calendars(async () => endless, 400);
+  const range = { from: Date.UTC(2026, 0, 5), to: Date.UTC(2026, 0, 6), timeZone: "UTC" };
+  let ticks = 0;
+  const clock = setInterval(() => ticks++, 20);
+  await expect(calendars.meetings("sam", "a", range, 0)).rejects.toThrow("could not read");
+  clearInterval(clock);
+  expect(ticks).toBeGreaterThan(5);
+  // Not worked out again until it is read again.
+  const asked = Date.now();
+  await expect(calendars.meetings("sam", "a", range, 1)).rejects.toThrow("could not read");
+  expect(Date.now() - asked).toBeLessThan(200);
 });

@@ -116,6 +116,7 @@ const marksBody = {
           context: { ...context, description: "Required for a start or a commit, and for nothing else" },
           text: { ...text(2000), description: "Required for a note, a commit, or an edit, and for nothing else. For a commit, the first line of its message" },
           taskId: { ...link, description: "For a start: the task its time belongs to" },
+          started: { ...time, description: "For a stop: when the timer it is for started. It then never ends another one. Without it, the timer that runs then ends" },
           reason: { type: "string", enum: ["paused", "manual", "skipped"], description: "For a pause: whether it was paused, switched to timers only, or in a repo that is skipped" },
           target: { ...text(200), description: "Required for an edit, remove, or restore, and for nothing else: the ID that the note or commit has in a review" },
         },
@@ -353,8 +354,12 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           }
           const { events } = request.body;
           events.forEach((event, index) => checkZoneAndActor(event, `events/${index}/`));
-          const added = store.addEvents(request.caller.deviceId, events, now());
-          if (added > 0) reopenAround(store, request.caller.userId, events);
+          // Together, or a retry would find the events there and never correct the time around them.
+          const added = store.together(() => {
+            const added = store.addEvents(request.caller.deviceId, events, now());
+            if (added > 0) reopenAround(store, request.caller.userId, events);
+            return added;
+          });
           return { added, duplicates: events.length - added };
         },
       );
@@ -402,6 +407,9 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
             if ("reason" in mark && mark.kind !== "pause") {
               throw new ApiError(400, "invalid_mark", `marks/${index} can have a reason only for a pause`);
             }
+            if ("started" in mark && mark.kind !== "stop") {
+              throw new ApiError(400, "invalid_mark", `marks/${index} can say when a timer started only for a stop`);
+            }
             if (isCommit && !/^[0-9a-f]{7,64}$/.test(mark.id)) {
               throw new ApiError(400, "invalid_mark", `marks/${index}/id must be the commit's hash`);
             }
@@ -418,8 +426,11 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
             const { taskId: _, ...rest } = mark as NewMark & { kind: "start" };
             return rest;
           });
-          const added = store.addMarks(request.caller.deviceId, linked, now());
-          if (added > 0) reopenAround(store, request.caller.userId, linked);
+          const added = store.together(() => {
+            const added = store.addMarks(request.caller.deviceId, linked, now());
+            if (added > 0) reopenAround(store, request.caller.userId, linked);
+            return added;
+          });
           const unlinked = marks.filter(isLost).length;
           return { added, duplicates: marks.length - added, ...(unlinked && { unlinked }) };
         },
@@ -480,7 +491,7 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
           const who: Actor = agent === undefined ? { type: "person" } : { type: "agent", id: agent };
           const timers = timersOf(store, request.caller.userId).filter((item) => sameActor(item.actor, who));
           const running = timers.find((item) => item.end === undefined);
-          const last = timers.filter((item) => item.end !== undefined).at(-1);
+          const last = timers.filter((item) => item.end !== undefined && item.end >= readableFrom(request)).at(-1);
           return { ...(running && { running }), ...(last && { last }) };
         },
       );
@@ -1040,10 +1051,19 @@ export async function buildApp({ store, logger = false, now = Date.now, webRoot,
     if (!request.caller.signIn) signInNeeded();
   }
 
+  function daysFor({ caller }: FastifyRequest) {
+    return caller.agent ? AGENT_DAYS : DEVICE_DAYS;
+  }
+
+  /** How far back the caller can read. */
+  function readableFrom(request: FastifyRequest) {
+    return request.caller.signIn ? 0 : now() - daysFor(request) * DAY;
+  }
+
   function checkRecent(request: FastifyRequest, from: number, to: number) {
     // Clients check that they are connected by asking about the first moment of 1970, when nothing was recorded.
-    const days = request.caller.agent ? AGENT_DAYS : DEVICE_DAYS;
-    if (request.caller.signIn || from >= now() - days * DAY || to <= 1) return;
+    if (from >= readableFrom(request) || to <= 1) return;
+    const days = daysFor(request);
     throw new ApiError(403, "sign_in_needed", `${request.caller.agent ? "An AI agent" : "A device"} can read only the last ${days} days. Sign in to the web app for earlier time.`);
   }
 

@@ -28,7 +28,7 @@ interface Window {
 
 function run(windows: Window[]) {
   const events: ActivityEvent[] = [];
-  const marks: Mark[] = [];
+  const marks: (Mark & { deviceId: string })[] = [];
   const states = new Map<string, TrackerState>();
   let id = 0;
   let real = T0;
@@ -43,7 +43,7 @@ function run(windows: Window[]) {
       read: () => states.get(computer) ?? first,
       update: (change: Partial<TrackerState>) => void states.set(computer, { ...(states.get(computer) ?? first), ...change }),
     };
-    const save = (mark: NewMark) => marks.push({ ...mark, receivedAt: real });
+    const save = (mark: NewMark) => marks.push({ ...mark, receivedAt: real, deviceId: computer });
     const tracker = new Tracker({ state, save, newId: () => `m${id++}`, now, timeZone: () => "UTC", reportsAway: () => true });
     let lastInput: number | undefined;
     const recorder = new Recorder({
@@ -105,7 +105,7 @@ function run(windows: Window[]) {
   for (; real <= T0 + length * MIN; real += STEP) for (const step of running) step();
 
   const kept = marks.filter((mark) => !isClockAhead(mark)).flatMap((mark) => (mark.kind === "away" || mark.kind === "back" ? [mark] : []));
-  const activity = events.filter((event) => !isClockAhead(event)).map(({ at }) => at).sort((a, b) => a - b);
+  const activity = events.filter((event) => !isClockAhead(event)).sort((a, b) => a.at - b.at);
   const away = awayPeriods(kept, activity);
   const { sessions, rejected } = buildSessions(events, {}, [], away);
   const returns = kept.filter(({ kind }) => kind === "back").map(({ at }) => at);
@@ -140,6 +140,7 @@ describe("time counts only while the person works", () => {
     ["two windows", [{ plan: [half, ["browser", 30]], computer: "a" }, { plan: [["browser", 30], half], computer: "a", key: "other" }], 60],
     ["two computers", [{ plan: [half, ["nothing", 30]] }, { plan: [["nothing", 30], half] }], 60],
     ["a computer left alone while another is used", [{ plan: [["code", 5], ["nothing", 55]] }, { plan: [["code", 60]] }], 60],
+    ["another computer used right after leaving one", [{ plan: [["code", 30], ["nothing", 41.5]] }, { plan: [["nothing", 30], ["code", 1.5], ["browser", 10], ["code", 30]] }], 71.5],
     ["a clock that is behind", [{ plan: [["code", 60]], ahead: -10 }], 60],
   ])("%s", (_name, windows, expected) => near(run(windows).minutes, expected));
 

@@ -11,6 +11,12 @@ const body = `
 
 <div id="problem" class="problem" hidden><span id="problem-text"></span> <button id="problem-fix" class="link"></button></div>
 
+<section id="signing-in" hidden>
+  <div>Sign in, in your browser. It has to show this code:</div>
+  <div id="code" class="code" role="status"></div>
+  <div class="row"><button id="sign-in-page">Open the page again</button><button id="sign-in-cancel" class="quiet">Cancel</button></div>
+</section>
+
 <section id="recording" hidden>
   <div class="state"><span id="recording-mark" class="mark activity"></span><span id="recording-state"></span></div>
   <div id="session">

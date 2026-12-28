@@ -1,19 +1,19 @@
 # Privacy policy of the Kavri browser extension
 
-Last changed on December 27, 2026.
+Last changed on December 28, 2026.
 
 Kavri is a time tracker that you host yourself. The extension sends your time to the Kavri server that you enter and sign in to, and to nobody else. The people who make Kavri receive nothing: there are no analytics, ads, or trackers.
 
 ## What it sends to your server
 
-- **On sites you add:** about once a minute while such a page is in front and you use the computer, the time, your time zone, and either the repo the page is in or the site's name.
+- **On sites you add:** about once a minute while such a page is in front and you use the computer, the time, your time zone, and either the repo the page is in or the name you added the site under.
 - **Breaks:** when you left the computer and came back, near recorded time. To notice this, it asks the browser how long ago the computer was last used, which is one number.
 - **What you enter:** timers, with their task or label, notes, and answers about gaps.
 - **When you connect:** the name of your browser and system, such as "Firefox on Linux", and afterwards the token your server gave it, which shows that it is you.
 
 ## What it never sends
 
-- The full address of a page, its title, or anything on it.
+- The address of a page, its title, or anything on it.
 - Anything about sites you did not add. Your browser does not show it those addresses. Only when you open its popup does it see the page you are on, to suggest a site or a task. That stays on your computer.
 - Anything from private windows.
 - Your password. You type that on your server's own page.

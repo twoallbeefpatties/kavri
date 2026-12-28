@@ -38,7 +38,7 @@ export function ProfilePage(props: {
       <TwoFactorCard api={api} me={me} onMe={onMe} onFail={onFail} />
       <PasskeysCard />
       <p className="muted footnote">
-        The audit log shows owners and admins when you sign in or out, and when you change your name, password, two-factor, passkeys, or devices, or export your data. It also has changes you make to what others share, such as projects and tasks. It never shows them your time.
+        The audit log shows owners and admins when you sign in or out or a try fails, and when you change your name, password, two-factor, passkeys, or devices, export your data, or submit a week for review or take it back. It also has changes you make to what others share, such as projects and tasks. It never shows them your time.
       </p>
     </>
   );

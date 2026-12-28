@@ -34,3 +34,15 @@ export function ownCommits(log: readonly LoggedCommit[], email: string, since: n
 export function emailIn(ident: string): string | undefined {
   return /<([^<>]+)> \d+ [+-]\d{4}\s*$/.exec(ident)?.[1];
 }
+
+/** Remembers commits made while they were not wanted. A rebase gives one another ID, but keeps its time. */
+export class CommitGate {
+  readonly #refused = new Set<number>();
+
+  pass(commits: readonly OwnCommit[], wanted: boolean): OwnCommit[] {
+    const fresh = commits.filter(({ at }) => !this.#refused.has(at));
+    if (wanted) return fresh;
+    for (const { at } of fresh) this.#refused.add(at);
+    return [];
+  }
+}

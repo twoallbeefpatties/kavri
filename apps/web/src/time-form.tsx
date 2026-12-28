@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, isWaiting, shortKey, type Item } from "@kavri/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { shiftDay, type TimeFields } from "./day.js";
+import { nextClock, shiftDay, type TimeFields } from "./day.js";
 import { dateText } from "./format.js";
 import { LinkText, useLinkFields } from "./links.js";
 import { keyFrom } from "./week.js";
@@ -9,6 +9,8 @@ import { linksOf } from "./work.js";
 const two = (value: number) => String(value).padStart(2, "0");
 const timeField = (at: number) => `${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
 const nextDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+const HALF_DAY = 12 * 3_600_000;
 
 /** What to edit, or where to start when adding time. */
 export type Editing = { item: Item } | { item?: undefined; start: number; end: number };
@@ -52,7 +54,14 @@ export function TimeForm(props: {
   // Fields hold whole minutes. Anything left alone keeps its exact time.
   const sameDay = day === dateText(range.start);
   const start = sameDay && from === timeField(range.start) ? range.start : at(0, from);
-  const end = sameDay && to === timeField(range.end) ? range.end : at(span, to);
+  const end = sameDay && to === timeField(range.end) ? range.end : endAt();
+  /** Time can cross midnight, or stop doing so. An end before the start by day is more likely a mistake than a night. */
+  function endAt() {
+    if (span > 1 || to === timeField(range.end)) return at(span, to);
+    const next = nextClock(start, to);
+    return span === 1 || next - start <= HALF_DAY ? next : at(0, to);
+  }
+  const endsLater = Number.isFinite(end) && Number.isFinite(start) && end > start && dateText(end) !== dateText(start);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,7 +115,7 @@ export function TimeForm(props: {
             <input type="time" value={from} onChange={(event) => setFrom(event.target.value)} required />
           </label>
           <label>
-            To{span > 0 && Number.isFinite(end) && ` (${nextDay.format(end)})`}
+            To{endsLater && ` (${nextDay.format(end)})`}
             <input type="time" value={to} onChange={(event) => setTo(event.target.value)} required />
           </label>
         </div>

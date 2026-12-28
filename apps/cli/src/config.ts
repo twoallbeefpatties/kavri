@@ -1,5 +1,6 @@
-import type { Connection, KeyStore } from "@kavri/client";
+import { isPrivate, type Connection, type KeyStore } from "@kavri/client";
 import type { TimerTask } from "@kavri/core";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -21,12 +22,28 @@ export function configFolder(env: Env): string {
 export async function readConnection(env: Env, keychain?: Keychain): Promise<Connection | undefined> {
   const folder = configFolder(env);
   const saved = await readSaved(folder);
+  if (!env.KAVRI_TOKEN && env.KAVRI_URL && !isPrivate(env.KAVRI_URL)) {
+    throw new Error("KAVRI_URL has to start with https://, or your saved token could be read on the way.");
+  }
   let token = env.KAVRI_TOKEN || saved.token;
   if (!token && saved.keychain) {
     token = await keychain?.read(folder).catch(() => undefined);
     if (!token) throw new KeychainError();
   }
   return token ? { url: env.KAVRI_URL || saved.url || DEFAULT_URL, token, timeoutMs: TIMEOUT_MS } : undefined;
+}
+
+/**
+ * Where records wait. A token from the environment gets a place of its own beside a saved connection, since it can be
+ * someone else's or an agent's, and would otherwise upload the person's records as its own.
+ */
+export async function queueFolder(env: Env): Promise<string> {
+  const folder = join(configFolder(env), "marks");
+  if (!env.KAVRI_TOKEN) return folder;
+  // A damaged file must not stop a record from being saved.
+  const saved = await readSaved(configFolder(env)).catch(() => ({ keychain: true, token: undefined }));
+  if (saved.token === env.KAVRI_TOKEN || (!saved.token && !saved.keychain)) return folder;
+  return `${folder}-${createHash("sha256").update(env.KAVRI_TOKEN).digest("hex").slice(0, 16)}`;
 }
 
 /** Whether the token is in the keychain, and so what waits can be encrypted too. Not for scripts that bring their own. */

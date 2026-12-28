@@ -143,6 +143,8 @@ interface Options {
 /** Accounts, devices, and people. */
 export async function addAccountRoutes(api: FastifyInstance, { store, now, requireCaller, calendars, github, release }: Options) {
   const throttle = new Throttle();
+  /** For emails that have no account. Apart, so that no flood of them can push out the tries at a real one. */
+  const strangers = new Throttle();
   const passkeys = new Passkeys(store);
   const pairing = new Pairing();
   /** The log says why, or nobody could find out what a device or password manager does differently. */
@@ -202,12 +204,16 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
   };
 
   /** Counts wrong tries against one account, whoever makes them. */
-  const check = async (key: string, password: string, saved: string | null) => {
-    if (!throttle.allow(key, now())) {
+  const check = async (key: string, password: string, saved: string | null, tries = throttle) => {
+    if (!tries.allow(key, now())) {
       throw new ApiError(429, "too_many_tries", "Too many wrong passwords. Wait 15 minutes, then try again.");
     }
-    const right = await whenFree(checkPassword(password, saved));
-    if (right) throttle.clear(key);
+    const right = await whenFree(checkPassword(password, saved)).catch((error: unknown) => {
+      // Nothing was checked, so a busy server must not lock anyone out.
+      tries.giveBack(key);
+      throw error;
+    });
+    if (right) tries.clear(key);
     return right;
   };
 
@@ -277,9 +283,12 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       const passwordHash = await whenFree(hashPassword(password));
       // Someone else may have finished first while the password was being hashed.
       if (store.hasUsers()) throw taken;
-      const user = store.createUser({ name: name.trim(), email, role: "owner", passwordHash }, now());
-      if (!user) throw taken;
-      store.audit.add({ by: user.id, area: "people", action: "added", person: user, detail: "owner" }, now());
+      const user = store.together(() => {
+        const user = store.createUser({ name: name.trim(), email, role: "owner", passwordHash }, now());
+        if (!user) throw taken;
+        store.audit.add({ by: user.id, area: "people", action: "added", person: user, detail: "owner" }, now());
+        return user;
+      });
       return begin(request, reply, user, "password");
     },
   );
@@ -298,13 +307,14 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       const { email, password } = request.body;
       const found = store.userByEmail(email);
       const key = `email:${cleanEmail(email)}`;
-      const right = await check(key, password, found?.passwordHash ?? null);
+      const right = await check(key, password, found?.passwordHash ?? null, found ? throttle : strangers);
       if (found && !right) noteFailed(found, key, "wrong password");
       if (!found || !right) throw new ApiError(401, "wrong_password", "That email and password do not match.");
       // Read again, since the account may have changed during the check.
       const user = store.user(found.id);
       if (user?.status !== "active") {
-        noteFailed(found, key, "account is turned off");
+        // The right password clears its tries, so these are counted apart, or they could fill the log.
+        if (throttle.allow(`off:${found.id}`, now())) noteFailed(found, key, "account is turned off");
         throw new ApiError(403, "account_off", "This account is turned off. Ask an owner.");
       }
       checkCode(user, request.body.code);
@@ -546,10 +556,8 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
         },
       },
       async (request) => {
-        const added = passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now());
-        const saved = await orRefuse(request, 400, "bad_passkey", "That passkey could not be added. If your device or password manager saved it, remove it there, then start again.", added);
-        noteOwn(userId(request), "passkey_added", saved.name);
-        return saved;
+        const added = passkeys.add(userId(request), request.body.name.trim(), request.body.credential, needSite(request), now(), ({ name }) => noteOwn(userId(request), "passkey_added", name));
+        return orRefuse(request, 400, "bad_passkey", "That passkey could not be added. If your device or password manager saved it, remove it there, then start again.", added);
       },
     );
 

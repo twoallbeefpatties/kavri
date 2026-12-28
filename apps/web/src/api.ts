@@ -3,10 +3,10 @@ import type { Catalog, Column, PersonHours, Plan, ProjectReview, Rate, SharedEnt
 
 export class SignedOutError extends Error {}
 
-/** What the server refused, with its short name for why. */
 /** Kavri did not answer, or something in front of it did. Trying again can help. */
 export class UnreachableError extends Error {}
 
+/** What the server refused, with its short name for why. */
 export class RefusedError extends Error {
   constructor(
     message: string,

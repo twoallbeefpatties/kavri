@@ -28,7 +28,7 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
 const list = (items: object) => ({ type: "array", items });
 const repos = { type: "array", maxItems: 200, items: text(500), description: "Repos or labels whose time belongs here" };
 const needsReview = { ...flag, description: "Time on it is submitted for someone to look over. Off unless turned on" };
-const membersOnly = { ...flag, description: "Only its members and owners see it, its tasks, and its client. Off, everyone does" };
+const membersOnly = { ...flag, description: "Only its members, admins, and owners see it, its tasks, and its client. Off, everyone does" };
 const memberIds = { type: "array", maxItems: 1000, items: id };
 const rate = object({
   since: { type: "integer", minimum: 0, maximum: 8.64e15, description: "The moment it counts from, in UTC milliseconds. 0 for all time" },
@@ -529,7 +529,7 @@ export async function addWorkRoutes(api: FastifyInstance, { store, now, requireC
       "/plans",
       {
         schema: {
-          summary: "Planned hours: yours, and for owners, everyone's",
+          summary: "Planned hours: yours, and for owners and admins, everyone's",
           security: signedIn,
           querystring: object({ from: date, to: date }),
           response: reply(

@@ -1,5 +1,6 @@
 import type { Queue } from "@kavri/core";
 import { newPair, openWith, sealFor, type Pair } from "./sealed.js";
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -73,7 +74,13 @@ export class DiskQueue<T extends Item> implements Queue<T> {
 
   async #readPublicKey(): Promise<Omit<Pair, "privateKey"> | undefined> {
     const text = await ignoreMissing(readFile(this.#publicKey, "utf8"));
-    return text === undefined ? undefined : JSON.parse(text);
+    try {
+      const pair = JSON.parse(text ?? "");
+      return typeof pair?.id === "string" && typeof pair.publicKey === "string" ? pair : undefined;
+    } catch {
+      // Missing or damaged, such as after a power loss. A record is then saved without it, until `protect` makes another.
+      return undefined;
+    }
   }
 
   async #privateKey(id: string): Promise<string | undefined> {
@@ -96,8 +103,10 @@ export class DiskQueue<T extends Item> implements Queue<T> {
     const text = JSON.stringify(item);
     const path = join(folder, nameOf(item) + (pair ? `.${pair.id}.sealed` : ".json"));
     // Renaming is atomic, so another window never reads half a record.
-    await writeFile(`${path}.tmp`, pair ? sealFor(pair.publicKey, text, nameOf(item)) : text, { mode: 0o600 });
-    await rename(`${path}.tmp`, path);
+    // Two windows can write the same record, when both encrypt what waited before.
+    const part = `${path}.${randomUUID()}.tmp`;
+    await writeFile(part, pair ? sealFor(pair.publicKey, text, nameOf(item)) : text, { mode: 0o600 });
+    await rename(part, path);
   }
 
   /** Which key a record needs. Undefined if it is not encrypted, or false if the key is not here now. */

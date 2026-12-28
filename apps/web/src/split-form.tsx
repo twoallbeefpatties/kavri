@@ -15,6 +15,7 @@ export function SplitForm(props: {
   item: Item;
   known: readonly string[];
   busy: boolean;
+  problem: string;
   onSplit: (at: number, second: { context: WorkContext; links: Links }) => void;
   onClose: () => void;
 }) {
@@ -37,6 +38,7 @@ export function SplitForm(props: {
           const key = keyFrom(field("key"), props.known);
           const branch = field("branch").trim();
           if (!key) return setMistake("Use a name for this, not a web address.");
+          setMistake("");
           props.onSplit(at, { context: { key, ...(branch && { branch }) }, links: linksOf(links) });
         }}
       >
@@ -57,7 +59,7 @@ export function SplitForm(props: {
           <input name="branch" defaultValue={item.context.branch} maxLength={500} autoComplete="off" />
         </label>
         {fields}
-        <Problem text={mistake} />
+        <Problem text={mistake || props.problem} />
         <div className="buttons">
           <button className="primary" disabled={props.busy || !fits}>
             {isWaiting(item) ? "Split and accept both" : "Split"}

@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { configFolder, DEFAULT_URL, oldTokenFor, queueKeys, readConnection, saveConnection, savedTasks, saveTasks, usesKeychain, works, type Env } from "./config.js";
+import { configFolder, DEFAULT_URL, oldTokenFor, queueFolder, queueKeys, readConnection, saveConnection, savedTasks, saveTasks, usesKeychain, works, type Env } from "./config.js";
 import { gitContext } from "./git.js";
 import { KeychainError, type Keychain } from "./keychain.js";
 import { createMcp } from "./mcp.js";
@@ -51,7 +51,7 @@ Settings (environment variables, used before saved ones):
   KAVRI_TOKEN   Device token
   KAVRI_HOME    Folder for the saved settings and records waiting to upload
 
-If the server cannot be reached, records are saved here and sent by the next command.`;
+If the server cannot be reached, records are saved here and sent by the next start, stop, note, or status.`;
 
 export interface Io {
   env: Env;
@@ -163,30 +163,34 @@ async function serveMcp(io: Io): Promise<number> {
   return 0;
 }
 
+const CHECK_CLOCK = "Check that this computer's clock is right.";
+
 type Say = (data: object, lines: string[]) => void;
-type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop" } | { kind: "note"; text: string };
+type MarkBody = { kind: "start"; context: WorkContext; taskId?: string } | { kind: "stop"; started?: number } | { kind: "note"; text: string };
 
 /** Saves the mark on this computer first, so nothing after that can lose it. */
 async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<number> {
   const at = (io.now ?? Date.now)();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const mark: NewMark = { id: randomUUID(), at, timeZone, actor, ...body };
   const queue = await openQueue(io.env);
+  // A timer whose start still waits here is the one that is meant, whatever was started elsewhere since.
+  const started = body.kind === "stop" ? fromMarks(await readable(io, queue), actor).running?.start : undefined;
+  const mark: NewMark = { id: randomUUID(), at, timeZone, actor, ...body, ...(started !== undefined && { started }) } as NewMark;
   await queue.add(mark);
 
   const { timers, tasks, waiting, refused, problem } = await sync(io, queue, actor);
-  const uploaded = !problem;
-  const shared = { uploaded, waiting, ...(problem ? { problem } : {}) };
+  const uploaded = !problem && refused === 0;
+  const shared = { uploaded, waiting, ...(refused > 0 && { refused }), ...(problem ? { problem } : {}) };
   const lines: string[] = [];
   let code = 0;
 
   if (refused > 0) {
     code = 1;
-    lines.push(`The server refused ${refused} record(s). They are kept in ${join(queueFolder(io.env), "refused")}`);
+    lines.push(`The server refused ${refused} record(s). They are kept in ${join(await queueFolder(io.env), "refused")}`);
   }
 
   if (body.kind === "note") {
-    lines.push("Noted");
+    if (refused === 0) lines.push("Noted");
     say({ note: { at, text: body.text }, ...shared }, [...lines, ...saved(problem)]);
     return code;
   }
@@ -194,16 +198,20 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
   const stopped = timers.last?.end === at ? timers.last : undefined;
   if (stopped) lines.push(`Stopped ${name(stopped, tasks)} after ${duration(stopped.end - stopped.start)}`);
   if (body.kind === "stop") {
-    if (!stopped) lines.push(uploaded ? "No timer was running" : "Stop saved");
+    if (!stopped && !problem && timers.running) {
+      code = 1;
+      lines.push(`The server is not using this stop. ${CHECK_CLOCK}`);
+    } else if (!stopped) lines.push(uploaded ? "No timer was running" : problem ? "Stop saved" : "The stop was not saved");
     say({ stopped: stopped ? describe(stopped, tasks) : null, ...shared }, [...lines, ...saved(problem)]);
     return code;
   }
 
   const running = timers.running;
   if (running?.start === at) lines.push(`Started ${name(running, tasks)}`);
+  else if (problem) lines.push("Start saved");
   else {
     code = 1;
-    lines.push("The server is not using this start. Check that this computer's clock is right.");
+    lines.push(`The server is not using this start. ${CHECK_CLOCK}`);
   }
   say({ timer: running ? describe(running, tasks) : null, stopped: stopped ? describe(stopped, tasks) : null, ...shared }, [
     ...lines,
@@ -212,19 +220,37 @@ async function record(io: Io, say: Say, actor: Actor, body: MarkBody): Promise<n
   return code;
 }
 
+/** What waits here and can be read now. A keychain that did not give one key is not asked for more. */
+async function readable(io: Io, queue: DiskQueue<NewMark>): Promise<NewMark[]> {
+  if (io.keychain) {
+    const keys = queueKeys(io.env, io.keychain);
+    let locked = false;
+    queue.useKeys({
+      ...keys,
+      read: async (id) => {
+        const key = locked ? undefined : await keys.read(id);
+        locked = key === undefined;
+        return key;
+      },
+    });
+  }
+  return queue.peek(Infinity).catch(() => []);
+}
+
 async function status(io: Io, say: Say, actor: Actor): Promise<number> {
-  const { timers, tasks, waiting, problem, update } = await sync(io, await openQueue(io.env), actor);
+  const { timers, tasks, waiting, refused, problem, update } = await sync(io, await openQueue(io.env), actor);
   const now = (io.now ?? Date.now)();
   const { running } = timers;
   const lines = running
     ? [`${name(running, tasks)}, ${duration(now - running.start)} since ${clock(running.start, now)}`]
-    : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
+    : [problem === "locked" ? "Cannot tell whether a timer is running" : problem ? "No timer started here is waiting to upload" : "No timer is running"];
+  if (refused > 0) lines.push(`The server refused ${refused} record(s). They are kept in ${join(await queueFolder(io.env), "refused")}`);
   if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
   const old = io.keychain && (await oldTokenFor(io.env));
   if (old) lines.push(`Your token is in a plain file. To move it to the keychain, run kavri connect ${old}`);
   if (update) lines.push(`${update.text} See ${update.url}`);
-  say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}), ...(update && { update }) }, lines);
-  return problem ? 1 : 0;
+  say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(refused > 0 && { refused }), ...(problem ? { problem } : {}), ...(update && { update }) }, lines);
+  return problem || refused > 0 ? 1 : 0;
 }
 
 type Problem = "not_connected" | "locked" | "unauthorized" | "unavailable";
@@ -238,7 +264,8 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
     problem = "locked";
     return undefined;
   });
-  if (io.keychain) {
+  // A locked one would be asked again for each record that waits.
+  if (io.keychain && problem !== "locked") {
     const keys = queueKeys(io.env, io.keychain);
     queue.useKeys(keys);
     // Only once the keychain gave the token, since it can be locked. If it fails now, nothing changes.
@@ -372,10 +399,8 @@ function needRepo(context: WorkContext | undefined): WorkContext {
   return context;
 }
 
-const queueFolder = (env: Env) => join(configFolder(env), "marks");
-
 async function openQueue(env: Env) {
-  const queue = new DiskQueue<NewMark>(queueFolder(env), { plain: Boolean(env.KAVRI_TOKEN) });
+  const queue = new DiskQueue<NewMark>(await queueFolder(env), { plain: Boolean(env.KAVRI_TOKEN) });
   await queue.open();
   return queue;
 }

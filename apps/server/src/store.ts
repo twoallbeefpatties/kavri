@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { defaultSessionOptions, type ActivityEvent, type Actor, type Commit, type Links, type Mark, type NewEvent, type NewMark, type PresenceMark, type Stop, type TimeEntry, type WorkContext } from "@kavri/core";
 import { cleanEmail, type Role } from "./access.js";
@@ -457,6 +457,10 @@ export const migrations = [
    CREATE INDEX audit_log_person ON audit_log(person_id);
    CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'The audit log cannot be changed'); END;
    CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'The audit log cannot be changed'); END;`,
+  // A week that was reviewed and then submitted again must not come loose by taking it back.
+  `ALTER TABLE reviews ADD COLUMN reviewed_before INTEGER NOT NULL DEFAULT 0;`,
+  // Which timer a stop is for, by its start.
+  `ALTER TABLE marks ADD COLUMN started_at INTEGER;`,
 ];
 
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
@@ -491,6 +495,8 @@ export class Store {
   constructor(path: string, keys: Keys = path === ":memory:" ? { key: randomBytes(32).toString("hex") } : {}) {
     this.#db = new DatabaseSync(path);
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    // Large sorts would otherwise go to a file outside the data folder, and the container can write nowhere else.
+    this.#db.exec("PRAGMA temp_store = MEMORY;");
     this.#migrate(path);
     this.work = new Work(this.#db, (work) => this.#transaction(work));
     this.repos = new Repos(this.#db);
@@ -789,6 +795,8 @@ export class Store {
         if (changes.name) this.renameUser(id, changes.name);
         if (email) this.#db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, id);
         if (changes.role) this.#db.prepare("UPDATE users SET role = ? WHERE id = ?").run(changes.role, id);
+        // Whoever made a link for this person before may not be allowed to for their new role.
+        if (changes.role && changes.role !== before.role) this.#db.prepare("DELETE FROM password_links WHERE user_id = ?").run(id);
         if (changes.disabled !== undefined) {
           this.#db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(changes.disabled ? now : null, id);
         }
@@ -1120,8 +1128,8 @@ export class Store {
   /** Saves all or none, like addEvents. `alone` is false inside `together`. */
   addMarks(deviceId: string, marks: readonly NewMark[], receivedAt: number, alone = true): number {
     const insert = this.#db.prepare(
-      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target, reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+      `INSERT INTO marks (device_id, id, kind, at, received_at, time_zone, agent_id, context_key, branch, text, task_id, target, reason, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
     );
     const save = () => {
       let added = 0;
@@ -1140,6 +1148,7 @@ export class Store {
           mark.kind === "start" ? (mark.taskId ?? null) : null,
           "target" in mark ? mark.target : null,
           mark.kind === "pause" ? (mark.reason ?? null) : null,
+          mark.kind === "stop" ? (mark.started ?? null) : null,
         );
         added += Number(result.changes);
       }
@@ -1168,8 +1177,8 @@ export class Store {
 
   /** When devices saw their last input before a break, and when it came back. */
   presenceBetween(person: Person, from: number, to: number): PresenceMark[] {
-    return this.#marks(person, "marks.kind IN ('away', 'back') AND at >= ? AND at <= ?", from, to).filter(
-      (mark): mark is Mark & { kind: "away" | "back" } => mark.kind === "away" || mark.kind === "back",
+    return this.#marks(person, "marks.kind IN ('away', 'back') AND at >= ? AND at <= ?", from, to).flatMap((mark) =>
+      mark.kind === "away" || mark.kind === "back" ? [{ ...mark, deviceId: mark.id.slice(0, mark.id.indexOf(":")) }] : [],
     );
   }
 
@@ -1264,7 +1273,8 @@ export class Store {
         if (row.kind === "edit") return { ...shared, kind: "edit", target: String(row.target), text: String(row.text) };
         if (row.kind === "remove" || row.kind === "restore") return { ...shared, kind: row.kind, target: String(row.target) };
         if (row.kind === "pause") return { ...shared, kind: "pause", ...(row.reason !== null && { reason: row.reason as "paused" | "manual" | "skipped" }) };
-        return { ...shared, kind: row.kind as "stop" | "away" | "back" | "closed" };
+        if (row.kind === "stop") return { ...shared, kind: "stop", ...(row.started_at !== null && { started: Number(row.started_at) }) };
+        return { ...shared, kind: row.kind as "away" | "back" | "closed" };
       });
   }
 
@@ -1524,7 +1534,13 @@ export class Store {
     // Keep a copy from before the change, in case it has to be undone.
     if (current > 0 && current < migrations.length && path !== ":memory:") {
       const copy = `${path}.before-v${migrations.length}`;
-      if (!existsSync(copy)) this.#db.prepare("VACUUM INTO ?").run(copy);
+      if (!existsSync(copy)) {
+        // Named once it is whole, so one that was cut off is never taken for a good copy.
+        const part = `${copy}.part`;
+        rmSync(part, { force: true });
+        this.#db.prepare("VACUUM INTO ?").run(part);
+        renameSync(part, copy);
+      }
     }
     for (let version = current; version < migrations.length; version++) {
       this.#transaction(() => {

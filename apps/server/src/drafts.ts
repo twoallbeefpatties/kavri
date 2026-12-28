@@ -15,7 +15,7 @@ export function sessionsBetween(store: Store, person: Person, from: number, to: 
   const pauses = store.pausesBetween(person, from - DAY, to + DAY).filter((pause) => !isClockAhead(pause));
   const events = store.eventsBetween(person, from - DAY, to + DAY);
   const presence = store.presenceBetween(person, from - DAY, to + DAY).filter((mark) => !isClockAhead(mark));
-  const activity = events.filter((event) => event.actor.type === "person" && !isClockAhead(event)).map(({ at }) => at);
+  const activity = events.filter((event) => event.actor.type === "person" && !isClockAhead(event));
   const away = awayPeriods(presence, activity);
   const limits = { idleTimeoutMs: store.limitAt("idle_times", person), awayTimeoutMs: store.limitAt("away_limits", person) };
   const returns = presence.filter(({ kind }) => kind === "back").map(({ at }) => at);

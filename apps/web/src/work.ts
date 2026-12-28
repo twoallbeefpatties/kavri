@@ -1,4 +1,4 @@
-import type { Item, Links, Range, TimeEntry } from "@kavri/core";
+import { dayRange, type Item, type Links, type Range, type TimeEntry } from "@kavri/core";
 import { dayOf } from "./day.js";
 import { dateText } from "./format.js";
 
@@ -194,8 +194,8 @@ export function weekRows(entries: readonly SharedEntry[], { start, end }: Range)
     if (entry.start < start || entry.start >= end) continue;
     const id = JSON.stringify([entry.projectId, entry.taskId, entry.workTypeId]);
     const row = rows.get(id) ?? { id, ...linksOf(entry), days: Array<number>(7).fill(0), total: 0, entries: [] };
-    // Clocks change on a Sunday, so every day before it has 24 hours.
-    const day = Math.min(6, Math.floor((entry.start - start) / 86_400_000));
+    // Counted between midnights, since a day on which clocks change does not have 24 hours.
+    const day = Math.max(0, Math.min(6, Math.round((dayRange(new Date(entry.start)).start - start) / 86_400_000)));
     row.days[day]! += entry.end - entry.start;
     row.total += entry.end - entry.start;
     row.entries.push(entry);

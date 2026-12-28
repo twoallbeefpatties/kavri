@@ -50,11 +50,13 @@ function Overview() {
   const { catalog, me, reviews } = useShared();
   const { monday, stepper } = useWeekStepper();
   const { range, entries, plans } = useWeek(monday);
-  const people = plans?.people ?? [];
   const byPerson = new Map(timeBy(entries, range, (entry) => entry.personId).map(({ key, time }) => [key, time]));
+  const planned = plans?.people ?? [];
+  // Someone whose account is off is in no plan, but their time is in the total.
+  const people = [...planned, ...catalog.people.filter(({ id }) => byPerson.has(id) && !find(planned, id))];
   // Only the viewer's own time is all there. A share of anyone else's hours would look too low.
   const own = byPerson.get(me.id) ?? 0;
-  const ownHours = find(people, me.id)?.weeklyHours ?? 0;
+  const ownHours = find(planned, me.id)?.weeklyHours ?? 0;
   const most = Math.max(...byPerson.values());
   const total = timeIn(entries, range);
   const whose = useWhoseTime("one week, without what you still have to accept");

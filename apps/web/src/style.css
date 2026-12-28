@@ -283,7 +283,20 @@ main { min-width: 0; padding: 1.25rem max(1.75rem, calc((100% - 88rem) / 2)) 6re
   background: var(--faint);
 }
 .to-review > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--gap-xs); }
-.gaps > section { margin-top: 1rem; }
+.gap-day { margin-top: 1rem; overflow: hidden; }
+.gap-day header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-l); padding: 0.55rem 1rem; border-bottom: 1px solid var(--line); background: light-dark(#fafbfa, #1f2121); font-variant-numeric: tabular-nums; }
+.gap-day h2 { margin: 0; font-size: 0.93rem; }
+.gap-day header > span { color: var(--muted); font-size: 0.93rem; }
+.gap-list { margin: 0; padding: 0; list-style: none; }
+.gap-list li { display: grid; grid-template-columns: 11rem 4.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--gap-xs) var(--gap-l); min-height: 3.1rem; padding: 0.4rem 1rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.gap-list li:last-child { border-bottom: 0; }
+.gap-list .choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-xs) var(--gap-s); }
+.gap-list .choices > span { color: var(--muted); font-size: 0.87rem; }
+.gap-list .skip { grid-column: 4; }
+/* As in a day: every row has these, so they only look like buttons on the row in use. */
+.gap-list button { max-width: 100%; overflow-wrap: anywhere; border-color: transparent; background: none; }
+.gap-list .skip { color: var(--muted); }
+.gap-list li:is(:hover, :focus-within) button { border-color: var(--edge); color: var(--text); }
 .gaps-line { margin: 0 0 0.9rem; font-size: 0.87rem; }
 .day-time { min-height: 0; padding: 0; border: 0; background: none; font: inherit; }
 .day-time:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 0.2em; }
@@ -552,7 +565,7 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .gap > .times { flex: 0 0 calc(var(--when) - 0.25rem); }
 .gap .link { min-height: 1.75rem; font-weight: 400; color: var(--text); text-decoration-color: var(--edge); text-underline-offset: 0.2em; }
 .gap .link:hover:not(:disabled) { color: var(--highlight-ink); text-decoration-color: currentColor; }
-.gap .skip { margin-left: auto; color: var(--muted); }
+.gap .choices { display: contents; }
 .beside { margin-left: 0.5rem; color: var(--muted); font-size: 0.87rem; font-weight: 400; }
 .commit { font-family: ui-monospace, monospace; color: var(--muted); }
 .written textarea { display: block; width: 100%; margin-block: 1rem 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--edge); border-radius: var(--round-m); background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; }
@@ -904,6 +917,10 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .actions { justify-content: flex-start; flex-wrap: wrap; }
   .note { grid-template-columns: auto minmax(0, 1fr) auto; }
   .gap > .times { flex: none; }
+  .gap-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .gap-list .choices { grid-column: 1 / -1; grid-row: 2; }
+  .gap-list .skip { grid-column: 1 / -1; justify-self: start; }
+  .gap-list button { border-color: var(--edge); }
 }
 
 @media (max-width: 44rem) {

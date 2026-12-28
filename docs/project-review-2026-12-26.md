@@ -1,5 +1,7 @@
 # Project review — December 26, 2026
 
+> A second review on December 28, 2026 found real bugs that this one missed, in accounts, imports, rates, the extensions, and the command line. Read the verdict below as what this review found, not as proof that there was nothing.
+
 A full review of the Kavri repository for bugs and issues across every area — correctness, security, rule compliance, and robustness — plus a short tech-debt section. Every source area was read in full, and every rule in `CLAUDE.md` was checked against the code rather than taken on trust.
 
 - **Baseline:** HEAD `0e022398ad8b2bb028c6c591089743a0b4da0f02` plus 34 uncommitted files from a parallel piece of finished work. Those files were left untouched.

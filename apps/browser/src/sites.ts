@@ -15,10 +15,14 @@ const MAX_LENGTH = 500;
 const REPO_HOSTS = new Set(["github.com", "gitlab.com", "bitbucket.org", "codeberg.org"]);
 /** First parts of GitHub addresses that are pages of its own, not someone's name. */
 const GITHUB_PAGES = new Set(
-  ("about account apps codespaces collections contact customer-stories dashboard discussions enterprise events explore features " +
-    "issues join login logout marketplace new notifications organizations orgs pricing pulls search security sessions settings " +
-    "signup site sponsors stars team topics trending users watching").split(" "),
+  ("about account advisories apps codespaces collections contact copilot customer-stories dashboard discussions enterprise events explore features " +
+    "issues join login logout marketplace mcp models new notifications organizations orgs partners premium-support pricing pulls readme repos resources search security sessions settings " +
+    "signup site solutions spark sponsors stars team topics trending user-attachments users watching why-github").split(" "),
 );
+/** The same for Codeberg, and other servers that run Forgejo or Gitea. */
+const OTHER_PAGES = new Set("admin api assets attachments avatars explore issues login milestones notifications org pulls repo repo-avatars user users".split(" "));
+/** The same for Bitbucket. */
+const BITBUCKET_PAGES = new Set("account blog dashboard product repo site snippets support workspaces".split(" "));
 
 /** Reads what the person typed, or the address of the page they are on. Undefined if it is not a website. */
 export function readSite(text: string): { host: string; path: string; origin: string } | undefined {
@@ -83,7 +87,11 @@ function repoOf(host: string, path: string): string | undefined {
   if (end >= 2) return remote(host, parts.slice(0, end));
   // Without it, a GitLab address can be of a group, and nothing tells the two apart.
   if (end >= 0 || /(^|\.)gitlab\./.test(host) || parts.length < 2) return undefined;
-  if (host === "github.com" && GITHUB_PAGES.has(parts[0]!.toLowerCase())) return undefined;
+  const [owner, name] = [parts[0]!.toLowerCase(), parts[1]!.toLowerCase()];
+  const pages = { "github.com": GITHUB_PAGES, "bitbucket.org": BITBUCKET_PAGES }[host] ?? OTHER_PAGES;
+  if (pages.has(owner)) return undefined;
+  // Someone's own pages: their settings on Bitbucket, and what they did elsewhere.
+  if (host === "bitbucket.org" && name === "workspace") return undefined;
   return remote(host, parts.slice(0, 2));
 }
 

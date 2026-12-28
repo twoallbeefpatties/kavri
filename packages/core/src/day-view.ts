@@ -28,7 +28,7 @@ export type GapChoice = "same" | "call" | "other" | "leave";
 const MINUTE = 60_000;
 /** A shorter gap is not worth a question, and a longer one was hardly work. */
 const GAP_FROM_MS = 10 * MINUTE;
-const GAP_UP_TO_MS = 4 * 60 * MINUTE;
+export const GAP_UP_TO_MS = 4 * 60 * MINUTE;
 
 /** Only the person's own time. An agent's is never added to it. */
 export function dayView(review: Review | undefined, day: Range, now: number, tasks: readonly TimerTask[] = []) {

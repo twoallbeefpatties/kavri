@@ -24,7 +24,7 @@ export interface Project {
   needsReview: boolean;
   /** Only its members and people who manage projects see it. Off, everyone does. */
   membersOnly: boolean;
-  /** Empty unless it is for members only. */
+  /** Who was chosen. Only counts while it is for members only. */
   memberIds: string[];
   /** What an hour is worth, oldest first. Each counts from its moment until the next. Empty for people who may not see it. */
   rates: Rate[];
@@ -638,7 +638,8 @@ export class Work {
 
   /**
    * Submits the person's week on every project that asks for review. Time on other projects is never part of it.
-   * A reviewed week can go again only when it has time outside what was reviewed, saved while review was off.
+   * A reviewed week can go again only when it has time outside what was reviewed, saved while review was off. It cannot be
+   * taken back then, since that would unlock what was reviewed.
    */
   submitWeek(person: string, { week, start, end }: { week: string; start: number; end: number }, now: number) {
     const { changes } = this.#run(
@@ -648,7 +649,7 @@ export class Work {
          WHERE entries.user_id = ? AND entries.status = 'accepted' AND entries.agent_id IS NULL
          AND entries.start_at >= ? AND entries.start_at < ?
        ON CONFLICT (user_id, project_id, week) DO UPDATE SET start_at = excluded.start_at, end_at = excluded.end_at,
-         status = 'submitted', note = '', submitted_at = excluded.submitted_at, decided_at = NULL, decided_by = NULL
+         reviewed_before = reviews.status = 'reviewed', status = 'submitted', note = '', submitted_at = excluded.submitted_at, decided_at = NULL, decided_by = NULL
          WHERE reviews.status = 'returned' OR (reviews.status = 'reviewed' AND EXISTS (
            SELECT 1 FROM entries WHERE entries.user_id = reviews.user_id AND entries.project_id = reviews.project_id
            AND entries.status = 'accepted' AND entries.agent_id IS NULL
@@ -668,8 +669,11 @@ export class Work {
   }
 
   takeBackWeek(person: string, week: string) {
-    const { changes } = this.#run("DELETE FROM reviews WHERE user_id = ? AND week = ? AND status = 'submitted'", person, week);
+    const { changes } = this.#run("DELETE FROM reviews WHERE user_id = ? AND week = ? AND status = 'submitted' AND reviewed_before = 0", person, week);
     if (Number(changes) === 0) {
+      if (this.#db.prepare("SELECT 1 FROM reviews WHERE user_id = ? AND week = ? AND status = 'submitted'").get(person, week)) {
+        throw new ApiError(409, "reviewed_before", "Part of this week was reviewed before, so it cannot be taken back. Ask for it to be sent back.");
+      }
       throw new ApiError(409, "not_waiting", "Nothing in this week is waiting for review. Ask for it to be sent back.");
     }
   }

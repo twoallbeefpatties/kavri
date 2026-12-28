@@ -4,7 +4,7 @@ Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polish
 
 | # | Item | Status |
 | --- | --- | --- |
-| 0 | Release what is built, and update the hosted server | To do |
+| 0 | Release what is built, and update the hosted server | Done |
 | 1 | Warn about time that ran too long | Built |
 | 2 | Edit and delete notes, tidy commits | Built |
 | 3 | Browser tests in the repo | Built |
@@ -22,14 +22,14 @@ Written on Dec 24, 2026. It lists what Kavri lacked after the web app was polish
 | 15 | GitHub issues and pull requests | Built. Not tried with a real GitHub account |
 | 16 | Browser extension | Built. Not tried in daily use |
 | 17 | Passkeys | Built. Not tried with a real fingerprint reader or behind Traefik |
-| 18 | Ready-made downloads | Built. The workflow has not run on GitHub yet |
+| 18 | Ready-made downloads | Built, and part of every release |
 | 19 | Update notice | Built |
 
 Left out on purpose: invoices, the Reporting role, workspaces, sharing levels, and phone apps. They are for teams or clients that Kavri does not have.
 
 ## 0. Release
 
-Commit the work in the tree, publish a release, and update the hosted server. The copy of each backup also needs the new `deploy/compose.yaml` there.
+**Status: done.** Releases are published on GitHub, with every download. The copy of each backup also needs the current `deploy/compose.yaml` on the hosted server.
 
 ## 1. Warn about time that ran too long
 

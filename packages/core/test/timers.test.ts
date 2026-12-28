@@ -40,6 +40,12 @@ describe("buildTimers", () => {
     ]);
   });
 
+  it("never ends another timer than a stop was for", () => {
+    const offline = [start(10, "a"), stop(40, { started: 10 } as Partial<Mark>)];
+    expect(shape([start(20, "b"), stop(60, { started: 20 } as Partial<Mark>), ...offline])).toEqual([["a", 10, 20], ["b", 20, 60]]);
+    expect(shape(offline)).toEqual([["a", 10, 40]]);
+  });
+
   it("does not change its input", () => {
     const marks = [stop(20), start(10)];
     const copy = JSON.parse(JSON.stringify(marks));

@@ -85,6 +85,7 @@ describe("the protocol", () => {
     const token = agent();
     expect(await use(token, "log_time", { minutes: 0 })).toContain("minutes is not right");
     expect(await use(token, "log_time", {})).toBe("minutes is missing.");
+    expect(await use(token, "get_time", { from: "2026-01-99" })).toBe("There is no 2026-01-99.");
     expect(await use(token, "start_timer", { constructor: "x" })).toContain("no argument called constructor");
     expect(await use(token, "delete_time")).toMatchObject({ code: -32602 });
     url = "http://127.0.0.1:1";

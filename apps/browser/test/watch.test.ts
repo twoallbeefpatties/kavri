@@ -28,7 +28,7 @@ function look(minutes: number, label: string | undefined, input: number | undefi
 const minutesOf = (list: { at: number }[]) => list.map(({ at }) => (at - START) / MIN);
 function sessions() {
   const stored = events.map((event) => ({ ...event, deviceId: "browser" }));
-  const away = awayPeriods(marks.filter((mark) => mark.kind === "away" || mark.kind === "back") as never, events.map(({ at }) => at));
+  const away = awayPeriods(marks.filter((mark) => mark.kind === "away" || mark.kind === "back") as never, events);
   const pauses = marks.filter(({ kind }) => kind === "pause");
   return buildSessions(stored, {}, pauses, away).sessions.map(({ context, start, end }) => [context.key, (start - START) / MIN, (end - START) / MIN]);
 }
@@ -157,4 +157,19 @@ describe("timers", () => {
     expect(watched.tracker.running).toMatchObject({ context: { key: "Client call" } });
     expect(minutesOf(events)).toEqual([0, 5]);
   });
+});
+
+it("a switch between two recorded sites is at one moment, whatever their IDs", () => {
+  for (const newId of [() => `id-${100 - ids++}`, () => `id-${ids++}`]) {
+    [watched, events, marks, first] = [newWatched, [], [], true];
+    const at = (minutes: number, label: string) => {
+      const now = START + minutes * MIN;
+      keep(watch(watched, { at: now, label, input: now, first, minute: Number.isInteger(minutes) }, { ...options, newId }));
+      first = false;
+    };
+    for (const minute of [0, 1, 2]) at(minute, "a.example");
+    at(2.5, "b.example");
+    at(3, "b.example");
+    expect(sessions()).toEqual([["a.example", 0, 2.5], ["b.example", 2.5, 3]]);
+  }
 });

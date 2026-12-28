@@ -34,7 +34,7 @@ ${row(
 ${row(
   "whenAway",
   "If I am away while a timer runs",
-  "After 15 minutes with no use of VS Code, or the idle time you chose in the web app",
+  "After 15 minutes away from the computer, or the idle time you chose in the web app",
   choice("whenAway", [["ask", "Ask me when I am back"], ["keep", "Keep the time"], ["stop", "Stop the timer when I left"]]),
 )}
 </section>
@@ -45,13 +45,13 @@ ${row("showTime", "Show the time in the status bar", "Turn this off to keep only
 </section>
 
 <section><h2>Commits</h2>
-${row("recordCommits", "Show my commits beside my time", "Sends the first line of each commit you make while time is recorded. A commit never counts as time", check("recordCommits"))}
+${row("recordCommits", "Show my commits beside my time", "Sends the first line of each commit you make while recording is on. A commit never counts as time", check("recordCommits"))}
 </section>
 
 <section><h2>Connection</h2>
 <div class="setting"><div><div id="server"></div><div class="muted" id="server-state"></div></div>
 <div class="row"><button id="connect" class="quiet">Sign in</button><button id="disconnect" class="quiet">Disconnect</button></div></div>
-<div class="setting"><div><div>What is sent</div><div class="muted">The time, repo, and branch, the first line of your commits if you allow it, and any labels and notes you write. Never code, file names, or paths.</div></div>
+<div class="setting"><div><div>What is sent</div><div class="muted">The time, repo, and branch, the first line of your commits if you allow it, and any timers, tasks, and notes you add. Also when you leave the computer and come back near recorded time, when and why recording stopped, the ID of a repo's first commit, and this computer's name when you sign in. Never code, file names, or paths.</div></div>
 <button id="log" class="quiet">Show log</button></div>
 </section>
 </main>`;

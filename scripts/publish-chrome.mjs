@@ -53,7 +53,12 @@ const item = `publishers/${publisher}/items/${extension}`;
 let { uploadState: state } = await call("The upload", `${STORE}/upload/v2/${item}:upload`, { method: "POST", headers: { ...headers, "content-type": "application/zip" }, body: readFileSync(file) });
 for (let look = 0; /IN_PROGRESS$/.test(state) && look < LOOKS; look++) {
   await wait(BETWEEN_MS);
-  state = (await call("Looking at the upload", `${STORE}/v2/${item}:fetchStatus`, { headers })).lastAsyncUploadState;
+  // The upload goes on without us, so one look that fails is no reason to stop.
+  const response = await fetch(`${STORE}/v2/${item}:fetchStatus`, { headers }).catch(() => undefined);
+  if (!response || response.status === 429 || response.status >= 500) continue;
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) fail(`Looking at the upload failed with ${response.status}: ${body.error?.message ?? "no reason given"}`);
+  state = body.lastAsyncUploadState;
 }
 if (state !== "SUCCEEDED") fail(`The store did not take the file: ${state}`);
 const { state: published, warningInfo } = await call("Publishing", `${STORE}/v2/${item}:publish`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: "{}" });

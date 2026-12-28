@@ -71,6 +71,7 @@
           "type": "string",
           "default": "http://127.0.0.1:4170",
           "scope": "application",
+          "ignoreSync": true,
           "description": "Address of your Kavri server. To change it, run Kavri: Sign In. It has to start with https://, unless the server is on this computer."
         },
         "kavri.trackingMode": {
@@ -105,7 +106,7 @@
           "enumDescriptions": ["Ask me when I am back.", "Keep the time.", "Stop the timer when I left."],
           "default": "ask",
           "scope": "machine",
-          "description": "In manual mode, what to do with a running timer after 15 minutes with no use of VS Code, or the idle time chosen in the web app."
+          "description": "In manual mode, what to do with a running timer after 15 minutes away from the computer, or the idle time chosen in the web app."
         },
         "kavri.fillLabel": {
           "type": "boolean",
@@ -123,7 +124,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Send the first line of each commit you make while time is recorded, to show beside your time."
+          "description": "Send the first line of each commit you make while recording is on, to show beside your time."
         }
       }
     }

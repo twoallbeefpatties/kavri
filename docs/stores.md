@@ -30,12 +30,16 @@ The store has to get the first version by hand, and reviews every version before
 4. Under **Distribution**, choose **Unlisted** to start with: anyone with the link can install it, and it does not show up in searches. The review is the same.
 5. Submit it, and wait until it is accepted.
 
+After changing **Unlisted** to **Public** later, publish one version by hand before releases can do it again.
+
 Then let releases do it:
 
 1. In [Google Cloud](https://console.cloud.google.com), make a project, turn on the **Chrome Web Store API**, and make a service account. It needs no roles.
 2. Make a JSON key for it, and add the whole file as the secret `CHROME_SERVICE_ACCOUNT`. Delete the file afterwards. Google may refuse keys in an organization that does not allow them.
-3. In the store's dashboard, under **Account**, add the service account's email address.
+3. In the store's dashboard, under **Settings**, add the service account's email address.
 4. Add the variables `CHROME_PUBLISHER_ID`, from the same page, and `CHROME_EXTENSION_ID`, the 32 letters in the item's address.
+
+A review can take days. If a release comes while the one before is still in review and its `chrome` job fails, cancel that review in the dashboard, or run the job again once it is over.
 
 The copy from the store has another ID than one loaded from a folder, so it starts without your sites and sign-in. Remove the old one, or both record.
 

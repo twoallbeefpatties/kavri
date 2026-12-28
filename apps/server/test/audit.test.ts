@@ -213,7 +213,7 @@ it("keeps what was noted before, and lets nobody change or delete a row", () => 
   const path = join(folder, "kavri.sqlite");
   try {
     const old = new DatabaseSync(path);
-    const before = migrations.length - 1;
+    const before = migrations.findIndex((step) => step.includes("CREATE TABLE audit_log"));
     for (const step of migrations.slice(0, before)) old.exec(step);
     old.exec(`PRAGMA user_version = ${before};
       INSERT INTO people_changes (at, by_id, by_name, person_id, person_name, action, detail) VALUES (5, 'z', 'Zach', 's', 'Sam', 'added', 'user');`);

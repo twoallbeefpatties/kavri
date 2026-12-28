@@ -112,8 +112,8 @@ export function readCsv(text: string): CsvFile | undefined {
   const monthFirst = pairs.some(([, second]) => second > 12);
   return {
     rows,
-    // Kavri's own file calls the person "Me", and the others are agents.
-    people: rows.some(({ who }) => who === "Me") ? ["Me"] : [...new Set(rows.map(({ who }) => who).filter(Boolean))],
+    // Kavri's own file calls the person "Me", and the others are agents, also when the person is not in it.
+    people: names.includes("repoorlabel") && names.includes("who") ? ["Me"] : [...new Set(rows.map(({ who }) => who).filter(Boolean))],
     unclear: pairs.length > 0 && !dayFirst && !monthFirst,
     order: dayFirst ? "dmy" : "mdy",
   };
@@ -177,6 +177,8 @@ function whenOf({ cells }: Row, order: DateOrder): Range | { day: Date; length: 
     // So is one at the same time, when the line says it took the whole day.
     const wholeDay = end === start && length !== undefined && length >= 23 * 3_600_000;
     if (end !== undefined && (end < start || wholeDay) && !cells.endDate) end = new Date(end).setDate(new Date(end).getDate() + 1);
+    // In the hour that clocks repeat in autumn, a later time can look earlier. The length then tells.
+    if (end !== undefined && length !== undefined && !cells.endDate && end - start - length >= 22 * 3_600_000) end = start + length;
     return end === undefined ? undefined : { start, end };
   }
   const day = cells.date ? readDate(cells.date, order) : undefined;
@@ -200,7 +202,9 @@ function projectFor({ client = "", project = "" }: Row["cells"], { clients, proj
   if (!project) return undefined;
   const named = projects.filter(({ name }) => same(name, project));
   const clientOf = (id: string | null) => clients.find((one) => one.id === id)?.name ?? "";
-  return named.find(({ clientId }) => same(clientOf(clientId), client)) ?? (named.length === 1 ? named[0] : undefined);
+  // Another client's project of the same name is another project.
+  const [only, ...more] = named;
+  return named.find(({ clientId }) => same(clientOf(clientId), client)) ?? (only && more.length === 0 && (!client || !only.clientId) ? only : undefined);
 }
 
 function linksFor(cells: Row["cells"], catalog: Catalog): Links {

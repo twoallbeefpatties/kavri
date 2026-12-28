@@ -22,6 +22,8 @@ export interface View {
   /** Whether this computer tells when it last had input. Without that, breaks are less exact. */
   seesBreaks: boolean;
   problem?: Problem | undefined;
+  /** The code to compare with the browser, while the person signs in there. */
+  signingIn?: string | undefined;
   running?: (Pick<Timer, "context" | "start"> & { task?: TaskName | undefined }) | undefined;
   /** The recorded session that is still going. */
   session?: Line | undefined;

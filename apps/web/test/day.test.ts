@@ -226,6 +226,9 @@ it("lists the gaps of a day, less what was deleted or belongs to agents", () => 
   expect(range(gapsOf([a, entry(30, 40, "x", { status: "deleted" }), b], day))).toEqual([[20, 30], [40, 60]]);
   expect(gapsOf([a, entry(15, 65, "x", { status: "deleted" }), b], day)).toEqual([]);
   expect(range(gapsOf([a, entry(25, 50, "x", agent), b], day))).toEqual([[20, 60]]);
+  // A night after working past midnight is not a gap to look at.
+  expect(gapsOf([entry(0, 68), entry(628, 700)], day)).toEqual([]);
+  expect(range(gapsOf([entry(0, 60), entry(300, 360)], day))).toEqual([[60, 300]]);
   // Only days that hold the time on both sides have the gap between them.
   expect(gapsOf([a, b], { start: min(30), end: min(1440) })).toEqual([]);
   expect(gapsOf([a, entry(20.5, 30)], day)).toEqual([]);
