@@ -298,10 +298,10 @@ describe("connect", () => {
     }
     await expect(systemKeychain("darwin", async () => "")!.write('a"b', token)).rejects.toThrow();
     const asked: string[] = [];
-    const windows = systemKeychain("win32", async (_program, args) => (asked.push(args.join()), "0a1b"))!;
+    const windows = systemKeychain("win32", async (_program, args) => (asked.push(args.join()), "AQAAANCMnd8BFdER"))!;
     await windows.write(join(folder, "kavri"), token);
     expect(asked.join()).not.toContain(token);
-    expect(await readFile(join(folder, "kavri.token"), "utf8")).toBe("0a1b");
+    expect(await readFile(join(folder, "kavri.token"), "utf8")).toBe("AQAAANCMnd8BFdER");
     await expect(systemKeychain("win32", async () => token)!.write(join(folder, "kavri"), token)).rejects.toThrow();
   });
 

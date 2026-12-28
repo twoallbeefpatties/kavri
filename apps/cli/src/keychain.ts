@@ -56,15 +56,17 @@ export function systemKeychain(platform: string = process.platform, run: Exec = 
   }
   if (platform === "win32") {
     // Windows encrypts it for this user on this computer (DPAPI). What comes out is only readable there, so it can be in a file.
-    const shell = (script: string, input: string) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], input);
+    // Only .NET and no cmdlets: started from PowerShell 7, this older one looks for its modules in the wrong place.
+    const shell = (work: string, input: string) =>
+      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; [void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a'); $text = [Console]::In.ReadToEnd().Trim(); ${work}`], input);
     const file = (account: string) => `${account}.token`;
     return {
       read: async (account) =>
-        (await shell("$s = ConvertTo-SecureString ([Console]::In.ReadToEnd().Trim()); [Console]::Out.Write([Net.NetworkCredential]::new('', $s).Password)", await readFile(file(account), "utf8"))).trim() || undefined,
+        (await shell("[Console]::Out.Write([Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($text), $null, 'CurrentUser')))", await readFile(file(account), "utf8"))).trim() || undefined,
       write: async (account, secret) => {
-        const sealed = await shell("$s = ConvertTo-SecureString ([Console]::In.ReadToEnd().Trim()) -AsPlainText -Force; [Console]::Out.Write((ConvertFrom-SecureString $s))", secret);
-        // Never what came in, whatever the program did.
-        if (!/^[0-9a-f]+$/i.test(sealed.trim())) throw new Error("Windows did not encrypt it");
+        const sealed = await shell("[Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($text), $null, 'CurrentUser')))", secret);
+        // How everything that Windows encrypted starts. Never what came in, whatever the program did.
+        if (!/^AQAAANCMnd8[\w+/=]+$/.test(sealed.trim())) throw new Error("Windows did not encrypt it");
         await mkdir(dirname(file(account)), { recursive: true });
         await writeFile(`${file(account)}.tmp`, sealed.trim(), { mode: 0o600 });
         await rename(`${file(account)}.tmp`, file(account));
