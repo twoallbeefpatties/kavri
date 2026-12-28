@@ -262,7 +262,7 @@ Everything is on the [releases page](https://github.com/twoallbeefpatties/kavri/
 | --- | --- |
 | `kavri-vscode-….vsix` | The VS Code extension. Run **Extensions: Install from VSIX...** and pick it |
 | `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). For Chrome, Edge, and others like them. Unpack it, then load the folder |
-| `kavri-firefox-….zip` | The same for Firefox, which opens the file as it is |
+| `kavri-firefox-….xpi` | The same for Firefox, signed by Mozilla, so it stays and updates itself. Releases without it have only the `.zip`, which Firefox forgets when it closes |
 | `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
 | `kavri.js` | The same command for any computer with Node 22 or newer, such as a Mac. Run it with `node kavri.js` |
 

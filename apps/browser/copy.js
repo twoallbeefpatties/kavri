@@ -8,6 +8,8 @@ cpSync(at("public"), at("dist"), { recursive: true });
 rmSync(at("dist-firefox"), { recursive: true, force: true });
 cpSync(at("dist"), at("dist-firefox"), { recursive: true });
 const { minimum_chrome_version, version_name, background, ...manifest } = JSON.parse(readFileSync(at("public/manifest.json"), "utf8"));
+// Firefox looks here for a newer signed copy. A build from source stays as it is.
+const UPDATES = "https://github.com/twoallbeefpatties/kavri/releases/latest/download/firefox-updates.json";
 const firefox = {
   ...manifest,
   background: { scripts: [background.service_worker], type: "module" },
@@ -17,6 +19,7 @@ const firefox = {
     gecko: {
       id: "kavri@kavri.local",
       strict_min_version: "142.0",
+      ...(!manifest.version.startsWith("0.0.") && { update_url: UPDATES }),
       // Only to the person's own server, and only for sites they add. Firefox shows this when it is installed.
       data_collection_permissions: { required: ["browsingActivity"] },
     },

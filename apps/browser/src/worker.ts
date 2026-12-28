@@ -332,8 +332,10 @@ async function answer(message: Ask): Promise<string | undefined> {
 async function view(): Promise<View> {
   const saved = await storage.read();
   const { server, sites, watched, events, marks, held, refused, problem, clockAhead, serverRelease, manual, asksGaps, suggestsTasks } = saved;
-  const { version, version_name = version } = chrome.runtime.getManifest();
-  const update = updateFor("the extension", version_name, serverRelease);
+  const { version, version_name = version, update_url } = chrome.runtime.getManifest();
+  const news = updateFor("the extension", version_name, serverRelease);
+  // A copy from the store is updated by the browser, sometimes days later, once the store has reviewed it.
+  const update = update_url !== undefined && news?.release ? undefined : news;
   const { [SIGN_IN]: signingIn, [SIGN_IN_PROBLEM]: signInProblem, [TODAY]: found } = await session();
   // Yesterday's answer says nothing about today.
   const today = found && Date.now() < found.day.end ? found : undefined;

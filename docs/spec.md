@@ -488,7 +488,7 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Two-week trial | Dropped by Zach on Dec 24, 2026, so that what waited for it could be built. Automatic sessions are therefore not yet shown to be accurate enough, only believed to be |
 | Device tokens | They add, and read the last two days. A stolen one cannot change or read back earlier time |
 | Calendar feed | In, as an offer for gaps only. The desktop app stays in phase 3 |
-| Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. For Chromium and Firefox. Loaded by hand and in no store until a production release, which Zach decided on Dec 27, 2026 |
+| Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. For Chromium and Firefox. Zach first kept it out of stores until a production release, then decided on Dec 27, 2026 to publish it in the Chrome Web Store and have Mozilla sign it. See `stores.md` |
 | Signing in from apps | On the server's own page, not with a pasted token. Passkeys cannot be used inside VS Code or a terminal, and no app should see a password. Zach asked for this on Dec 27, 2026. Tokens to copy are only for scripts and AI agents |
 | Agent tokens | A kind of their own, which ends by itself. They read 35 days, and act as the person only if that was allowed |
 | Looking for updates | Off by default, since it is the one thing the server would ask an outside service by itself |
@@ -510,4 +510,4 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Reading, debugging, and agent runs look idle | Use a generous timeout and let review reclaim gaps |
 | Reviewing becomes a chore | Limit it to one reminder a day and measure review time in the prototype |
 | Phones restrict background activity | Use manual timers and push reminders on phones; automatic capture stays on computers |
-| App signing and store reviews slow releases | Put off the desktop app until the core is stable, and load the browser extension from a folder; phones use the web app, which needs no store |
+| App signing and store reviews slow releases | Put off the desktop app until the core is stable, and keep the browser extension on the releases page too, so a slow review holds up nobody; phones use the web app, which needs no store |

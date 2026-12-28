@@ -104,8 +104,77 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  extensions:
+  # Mozilla signs the Firefox extension, or Firefox would forget it when it closes. It is not listed in their store.
+  # Runs once FIREFOX_API_KEY is set: see docs/stores.md. A test release has the version number of the real one, which
+  # Mozilla takes only once, so it is never signed.
+  firefox:
     needs: image
+    if: ${{ vars.FIREFOX_API_KEY != '' && !contains(github.event.release.tag_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      # Mozilla asks for the source of bundled scripts.
+      - run: git archive --format=zip --output=source.zip HEAD
+      - run: node scripts/set-release.mjs "$TAG"
+      - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser
+      - run: node scripts/check-browser.mjs apps/browser/dist-firefox "$TAG"
+      - name: Sign
+        run: npx --yes web-ext@10.10.0 sign --source-dir apps/browser/dist-firefox --artifacts-dir signed --channel unlisted --upload-source-code source.zip --amo-metadata apps/browser/amo.json
+        env:
+          WEB_EXT_API_KEY: ${{ vars.FIREFOX_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.FIREFOX_API_SECRET }}
+      - name: Add it to the release
+        run: |
+          file="kavri-firefox-${TAG#v}.xpi"
+          mv signed/*.xpi "$file"
+          node scripts/firefox-updates.mjs apps/browser/dist-firefox/manifest.json "$file" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" > firefox-updates.json
+          gh release upload "$TAG" "$file" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" firefox-updates.json --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Runs once CHROME_EXTENSION_ID is set: see docs/stores.md. The store publishes it after its own review.
+  chrome:
+    needs: image
+    if: ${{ vars.CHROME_EXTENSION_ID != '' && !contains(github.event.release.tag_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/set-release.mjs "$TAG"
+      - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser
+      - run: node scripts/check-browser.mjs apps/browser/dist "$TAG"
+      # The store wants the manifest at the top.
+      - run: cd apps/browser/dist && zip -r "$GITHUB_WORKSPACE/chrome.zip" .
+      - run: node scripts/publish-chrome.mjs chrome.zip
+        env:
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          CHROME_SERVICE_ACCOUNT: ${{ secrets.CHROME_SERVICE_ACCOUNT }}
+
+  # Waits for the signed file, since the VS Code extension has to come last. Without one, the release goes on.
+  extensions:
+    needs: [image, firefox]
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,0 +1,5 @@
+{
+  "version": {
+    "approval_notes": "Kavri sends time records only to a server that the person runs and signs in to. The scripts are bundled with esbuild and not minified. To build the same files from the attached source, with Node 22: npm ci && node scripts/set-release.mjs vVERSION && npm run build -w @kavri/core -w @kavri/client -w @kavri/browser (use this version's number for VERSION). The result is in apps/browser/dist-firefox."
+  }
+}

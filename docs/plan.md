@@ -109,4 +109,4 @@ People can sign in with a fingerprint, face, or screen lock, beside their passwo
 
 Each release gets the VS Code extension, the browser extension, and the `kavri` command for Linux and Windows. On a Mac it needs Node, since GitHub had no free Macs to build on. They share the server's version, so each can tell from the server alone whether it is old. The server asks GitHub about newer releases only if an owner turns that on.
 
-The files are not signed, so Windows may warn about the command.
+The browser extension goes to the Chrome Web Store, and Mozilla signs it for Firefox, once their accounts are set up: see [stores.md](stores.md). The `kavri` command is not signed, so Windows may warn about it.

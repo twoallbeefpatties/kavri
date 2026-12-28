@@ -4,7 +4,9 @@ Records time on the sites you choose, such as code reviews on GitHub, and sends 
 
 ## Install
 
-It is not in any store yet, so you load it by hand. Get the file for your browser from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. Or build both with `npm install` and `npm run build` from the repo root.
+In Firefox, open `kavri-firefox-….xpi` from the [release](https://github.com/twoallbeefpatties/kavri/releases): in `about:addons`, choose the gear, then **Install Add-on From File**. Mozilla signed it, and Firefox updates it by itself. Older releases do not have it.
+
+In other browsers you load it by hand for now. Get the file for your browser from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. Or build both with `npm install` and `npm run build` from the repo root.
 
 **Chrome, Edge, Brave, and others like them**
 
@@ -12,12 +14,12 @@ It is not in any store yet, so you load it by hand. Get the file for your browse
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and pick that folder. To update, put the new files in the same folder and press reload there. The button says when it is old.
 
-**Firefox**
+**Firefox, without the signed file**
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on** and pick `kavri-firefox-….zip`, or `manifest.json` in `apps/browser/dist-firefox`.
 
-Firefox removes it again when it closes, since it is not signed yet. Its settings and sign-in stay.
+Firefox removes it again when it closes, since this copy is not signed. Its settings and sign-in stay.
 
 ## Sign in
 
@@ -51,6 +53,8 @@ One small record a minute while the page is in front and you are using the compu
 - Your browser does not tell it the address of any site you did not add. When you click its button, it sees that one page, to suggest the site.
 - Private windows are never recorded.
 - To notice breaks, it asks the browser how long ago the computer was last used, in any app. That is one number. When you leave for 2 minutes or more near recorded time, and when you come back, it sends the time.
+
+The [privacy policy](../../docs/privacy.md) says the same in full.
 
 ## Limits
 

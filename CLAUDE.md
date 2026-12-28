@@ -73,7 +73,8 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Whatever the server must read again (authenticator keys, GitHub tokens, calendar addresses) goes through `Secrets` in `store.ts`. A new one goes in the `SECRETS` list there. Never log a key, make a new one when secrets already have one, or lock a backup with a key that only the server has.
 - `KAVRI_SECRET_KEY` changes only when the server starts, not from a command beside it. `Store` without a key opens everything but secrets.
 - `DiskQueue` never loses a record over encryption: one whose key is not there stays where it is and counts as `locked`. Whatever tells about work in the browser extension's storage goes in `PRIVATE` (`storage.ts`).
-- No extension store and no signing until a production release.
+- Releases send the browser extension to the Chrome Web Store and have Mozilla sign it, once the variables in `docs/stores.md` are set. A store that fails or is slow never holds up a release. Never change the Firefox ID, or put a store key in a file. A change to what the extension sends or may see needs `docs/privacy.md`, the answers in `docs/stores.md`, and the store's dashboard to change too.
+- VS Code's extension is in no store, and the `kavri` command is not signed.
 - The question about a gap stays in the sidebar, adds nothing by itself, and goes through `tracker.add`, which keeps 1 ms clear of the timers around it.
 - The server asks nobody about updates unless `lookForUpdates` is on. `kavri-vscode-<version>.vsix` has to be the last file added to a release, since servers take it as ready then.
 - A merged pull request, like a commit, is only shown beside time. Never store it.
@@ -146,7 +147,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Projects are visible to everyone until an owner limits them. Names of work types are always visible.
 - Calendars on a private network cannot be read.
 - macOS is not tested or built on GitHub, since its Macs were never free. To turn it back on, see `ci.yml` and `release.yml`.
-- Release files are not signed, so Windows may warn about the `kavri` command.
+- Release files other than the Firefox extension are not signed, so Windows may warn about the `kavri` command.
 - The CLI's token is in the OS keychain on Linux and macOS, and encrypted for the account on Windows. Untried on a real Mac. `--no-keychain` keeps it in a file only the user can read.
 - An app connected over plain HTTP before signing in was needed stays connected.
 - The simple screen for phones needs the server: it neither opens nor keeps a tap offline. It is untried on a real phone.
