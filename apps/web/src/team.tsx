@@ -3,11 +3,14 @@ import { accountText } from "./audit-text.js";
 import { RefusedError, type Person, type PersonChange } from "./api.js";
 import { dateAndClock, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
-import { DeleteButton, Missing, PageHead, Table, To, useChange, useLoad, useShared } from "./shared.js";
+import { DeleteButton, Empty, Face, Facts, Loading, Missing, PageHead, Table, To, useChange, useLoad, useShared } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Heading, Problem } from "./ui.js";
 import { roleName } from "./work.js";
 
 const STATUS = { invited: "Invited", active: "Active", disabled: "Turned off" };
+const StatusBadge = ({ status }: { status: keyof typeof STATUS }) => (
+  <span className={status === "active" ? "badge good" : status === "invited" ? "badge waiting" : "badge"}>{STATUS[status]}</span>
+);
 /** With fewer people than this, a search is only in the way. */
 const SEARCH_FROM = 8;
 
@@ -72,19 +75,24 @@ function People() {
           <input type="search" aria-label="Find people" placeholder="Name, email, or role…" value={text} maxLength={200} onChange={(event) => setText(event.target.value)} />
         </div>
       )}
-      {shown?.length === 0 && <p className="empty">No one matches.</p>}
+      {shown?.length === 0 && <Empty>No one matches.</Empty>}
       {shown && shown.length > 0 && (
         <Table stack head={["Name", "Role", "Status", ""]} text={[2, 3]}>
           {shown.map((person) => (
             <tr key={person.id} className={person.status === "disabled" ? "off-row" : ""}>
               <th scope="row">
-                <To to={`team/${person.id}`}>{person.name}</To>
-                {person.id === me.id && " (you)"}
-                <span className="sub">{person.email}</span>
+                <span className="person">
+                  <Face name={person.name} />
+                  <span>
+                    <To to={`team/${person.id}`}>{person.name}</To>
+                    {person.id === me.id && " (you)"}
+                    <span className="sub">{person.email}</span>
+                  </span>
+                </span>
               </th>
               <td>{roleName(person.role)}</td>
               <td>
-                {STATUS[person.status]}
+                <StatusBadge status={person.status} />
                 {person.twoFactor && <span className="sub">Two-factor on</span>}
               </td>
               <td>
@@ -168,7 +176,7 @@ function PersonPage({ id }: { id: string }) {
   const { api, busy, problem, change } = useChange();
   const [asking, setAsking] = useState<Asking>();
   const [link, setLink] = useState<{ person: Person; link: string }>();
-  if (details === undefined) return <p className="muted">Loading…</p>;
+  if (details === undefined) return <Loading />;
   if (details === null) return <Missing to="team" name="Everyone" />;
 
   const { person, devices, changes } = details;
@@ -215,9 +223,14 @@ function PersonPage({ id }: { id: string }) {
   return (
     <>
       <PageHead title={name} back={["team", "Everyone"]} />
-      <p className="intro">
-        {roleName(person.role)} · {STATUS[status]} · Added {fullDate.format(person.createdAt)} · <To to={`dashboards/${id}`}>Time, tasks, and plans</To>
-      </p>
+      <Facts
+        facts={[
+          ["Role", roleName(person.role)],
+          ["Status", <StatusBadge status={status} />],
+          ["Added", fullDate.format(person.createdAt)],
+          ["Work", <To to={`dashboards/${id}`}>Time, tasks, and plans</To>],
+        ]}
+      />
       {!mayChange && (
         <p className="notice">
           {id === me.id ? (

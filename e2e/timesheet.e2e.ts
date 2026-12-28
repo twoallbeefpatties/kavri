@@ -254,3 +254,32 @@ test("a week opens the entries behind its numbers, and going back finds it open"
   await page.getByRole("button", { name: "6h 00m on Tue 6, me/app" }).click();
   await expect(page.getByRole("heading", { name: "Tuesday, January 6" })).toBeVisible();
 });
+
+test("a week says what entries share once, and back-to-back entries read as one until opened", async ({ page, open, server }) => {
+  for (const [id, from, to] of [["x", "16:00", "16:10"], ["y", "16:10", "16:30"], ["z", "16:30", "17:00"]] as const) {
+    const entry = { id, status: "accepted" as const, actor: { type: "person" as const }, context: { key: "github.com/me/app", branch: "main" }, start: at(MONDAY, from), end: at(MONDAY, to), timeZone: "UTC", corrected: true, projectId: server.open };
+    expect(server.store.putEntry(server.me, entry, [], NOW)).toBe("saved");
+  }
+  await open("timesheet");
+  await page.getByRole("button", { name: "Week", exact: true }).click();
+  await page.getByRole("button", { name: "Entries of me/app" }).click();
+  const list = page.getByRole("list", { name: "Entries of me/app" });
+  const lines = list.getByRole("listitem");
+  await expect(page.locator(".drill .common")).toHaveText("All of it: main · Open project");
+  await expect(list).not.toContainText("main");
+  await expect(lines).toHaveCount(4);
+  await expect(list.locator(".drill-day")).toHaveText(["Mon, Jan 5 3h 30m", "Tue, Jan 6 6h 00m"]);
+
+  const stretch = page.getByRole("button", { name: /^3 entries, Mon, Jan 5, 4:00 PM/ });
+  await expect(lines.nth(2)).toContainText("1h 00m");
+  await stretch.click();
+  await expect(lines).toHaveCount(7);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/week-stretch.png` });
+  // One of them opens its own place, and going back finds the stretch still open.
+  await lines.nth(4).getByRole("link").click();
+  await expect(page.locator(".item[aria-current]")).toContainText("4:10 PM");
+  await page.goBack();
+  await expect(lines).toHaveCount(7);
+  await stretch.click();
+  await expect(lines).toHaveCount(4);
+});

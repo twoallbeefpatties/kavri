@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 import { PAGES, sidebarOf, type Look } from "./look.js";
 import type { Place } from "./use-look.js";
 
-export function Sidebar(props: { place: Place; look: Look; permissions: readonly string[]; onCollapse: (collapsed: boolean) => void; timer: ReactNode; children: ReactNode }) {
+export function Sidebar(props: { place: Place; look: Look; permissions: readonly string[]; onCollapse: (collapsed: boolean) => void; onSearch: () => void; timer: ReactNode; children: ReactNode }) {
   const { place } = props;
   const { collapsed } = props.look;
   const toggle = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -28,6 +28,10 @@ export function Sidebar(props: { place: Place; look: Look; permissions: readonly
         </button>
       </div>
       {props.timer}
+      <button className="find" onClick={props.onSearch} aria-label="Search" aria-keyshortcuts="Control+K Meta+K" title={tip("Search")}>
+        <Icon name="search" /> <span>Search</span>
+        <kbd aria-hidden="true">{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
+      </button>
       <nav ref={pages} className="pages" aria-label="Pages">
         {groups.map((group) => (
           <div key={group.name} className="page-group">

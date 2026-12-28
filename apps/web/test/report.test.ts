@@ -10,6 +10,8 @@ import {
   linkRowsOf,
   listedIn,
   listedOf,
+  sharedBy,
+  stretchesOf,
   NO_FILTER,
   NO_LINK,
   partsOf,
@@ -241,5 +243,28 @@ describe("with rates and links", () => {
     expect(lines[2]).toMatch(/,90\.00,90\.00,EUR$/);
     expect(spanOf(readCsv(text)!, "mdy")).toBeDefined();
     expect(csvOf(partsOf([item(at(23, 9), at(23, 10))], range), catalog)).not.toContain("Amount");
+  });
+});
+
+describe("the entries behind a number", () => {
+  const MIN = 60_000;
+  const one = (id: string, start: number, end: number, more: object = {}) => ({ id, day: 0, key: "app", branch: "main", start: start * MIN, end: end * MIN, ...more });
+
+  it("say once what they share, and a lone one says it all itself", () => {
+    expect(sharedBy([one("a", 0, 5)])).toEqual([]);
+    expect(sharedBy([one("a", 0, 5), one("b", 9, 12, { branch: "fix", toAccept: true })])).toEqual(["personId", "key", "agent", "projectId", "taskId", "workTypeId"]);
+  });
+
+  it("read as one stretch when they touch and say the same, and still add up", () => {
+    const list = [one("a", 0, 5), { ...one("b", 5, 9), start: 5 * MIN + 1 }, one("c", 9, 12, { branch: "fix" }), one("d", 14, 20, { branch: "fix" }), one("e", 20, 25, { branch: "fix", day: 1 })];
+    const stretches = stretchesOf(list);
+    expect(stretches.map(({ entries }) => entries.map(({ id }) => id).join(""))).toEqual(["ab", "c", "d", "e"]);
+    expect(stretches[0]).toMatchObject({ start: 0, end: 9 * MIN, time: 9 * MIN - 1 });
+    expect(stretches.reduce((sum, { time }) => sum + time, 0)).toBe(list.reduce((sum, { start, end }) => sum + end - start, 0));
+    expect(stretchesOf(list, false)).toHaveLength(5);
+  });
+
+  it("never join the time of two people, or of a person and an agent", () => {
+    expect(stretchesOf([one("a", 0, 5, { personId: "me" }), one("b", 5, 9, { personId: "sam" }), one("c", 9, 12, { personId: "sam", agent: "claude" })])).toHaveLength(3);
   });
 });

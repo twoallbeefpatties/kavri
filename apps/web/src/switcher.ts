@@ -1,4 +1,5 @@
 import { shortKey, type Item, type Timer, type WorkContext } from "@kavri/core";
+import type { IconName } from "./icons.js";
 import { mayOpen, PAGE_IDS, PAGES } from "./look.js";
 import { switchesOf } from "./phone.js";
 import { keyFrom } from "./week.js";
@@ -62,6 +63,14 @@ export function choicesOf({ catalog, permissions, known, running, items, me, sec
     ...live(catalog.clients).map(({ id, name }) => page(`clients/${id}`, name, "Client")),
     ...sections.map(([id, name]) => page(`settings/${id}`, name, "Settings")),
   ];
+}
+
+/** What a choice is, at a glance. A page has its own icon, and one thing on a page has the icon of that page. */
+export function iconOf({ act }: Choice): IconName {
+  if (act === "add" || act === "stop") return act;
+  if ("start" in act) return "play";
+  const place = act.open.split("/")[0]!;
+  return place === "settings" || place === "profile" ? place : (PAGE_IDS.find((id) => id === place) ?? "timesheet");
 }
 
 /** Without any words, what the person probably does next comes before the pages. Every word has to be in the name or the kind. Names that start with what was typed come first. */

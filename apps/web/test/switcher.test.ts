@@ -1,6 +1,6 @@
 import type { Item, Timer } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { choicesOf, search, type Around } from "../src/switcher.js";
+import { choicesOf, iconOf, search, type Around } from "../src/switcher.js";
 import { NOTHING, type Task } from "../src/work.js";
 
 const task = (id: string, name: string, more: Partial<Task> = {}): Task => ({ id, key: `BOOK-${id}`, name, projectId: "p", personId: null, column: "todo", issue: null, archived: false, ...more });
@@ -45,5 +45,11 @@ describe("the quick switcher", () => {
   it("stops a timer only while one runs", () => {
     expect(names("stop")).toEqual(["Start timer: stop"]);
     expect(names("", { running: timer("Client call") })[0]).toBe("Client call: Stop timer");
+  });
+
+  it("gives each choice the icon of what it opens or does", () => {
+    const icon = (typed: string, more: Partial<Around> = {}) => iconOf(search(choicesOf({ ...around, ...more }), typed, known)[0]!);
+    expect([icon("reports"), icon("add time"), icon("start rem"), icon("project booking"), icon("import")]).toEqual(["reports", "add", "play", "projects", "settings"]);
+    expect(icon("", { running: timer("Client call") })).toBe("stop");
   });
 });

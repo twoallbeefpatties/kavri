@@ -168,6 +168,13 @@ export const weekRange = (monday: string): Range => ({
   end: dayOf(addDays(monday, 7)).getTime(),
 });
 
+/** The seven days of that week, each from local midnight to local midnight. */
+export const daysIn = (monday: string): Range[] =>
+  Array.from({ length: 7 }, (_, index) => ({
+    start: dayOf(addDays(monday, index)).getTime(),
+    end: dayOf(addDays(monday, index + 1)).getTime(),
+  }));
+
 /** Hours a person still has free in a week. */
 export function freeHours(weeklyHours: number, planned: number): number {
   return Math.round((weeklyHours - planned) * 10) / 10;

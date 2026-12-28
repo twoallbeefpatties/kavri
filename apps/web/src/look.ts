@@ -53,7 +53,7 @@ export interface Look {
   theme: Theme;
   /** Main buttons, as #rrggbb. */
   button: string;
-  /** The timer, the selected view, and the tint of the sidebar, as #rrggbb. */
+  /** The timer, the selected view, and what is chosen in the sidebar, as #rrggbb. */
   highlight: string;
   order: PageId[];
   hidden: PageId[];
@@ -181,7 +181,7 @@ const BLACK = "#000000";
  * harder one in each theme: `--page` when light, `--surface` when dark. Keep them the same as in style.css.
  */
 export const LIGHT_PAGE = "#f6f7f6";
-export const DARK_PAGE = "#1c1f1d";
+export const DARK_PAGE = "#1a1b1b";
 
 /** White or black, whichever can be read on this color. White wins when both can. */
 export function textOn(color: string): string {

@@ -405,6 +405,8 @@ test("dashboards and reviews open the entries behind a number, and nobody else's
   await expect(sams).toHaveCount(1);
   await expect(sams).toContainText("9:00 AM");
   await expect(sams.locator(".drill-when a")).toHaveCount(0);
+  // The list has half the page, and a name still fits on one line.
+  expect((await sams.locator(".drill-what").boundingBox())!.height).toBeLessThan(30);
   await expect(items.filter({ hasText: "6:00 PM" }).locator(".drill-when a")).toHaveCount(1);
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/dashboard.png`, fullPage: true });
 
@@ -427,6 +429,10 @@ test.describe("on a phone", () => {
       await expect(page.getByRole("list", { name: `Entries of ${name}` }).getByRole("listitem")).toHaveCount(3);
       const { wide, room } = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, room: document.documentElement.clientWidth }));
       expect(wide).toBeLessThanOrEqual(room);
+      if (hash === "dashboards") {
+        const people = page.locator("section", { has: page.getByRole("heading", { name: "By person" }) }).locator(".scroll");
+        expect(await people.evaluate((table) => table.scrollWidth - table.clientWidth)).toBe(0);
+      }
       // What it is for has the whole width, and how long it took is not off the side.
       const [what, time] = await Promise.all([".drill-what", ".drill-time"].map((part) => page.locator(part).first().boundingBox()));
       expect(what!.width).toBeGreaterThan(200);

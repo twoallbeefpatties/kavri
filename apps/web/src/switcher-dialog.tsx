@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "./icons.js";
 import type { Item, Timer, WorkContext } from "@kavri/core";
 import { sectionsFor } from "./settings.js";
 import { useShared } from "./shared.js";
-import { choicesOf, search, type Choice } from "./switcher.js";
+import { choicesOf, iconOf, search, type Choice } from "./switcher.js";
 
 interface Actions {
   running: Timer | undefined;
@@ -13,19 +14,18 @@ interface Actions {
 }
 
 /** Opens with Ctrl+K, or Command+K on a Mac, from anywhere in the app. */
-export function Switcher(props: Actions) {
-  const [open, setOpen] = useState(false);
+export function Switcher({ open, onOpen, ...props }: Actions & { open: boolean; onOpen: (open: boolean) => void }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "k" || event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
       // Another dialog can hold changes that are not saved.
-      if (!document.querySelector("dialog[open]:not(.switcher)")) setOpen((now) => !now);
+      if (!document.querySelector("dialog[open]:not(.switcher)")) onOpen(!open);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  return open ? <SwitcherDialog {...props} onClose={() => setOpen(false)} /> : null;
+  }, [open, onOpen]);
+  return open ? <SwitcherDialog {...props} onClose={() => onOpen(false)} /> : null;
 }
 
 function SwitcherDialog({ running, items, onAdd, onStop, onStart, onClose }: Actions & { onClose: () => void }) {
@@ -58,36 +58,42 @@ function SwitcherDialog({ running, items, onAdd, onStop, onStart, onClose }: Act
 
   return (
     <dialog ref={dialog} className="switcher" aria-label="Quick switcher" onClose={onClose} onClick={(event) => event.target === dialog.current && dialog.current?.close()}>
-      <input
-        role="combobox"
-        aria-label="Go to a page, or start a timer"
-        aria-expanded="true"
-        aria-controls="switcher-list"
-        aria-activedescendant={found[chosen] && `switcher-${chosen}`}
-        placeholder="Go to a page, or start a timer"
-        maxLength={500}
-        autoComplete="off"
-        autoFocus
-        value={typed}
-        onChange={(event) => {
-          setTyped(event.target.value);
-          setAt(0);
-        }}
-        onKeyDown={(event) => {
-          // Enter also ends a word in some keyboards, such as Japanese ones.
-          if (event.nativeEvent.isComposing || found.length === 0) return;
-          if (event.key === "ArrowDown") setAt((chosen + 1) % found.length);
-          else if (event.key === "ArrowUp") setAt((chosen - 1 + found.length) % found.length);
-          else if (event.key === "Enter") choose(found[chosen]!);
-          else return;
-          event.preventDefault();
-        }}
-      />
+      <div className="switcher-field">
+        <Icon name="search" />
+        <input
+          role="combobox"
+          aria-label="Go to a page, or start a timer"
+          aria-expanded="true"
+          aria-controls="switcher-list"
+          aria-activedescendant={found[chosen] && `switcher-${chosen}`}
+          placeholder="Go to a page, or start a timer"
+          maxLength={500}
+          autoComplete="off"
+          autoFocus
+          value={typed}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            setAt(0);
+          }}
+          onKeyDown={(event) => {
+            // Enter also ends a word in some keyboards, such as Japanese ones.
+            if (event.nativeEvent.isComposing || found.length === 0) return;
+            if (event.key === "ArrowDown") setAt((chosen + 1) % found.length);
+            else if (event.key === "ArrowUp") setAt((chosen - 1 + found.length) % found.length);
+            else if (event.key === "Enter") choose(found[chosen]!);
+            else return;
+            event.preventDefault();
+          }}
+        />
+        <kbd aria-hidden="true">Esc</kbd>
+      </div>
       <ul ref={list} id="switcher-list" role="listbox" aria-label="Choices">
         {found.map((choice, index) => (
           <li key={choice.id} id={`switcher-${index}`} role="option" aria-selected={index === chosen} onClick={() => choose(choice)}>
-            <span>{choice.name}</span>
+            <Icon name={iconOf(choice)} />
+            <span className="choice">{choice.name}</span>
             <span className="sub">{choice.kind}</span>
+            {index === chosen && <Icon name="enter" />}
           </li>
         ))}
       </ul>

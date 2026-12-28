@@ -22,7 +22,7 @@ import type { ProjectReview } from "./work.js";
 import { gapChoices, joins, linesOf, openMeetings, type Line, type OpenMeeting } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
 import { LinkText } from "./links.js";
-import { useLoad, useShared } from "./shared.js";
+import { Empty, useLoad, useShared } from "./shared.js";
 import { Elapsed, PlayIcon, StopIcon } from "./timer.js";
 
 export interface DayListProps {
@@ -211,7 +211,7 @@ export function DayList(props: DayListProps) {
           GitHub could not be asked for merged pull requests. Check it in <a href="#settings/github">Settings</a>.
         </p>
       )}
-      {mine.length + myNotes.length + commits.length + pulls.length + live.length === 0 && <p className="empty">You have no time on this day.</p>}
+      {mine.length + myNotes.length + commits.length + pulls.length + live.length === 0 && <Empty>You have no time on this day.</Empty>}
       {mine.length + live.length > 0 && (
         <p className="day-total">
           Day total <strong>{formatDuration(total([...mine, ...live], day))}</strong>

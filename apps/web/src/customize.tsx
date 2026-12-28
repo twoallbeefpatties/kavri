@@ -23,7 +23,7 @@ export function Appearance({ look, onChange }: LookProps) {
       <ColorChoice name="Buttons" value={look.button} onChange={(button) => onChange({ button })} />
       <ColorChoice
         name="Highlights"
-        hint="The timer, the sidebar, and whatever is selected."
+        hint="The timer, the charts, and whatever is selected."
         value={look.highlight}
         onChange={(highlight) => onChange({ highlight })}
       />

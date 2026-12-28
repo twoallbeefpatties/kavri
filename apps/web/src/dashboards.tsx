@@ -3,9 +3,9 @@ import { useWhoseTime } from "./clients.js";
 import { DrillRow } from "./drill.js";
 import { fullDate } from "./format.js";
 import { listedIn } from "./report.js";
-import { Figure, Meter, Missing, PageHead, Table, To, useLoad, useRemembered, useShared, useTime } from "./shared.js";
+import { DayBars, Empty, Figure, Meter, Missing, PageHead, PersonLink, Table, To, useLoad, useRemembered, useShared, useTime, ProjectLink } from "./shared.js";
 import { TaskTable } from "./tasks.js";
-import { addDays, find, mondayText, nameOf, timeBy, timeIn, weekRange, type SharedEntry } from "./work.js";
+import { addDays, daysIn, find, mondayText, nameOf, timeBy, timeIn, weekRange, type SharedEntry } from "./work.js";
 
 const HOUR = 3_600_000;
 
@@ -64,13 +64,15 @@ function Overview() {
     <>
       <PageHead title="Dashboards" hint={whose}>{stepper}</PageHead>
       <div className="card figures">
-        <Figure name="Accepted time" value={formatDuration(total)} />
+        <Figure name="Accepted time" value={formatDuration(total)}>
+          {total > 0 && <DayBars days={daysIn(monday).map((day) => ({ day: day.start, accepted: timeIn(entries, day) }))} />}
+        </Figure>
         <Figure name="Your own" value={`${formatDuration(own)} of ${ownHours}h`} />
         <Figure name="Share of your week" value={ownHours ? `${Math.round((own / (ownHours * HOUR)) * 100)}%` : "–"} />
         <Figure name="Projects with time" value={String(projects.filter(({ key }) => key).length)} />
       </div>
       {total === 0 ? (
-        <p className="empty">There is no accepted time in this week.</p>
+        <Empty>There is no accepted time in this week.</Empty>
       ) : (
         <div className="two-up">
           <Shares title="By project" none="No project" to="projects" list={catalog.projects} entries={entries} range={range} keyOf={(entry) => entry.projectId} />
@@ -102,7 +104,7 @@ function Overview() {
                       key={id}
                       id={`person ${id}`}
                       name={name}
-                      title={<To to={`dashboards/${id}`}>{name}</To>}
+                      title={<PersonLink id={id} />}
                       entries={listedIn(entries.filter((entry) => entry.personId === id), range)}
                       columns={3}
                     >
@@ -190,7 +192,9 @@ function Person({ id }: { id: string }) {
       {person && (
         <>
           <div className="card figures">
-            <Figure name="Accepted time" value={formatDuration(timeIn(own, range))} />
+            <Figure name="Accepted time" value={formatDuration(timeIn(own, range))}>
+              {own.length > 0 && <DayBars days={daysIn(monday).map((day) => ({ day: day.start, accepted: timeIn(own, day) }))} />}
+            </Figure>
             <Figure name="Planned" value={`${planned.reduce((sum, plan) => sum + plan.hours, 0)}h of ${person.weeklyHours}h`} />
           </div>
         </>
@@ -209,7 +213,7 @@ function Person({ id }: { id: string }) {
                   key={project.id}
                   id={project.id}
                   name={project.name}
-                  title={<To to={`projects/${project.id}`}>{project.name}</To>}
+                  title={<ProjectLink project={project} />}
                   entries={listedIn(own.filter((entry) => entry.projectId === project.id), range)}
                   columns={3}
                 >

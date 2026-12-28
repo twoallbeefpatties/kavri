@@ -10,7 +10,10 @@ export const dateAndClock = new Intl.DateTimeFormat(undefined, {
 export const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 export const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 export const weekdayDate = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+export const monthName = new Intl.DateTimeFormat(undefined, { month: "short" });
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+/** One letter, for under a bar. */
+export const narrowDay = new Intl.DateTimeFormat(undefined, { weekday: "narrow" });
 /** Intl puts these two the other way round in American English. */
 export const shortDay = (at: number) => `${weekday.format(at)} ${new Date(at).getDate()}`;
 export const hourLabel = new Intl.DateTimeFormat(undefined, { hour: "numeric" });

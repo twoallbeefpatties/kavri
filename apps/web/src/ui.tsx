@@ -59,38 +59,14 @@ export function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, cl
 const LEAVE_MS = 150;
 const GAP = 8;
 
-/**
- * Help that stays out of the way: a small button that shows a few words. It opens under the pointer, with the
- * keyboard, and on a tap, and a click keeps it open. Never put a warning in one, or anything a person has to know
- * before they act, since many will not open it. Place it beside a label or a heading, never inside, or its name
- * becomes part of theirs.
- */
-export function Hint({ about, children }: { about: string; children: ReactNode }) {
-  const id = useId();
-  const box = useRef<HTMLSpanElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const tip = useRef<HTMLSpanElement>(null);
-  const [open, setOpen] = useState(false);
-  const kept = useRef(false);
-  const leaving = useRef<number>(undefined);
-  const show = (keep: boolean) => {
-    clearTimeout(leaving.current);
-    kept.current ||= keep;
-    setOpen(true);
-  };
-  const hide = useCallback(() => {
-    clearTimeout(leaving.current);
-    kept.current = false;
-    setOpen(false);
-  }, []);
-  useEffect(() => () => clearTimeout(leaving.current), []);
-
+/** Shows a popover beside something while `open`, and closes it on Escape, on scrolling, and on a click elsewhere. */
+function useBeside(open: boolean, box: RefObject<HTMLElement | null>, anchor: RefObject<HTMLElement | null>, tip: RefObject<HTMLElement | null>, hide: () => void) {
   useLayoutEffect(() => {
     const shown = tip.current;
-    if (!open || !shown || !button.current) return;
+    if (!open || !shown || !anchor.current) return;
     // The browser draws a popover above everything, so no dialog or scrolling table can cut it off.
     shown.showPopover();
-    const at = button.current.getBoundingClientRect();
+    const at = anchor.current.getBoundingClientRect();
     const { width, height } = shown.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;
     const below = at.bottom + GAP;
@@ -119,7 +95,36 @@ export function Hint({ about, children }: { about: string; children: ReactNode }
       window.removeEventListener("resize", hide);
       if (shown.isConnected) shown.hidePopover();
     };
-  }, [open, hide]);
+  }, [open, box, anchor, tip, hide]);
+}
+
+/**
+ * Help that stays out of the way: a small button that shows a few words. It opens under the pointer, with the
+ * keyboard, and on a tap, and a click keeps it open. Never put a warning in one, or anything a person has to know
+ * before they act, since many will not open it. Place it beside a label or a heading, never inside, or its name
+ * becomes part of theirs.
+ */
+export function Hint({ about, children }: { about: string; children: ReactNode }) {
+  const id = useId();
+  const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const kept = useRef(false);
+  const leaving = useRef<number>(undefined);
+  const show = (keep: boolean) => {
+    clearTimeout(leaving.current);
+    kept.current ||= keep;
+    setOpen(true);
+  };
+  const hide = useCallback(() => {
+    clearTimeout(leaving.current);
+    kept.current = false;
+    setOpen(false);
+  }, []);
+  useEffect(() => () => clearTimeout(leaving.current), []);
+
+  useBeside(open, box, button, tip, hide);
 
   return (
     <span
@@ -147,6 +152,49 @@ export function Hint({ about, children }: { about: string; children: ReactNode }
       <span ref={tip} id={id} role="tooltip" popover="manual" className="tip">
         {children}
       </span>
+    </span>
+  );
+}
+
+/** Long enough that a pointer on its way elsewhere opens nothing. */
+const REST_MS = 400;
+
+/**
+ * More about a link, once the pointer rests on it or the keyboard is there. Touch goes straight to the page, so never
+ * put anything here that the page does not have, and only what this person may see.
+ */
+export function HoverCard({ card, children }: { card: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const box = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const waiting = useRef<number>(undefined);
+  const after = (ms: number, next: boolean) => {
+    clearTimeout(waiting.current);
+    waiting.current = window.setTimeout(() => setOpen(next), ms);
+  };
+  const hide = useCallback(() => {
+    clearTimeout(waiting.current);
+    setOpen(false);
+  }, []);
+  useEffect(() => () => clearTimeout(waiting.current), []);
+  useBeside(open, box, box, tip, hide);
+  return (
+    <span
+      ref={box}
+      aria-describedby={open ? id : undefined}
+      onPointerEnter={(event) => event.pointerType === "mouse" && after(REST_MS, true)}
+      onPointerLeave={(event) => event.pointerType === "mouse" && after(LEAVE_MS, false)}
+      onFocus={(event) => event.target.matches(":focus-visible") && after(REST_MS, true)}
+      onBlur={hide}
+      onClick={hide}
+    >
+      {children}
+      {open && (
+        <span ref={tip} id={id} role="tooltip" popover="manual" className="hover-card">
+          {card}
+        </span>
+      )}
     </span>
   );
 }

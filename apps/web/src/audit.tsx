@@ -3,7 +3,7 @@ import type { AuditEvent } from "./api.js";
 import { AREAS, changeText, sayEvent, timeText } from "./audit-text.js";
 import { dayOf, shiftDay } from "./day.js";
 import { dateText, fullDate } from "./format.js";
-import { PageHead, useLoad, useRemembered, useShared } from "./shared.js";
+import { Empty, Loading, PageHead, useLoad, useRemembered, useShared } from "./shared.js";
 
 const NO_FILTER = { from: "", to: "", person: "", area: "", text: "" };
 type Filter = typeof NO_FILTER;
@@ -121,8 +121,8 @@ export function AuditPage({ item }: { item: string }) {
       </div>
       {filtered && <p className="muted footnote">An export has only what this filter leaves.</p>}
       {wrong && <p className="problem">The last day is before the first.</p>}
-      {!shown && <p className="muted">Loading…</p>}
-      {shown?.events.length === 0 && <p className="empty">{filtered ? "Nothing matches." : "Nothing has been noted yet."}</p>}
+      {!shown && <Loading />}
+      {shown?.events.length === 0 && <Empty>{filtered ? "Nothing matches." : "Nothing has been noted yet."}</Empty>}
       <div className={loaded ? undefined : "stale"} aria-busy={!loaded}>
         {[...days].map(([day, events]) => (
           <section key={day}>

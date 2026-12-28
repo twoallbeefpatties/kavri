@@ -4,7 +4,7 @@ import { newId } from "./api.js";
 import { timesOf } from "./format.js";
 import { Icon } from "./icons.js";
 import { switchesOf } from "./phone.js";
-import { useChange, useShared } from "./shared.js";
+import { Loading, useChange, useShared } from "./shared.js";
 import { Elapsed, PlayIcon, StopIcon } from "./timer.js";
 import { Dialog, Problem } from "./ui.js";
 import { keyFrom, overlapping } from "./week.js";
@@ -59,7 +59,7 @@ export function PhoneScreen(props: {
       </header>
       <main>
         {props.alert}
-        {!props.loaded && !props.alert && <p className="muted">Loading…</p>}
+        {!props.loaded && !props.alert && <Loading />}
         {props.loaded && (
           <>
             <section className={running ? "phone-timer running" : "phone-timer"}>

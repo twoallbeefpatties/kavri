@@ -110,6 +110,44 @@ export const listedIn = (entries: readonly SharedEntry[], range: Range): Listed[
     .flatMap((entry) => daysIn(entry, range).map((piece) => ({ id: entry.id, key: entry.key, personId: entry.personId, ...linksOf(entry), ...piece })))
     .sort(byStart);
 
+/** What an entry says besides its time. */
+export const FACTS = ["personId", "key", "branch", "agent", "projectId", "taskId", "workTypeId", "toAccept"] as const;
+export type Fact = (typeof FACTS)[number];
+
+/** What all of these have in common, so a list can say it once. A lone entry shares nothing. */
+export const sharedBy = (entries: readonly Listed[]): Fact[] =>
+  entries.length < 2 ? [] : FACTS.filter((fact) => entries.every((entry) => entry[fact] === entries[0]![fact]));
+
+export interface Stretch {
+  entries: Listed[];
+  day: number;
+  start: number;
+  end: number;
+  /** The time of its entries, not from its start to its end, so it adds up to the same total. */
+  time: number;
+}
+
+/** Breaks shorter than this do not show in times without seconds. */
+const TOUCHING_MS = 60_000;
+
+/** Entries on one day that follow each other and say the same, read as one. With `join` off, each stands alone. */
+export function stretchesOf(entries: readonly Listed[], join = true): Stretch[] {
+  const stretches: Stretch[] = [];
+  for (const entry of entries) {
+    const last = stretches.at(-1);
+    const before = last?.entries.at(-1);
+    const gap = before ? entry.start - before.end : 0;
+    if (join && last && before && entry.day === last.day && gap >= 0 && gap < TOUCHING_MS && FACTS.every((fact) => entry[fact] === before[fact])) {
+      last.entries.push(entry);
+      last.end = entry.end;
+      last.time += entry.end - entry.start;
+    } else {
+      stretches.push({ entries: [entry], day: entry.day, start: entry.start, end: entry.end, time: entry.end - entry.start });
+    }
+  }
+  return stretches;
+}
+
 export interface Sum {
   accepted: number;
   toReview: number;

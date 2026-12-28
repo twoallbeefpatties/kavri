@@ -1,10 +1,12 @@
-import type { Range, WorkContext } from "@kavri/core";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { formatDuration, shortKey, type Range, type WorkContext } from "@kavri/core";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Api, Me } from "./api.js";
 import { shiftDay } from "./day.js";
-import { Heading, useAction } from "./ui.js";
+import { initialsOf, monthName, narrowDay, shortDay, weekdayDate } from "./format.js";
+import { Icon } from "./icons.js";
+import { Heading, HoverCard, useAction } from "./ui.js";
 import { ownTime } from "./week.js";
-import type { Catalog, SharedEntry } from "./work.js";
+import { COLUMNS, nameOf, type Catalog, type Project, type SharedEntry, type Task } from "./work.js";
 
 /** What every page can use. */
 export interface Shared {
@@ -123,10 +125,69 @@ export const To = ({ to, children }: { to: string; children: ReactNode }) => (
   </a>
 );
 
+/** Stands in for a picture. The name is always beside it, so screen readers skip it. */
+export const Face = ({ name }: { name: string }) => (
+  <span className="avatar small" aria-hidden="true">
+    {initialsOf(name)}
+  </span>
+);
+
 /** A person's name, which opens their page. */
 export function PersonLink({ id }: { id: string | null | undefined }) {
-  const person = useShared().catalog.people.find((one) => one.id === id);
-  return person ? <To to={`dashboards/${person.id}`}>{person.name}</To> : <>Nobody yet</>;
+  const { catalog } = useShared();
+  const person = catalog.people.find((one) => one.id === id);
+  if (!person) return <span className="muted">Nobody yet</span>;
+  return (
+    <span className="person">
+      <Face name={person.name} />
+      <HoverCard
+        card={
+          <>
+            <strong>{person.name}</strong>
+            <OpenTasks tasks={catalog.tasks.filter((task) => task.personId === person.id)} />
+          </>
+        }
+      >
+        <To to={`dashboards/${person.id}`}>{person.name}</To>
+      </HoverCard>
+    </span>
+  );
+}
+
+const SOME_TASKS = 3;
+
+/** The first few tasks that are not done, for a hover card. */
+function OpenTasks({ tasks }: { tasks: readonly Task[] }) {
+  const open = tasks.filter((task) => !task.archived && task.column !== "done");
+  return (
+    <>
+      <span className="sub">{open.length === 0 ? "No open tasks" : open.length === 1 ? "1 open task" : `${open.length} open tasks`}</span>
+      {open.slice(0, SOME_TASKS).map((task) => (
+        <span key={task.id} className="card-task">
+          <span>{task.name}</span> <span className="sub">{COLUMNS[task.column]}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** A project's name, which opens its page. */
+export function ProjectLink({ project }: { project: Project }) {
+  const { catalog } = useShared();
+  const about = [nameOf(catalog.clients, project.clientId), project.repos.map(shortKey).join(", ")].filter(Boolean).join(" · ");
+  return (
+    <HoverCard
+      card={
+        <>
+          <strong>{project.name}</strong>
+          {about && <span className="sub">{about}</span>}
+          <OpenTasks tasks={catalog.tasks.filter((task) => task.projectId === project.id)} />
+        </>
+      }
+    >
+      <To to={`projects/${project.id}`}>{project.name}</To>
+    </HoverCard>
+  );
 }
 
 /** `text` names the columns that hold words, counted from 1. They line up on the left, and numbers on the right. */
@@ -170,11 +231,116 @@ export function Meter({ part }: { part: number }) {
   );
 }
 
-export const Figure = ({ name, value }: { name: string; value: string }) => (
-  <div>
-    <p>{name}</p>
-    <p className="big">{value}</p>
+/** `children` go beside the number, such as the days it is made of. */
+export const Figure = ({ name, value, children }: { name: string; value: string; children?: ReactNode }) => (
+  <div className={children ? "with-chart" : undefined}>
+    <div>
+      <p>{name}</p>
+      <p className="big">{value}</p>
+    </div>
+    {children}
   </div>
+);
+
+export interface DayTime {
+  /** The start of the day. */
+  day: number;
+  accepted: number;
+  toAccept?: number;
+}
+
+/** A bar for each day of a week. Time to accept lies on top, in the lighter color that Reports gives it. */
+export function DayBars({ days }: { days: readonly DayTime[] }) {
+  const most = Math.max(1, ...days.map(({ accepted, toAccept = 0 }) => accepted + toAccept));
+  const textOf = ({ day, accepted, toAccept = 0 }: DayTime) =>
+    `${shortDay(day)}: ${formatDuration(accepted + toAccept)}${toAccept > 0 ? `, ${formatDuration(toAccept)} of it to accept` : ""}`;
+  return (
+    <div className={days.length > 7 ? "day-bars many" : "day-bars"} role="img" aria-label={days.map(textOf).join("; ")}>
+      {days.map((one) => (
+        <span key={one.day} title={textOf(one)}>
+          <span className="tower">
+            {(one.toAccept ?? 0) > 0 && <span className="to-do" style={{ height: `${(one.toAccept! / most) * 100}%` }} />}
+            {one.accepted > 0 && <span className="accepted" style={{ height: `${(one.accepted / most) * 100}%` }} />}
+          </span>
+          {days.length <= 7 ? narrowDay.format(one.day) : new Date(one.day).getDate() % 7 === 1 && <span className="date">{new Date(one.day).getDate()}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The most days that get a bar each. More of them are squares. */
+export const MOST_BARS = 45;
+const LEVELS = 4;
+
+/** Every day of a longer time: bars for about a month, and a square for each day beyond that, a week in each column. */
+export function DayMap({ days, firstDay }: { days: readonly DayTime[]; firstDay: number }) {
+  const timeOf = ({ accepted, toAccept = 0 }: DayTime) => accepted + toAccept;
+  const busiest = days.reduce((top, one) => (timeOf(one) > timeOf(top) ? one : top), days[0]!);
+  const most = Math.max(1, timeOf(busiest));
+  const about = `${days.filter((one) => timeOf(one) > 0).length} days with time. The most is ${formatDuration(timeOf(busiest))} on ${weekdayDate.format(busiest.day)}.`;
+  if (days.length <= MOST_BARS) return <DayBars days={days} />;
+  // The first column can start in the middle of a week, so its days keep their place.
+  const before = (new Date(days[0]!.day).getDay() - firstDay + 7) % 7;
+  return (
+    <div className="scroll">
+      <div className="day-map" role="img" aria-label={about}>
+        {days.map((one, index) => {
+          const place = index + before;
+          const time = timeOf(one);
+          const date = new Date(one.day);
+          return (
+            <Fragment key={one.day}>
+              {(index === 0 ? date.getDate() <= 15 : date.getDate() === 1) && (
+                <span className="month" style={{ gridColumn: `${Math.floor(place / 7) + 1} / span 4` }}>
+                  {monthName.format(date)}
+                </span>
+              )}
+              <span
+                className={`level-${time > 0 ? Math.ceil((time / most) * LEVELS) : 0}`}
+                style={{ gridColumn: Math.floor(place / 7) + 1, gridRow: (place % 7) + 2 }}
+                title={`${weekdayDate.format(date)}: ${formatDuration(time)}`}
+              />
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The shape of what is coming. It shows only after a moment, so a fast answer never flashes. */
+export const Loading = () => (
+  <div className="loading">
+    <span className="unseen">Loading…</span>
+    <span className="bone short" />
+    <span className="bone" />
+    <span className="bone" />
+    <span className="bone" />
+  </div>
+);
+
+/** Nothing to show, and why. */
+export const Empty = ({ children }: { children: ReactNode }) => (
+  <div className="empty">
+    <Icon name="empty" />
+    <p>{children}</p>
+  </div>
+);
+
+/** What there is to know about one thing, each with its name above it. What is empty is left out. */
+export const Facts = ({ facts }: { facts: readonly (readonly [name: string, value: ReactNode])[] }) => (
+  <dl className="card facts">
+    {facts.map(
+      ([name, value]) =>
+        value && (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ),
+    )}
+  </dl>
 );
 
 /** The heading of a page, or of one thing on it with the way back. `hint` says what the page is for. */
@@ -182,11 +348,15 @@ export function PageHead(props: { title: string; hint?: ReactNode; back?: [to: s
   const { title, hint, back, children } = props;
   return (
     <div className="page-head">
-      {hint ? <Heading level="h1" title={title} hint={hint} /> : <h1>{title}</h1>}
-      <div className="group">
-        {back && <To to={back[0]}>{back[1]}</To>}
-        {children}
+      <div>
+        {back && (
+          <p className="back">
+            <span aria-hidden="true">←</span> <To to={back[0]}>{back[1]}</To>
+          </p>
+        )}
+        {hint ? <Heading level="h1" title={title} hint={hint} /> : <h1>{title}</h1>}
       </div>
+      <div className="group">{children}</div>
     </div>
   );
 }

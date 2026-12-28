@@ -2,7 +2,7 @@ import { formatDuration, issueUrl, parseIssue, shortKey } from "@kavri/core";
 import { useRef, useState } from "react";
 import { dateText, initialsOf, shortDay } from "./format.js";
 import { Icon } from "./icons.js";
-import { DeleteButton, PageHead, PersonLink, recentDays, Table, To, useChange, useLoad, useShared } from "./shared.js";
+import { DeleteButton, PageHead, PersonLink, recentDays, Table, To, useChange, useLoad, useShared, ProjectLink } from "./shared.js";
 import { PlayIcon } from "./timer.js";
 import { Dialog, fieldsOf, Heading, Hint, messageOf, Problem } from "./ui.js";
 import {
@@ -25,6 +25,8 @@ function useTaskTimes() {
   return (id: string) => times.find((time) => time.taskId === id) ?? { person: 0, agent: 0 };
 }
 
+const BADGES: Record<Task["column"], string> = { todo: "", doing: "now-on", review: "waiting", done: "good" };
+
 export function TaskTable({ tasks }: { tasks: readonly Task[] }) {
   const timeOf = useTaskTimes();
   return (
@@ -37,7 +39,9 @@ export function TaskTable({ tasks }: { tasks: readonly Task[] }) {
               <To to={`tasks/${task.key}`}>{task.name}</To>
               <span className="sub">{task.key}</span>
             </th>
-            <td>{COLUMNS[task.column]}</td>
+            <td>
+              <span className={`badge ${BADGES[task.column]}`}>{COLUMNS[task.column]}</span>
+            </td>
             <td>
               <PersonLink id={task.personId} />
             </td>
@@ -310,7 +314,7 @@ function TaskDetails(props: { task: Task; project: Project | undefined; onEdit: 
           {task.archived && " (archived)"}
         </dd>
         <dt>Project</dt>
-        <dd>{project && <To to={`projects/${project.id}`}>{project.name}</To>}</dd>
+        <dd>{project && <ProjectLink project={project} />}</dd>
         {task.issue && (
           <>
             <dt>Issue</dt>

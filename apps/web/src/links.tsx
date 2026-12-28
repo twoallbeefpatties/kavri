@@ -1,6 +1,6 @@
 import type { Links } from "@kavri/core";
 import { Fragment, useState } from "react";
-import { To, useShared } from "./shared.js";
+import { To, useShared, ProjectLink } from "./shared.js";
 import { choicesOf, find } from "./work.js";
 
 /** What time is for, each part opening its own page. */
@@ -11,7 +11,7 @@ export function LinkText({ links }: { links: Links }) {
   const workType = find(catalog.workTypes, links.workTypeId);
   const parts = [
     task && <To to={`tasks/${task.key}`}>{`${task.key} ${task.name}`}</To>,
-    project && <To to={`projects/${project.id}`}>{project.name}</To>,
+    project && <ProjectLink project={project} />,
     workType?.name,
   ].filter(Boolean);
   return parts.map((part, index) => (

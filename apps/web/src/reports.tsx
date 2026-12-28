@@ -27,7 +27,7 @@ import {
 import { dayOf, shiftDay } from "./day.js";
 import { DrillRow, entryPlace, PickAll, Picking, withPicked } from "./drill.js";
 import { LinkText } from "./links.js";
-import { To, useRemembered, useShared } from "./shared.js";
+import { DayBars, DayMap, Empty, Loading, To, useRemembered, useShared } from "./shared.js";
 import { choicesOf } from "./work.js";
 import { liveItems } from "./week.js";
 
@@ -99,6 +99,16 @@ export function ReportsPage({ week = "" }: { week?: string }) {
   const picked = tab === "summary" ? [] : entriesIn(shown).filter(({ id }) => selected.has(id));
   const percent = sum.total ? Math.round((sum.accepted / sum.total) * 100) : 0;
   const isNow = now >= start && now < end;
+
+  /** Days without time too. */
+  const everyDay = () => {
+    const times = new Map(days.map(({ day, parts }) => [day, sumOf(parts)]));
+    const all = [];
+    for (let day = start; day < end; day = shiftDay(new Date(day), 1).getTime()) {
+      all.push({ day, accepted: times.get(day)?.accepted ?? 0, toAccept: times.get(day)?.toReview ?? 0 });
+    }
+    return all;
+  };
 
   function choose(next: Kind) {
     if (next === "custom") {
@@ -185,14 +195,21 @@ export function ReportsPage({ week = "" }: { week?: string }) {
           {mistake}
         </p>
       )}
-      {!review && !mistake && <p className="muted">Loading…</p>}
+      {!review && !mistake && <Loading />}
       {review && (
         <>
           <div className="card figures">
-            <div>
-              <p>{who === "agent" ? "Agent time" : "Total time"}</p>
-              <strong className="big">{formatDuration(sum.total)}</strong>
-              {who === "agent" && <p className="muted">Not part of your time</p>}
+            <div className={kind === "week" && sum.total > 0 ? "with-chart" : undefined}>
+              <div>
+                <p>{who === "agent" ? "Agent time" : "Total time"}</p>
+                <strong className="big">{formatDuration(sum.total)}</strong>
+                {who === "agent" && <p className="muted">Not part of your time</p>}
+              </div>
+              {kind === "week" && sum.total > 0 && (
+                <DayBars
+                  days={everyDay()}
+                />
+              )}
             </div>
             {sum.toReview > 0 && <div className="ring-and-key">
               <svg
@@ -246,6 +263,13 @@ export function ReportsPage({ week = "" }: { week?: string }) {
             )}
           </div>
 
+          {kind !== "week" && sum.total > 0 && (
+            <section className="card each-day">
+              <h2>Each day</h2>
+              <DayMap days={everyDay()} firstDay={firstDay} />
+            </section>
+          )}
+
           <div className="tabs" role="group" aria-label="Show time by">
             {(Object.keys(TABS) as Tab[]).map((name) => (
               <button key={name} aria-pressed={tab === name}
@@ -259,12 +283,12 @@ export function ReportsPage({ week = "" }: { week?: string }) {
             ))}
           </div>
           {parts.length === 0 ? (
-            <p className="empty">There is no time in these dates.</p>
+            <Empty>There is no time in these dates.</Empty>
           ) : tab === "detail" ? (
             <>
               <FilterBar filter={filter} onChange={setFilter} parts={shown} />
               {shown.length === 0 ? (
-                <p className="empty">No entry matches.</p>
+                <Empty>No entry matches.</Empty>
               ) : (
                 <Detail days={daysOf(shown)} selected={selected} onSelect={setSelected} />
               )}

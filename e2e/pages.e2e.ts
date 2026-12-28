@@ -134,6 +134,15 @@ test("the timer sits above the pages, its form opens over them, and Settings sta
   await expect(pages.locator(".page-group").last()).toHaveText(/Manage\s*Settings/);
 });
 
+test("the search in the sidebar opens the quick switcher", async ({ page, open }) => {
+  await open("timesheet");
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("combobox", { name: "Go to a page" }).fill("reports");
+  await page.getByRole("option", { name: "Reports" }).first().click();
+  await expect(page.locator("main h1")).toHaveText("Reports");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
 test("Ctrl+K opens pages, starts and stops a timer, and leaves an open form alone", async ({ page, open }) => {
   await open("timesheet");
   const box = page.getByRole("combobox", { name: "Go to a page" });
@@ -281,4 +290,71 @@ test.describe("on a touch screen", () => {
     await page.getByRole("heading", { level: 1 }).tap();
     await expect(words).toBeHidden();
   });
+});
+
+test("shows the days behind a week's total, and what each day was for", async ({ page, open }) => {
+  await open("dashboards");
+  // Monday's time on the strict project still has to be accepted, so only Reports has it.
+  await expect(page.getByRole("img", { name: /Mon 5: 2h 30m; Tue 6: 6h 00m; Wed 7: 0m/ })).toBeVisible();
+  await open("reports");
+  await expect(page.getByRole("img", { name: /Mon 5: 4h 00m, 1h 30m of it to accept; Tue 6: 6h 00m;/ })).toBeVisible();
+  await page.getByLabel("Period").selectOption("Month");
+  await expect(page.locator(".day-bars.many > span")).toHaveCount(31);
+  await page.getByLabel("Period").selectOption("Year");
+  await expect(page.getByRole("img", { name: "2 days with time. The most is 6h 00m on Tue, Jan 6." })).toBeVisible();
+  // One square for each day, and a name for each month.
+  await expect(page.locator(".day-map > span:not(.month)")).toHaveCount(365);
+  await expect(page.locator(".day-map .month")).toHaveCount(12);
+
+  await open(`timesheet/${MONDAY}`);
+  const monday = page.locator(".strip .days button").first();
+  await expect(monday.locator(".dot")).toHaveCount(2);
+  const [first, second] = await monday.locator(".dot").evaluateAll((dots) => dots.map((dot) => dot.getBoundingClientRect().top));
+  expect(first).toBe(second);
+});
+
+test("a name says more when the pointer rests on it, and Escape puts that away", async ({ page, open }) => {
+  await open("projects");
+  const card = page.getByRole("tooltip").filter({ hasText: "1 open task" });
+  await page.getByRole("link", { name: "Strict project" }).hover();
+  await page.clock.runFor(200);
+  await expect(card).toHaveCount(0);
+  await page.clock.runFor(300);
+  await expect(card).toContainText("Acme · acme/site");
+  await expect(card).toContainText("Reminder emails In progress");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await page.getByRole("link", { name: "Strict project" }).click();
+  await expect(page.locator("main h1")).toHaveText("Strict project");
+  await expect(page.locator(".hover-card")).toHaveCount(0);
+});
+
+test("words on time in the calendar can be read in every color", async ({ page, open }) => {
+  await open("timesheet");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const low = await page.locator(".column").first().evaluate((column) => {
+      const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const light = (color: string) => {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = [...pixel.getImageData(0, 0, 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+      };
+      const ratios = [];
+      for (let tone = 0; tone < 6; tone++)
+        for (const state of ["accepted", "draft", "live"]) {
+          const block = document.createElement("button");
+          block.className = `block tone-${tone} ${state}`;
+          block.style.transition = "none";
+          column.append(block);
+          const { color, backgroundColor } = getComputedStyle(block);
+          const [dark, bright] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
+          ratios.push((bright! + 0.05) / (dark! + 0.05));
+          block.remove();
+        }
+      return Math.min(...ratios);
+    });
+    expect(low).toBeGreaterThanOrEqual(4.5);
+  }
 });

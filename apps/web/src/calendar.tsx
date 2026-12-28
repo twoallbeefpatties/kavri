@@ -5,7 +5,7 @@ import { clock, hourLabel, shortDay, timesOf } from "./format.js";
 import { useShared } from "./shared.js";
 import { listedOf, partsOf } from "./report.js";
 import { find } from "./work.js";
-import { blocksOf, gridOf, hoursShown, isWeekend, type Block } from "./week.js";
+import { blocksOf, gridOf, hoursShown, isWeekend, overlapping, type Block } from "./week.js";
 
 const HOUR_PX = 56;
 const MINUTE = 60_000;
@@ -218,6 +218,14 @@ export function WeekTable({ days, items, live, tones, now, onOpenDay }: WeekProp
 
 export function DayStrip(props: WeekProps & { selected: number }) {
   const counted = [...props.items, ...props.live];
+  /** The colors of what was worked on, the same as in the list below. */
+  const tonesOn = (day: Range) => [
+    ...new Set(
+      overlapping(counted, day)
+        .filter((item) => item.status !== "deleted")
+        .map((item) => props.tones.get(item.context.key) ?? 0),
+    ),
+  ];
   const sum = props.days.reduce((time, day) => time + total(counted, day), 0);
   return (
     <div className="strip">
@@ -231,6 +239,11 @@ export function DayStrip(props: WeekProps & { selected: number }) {
           >
             <span>{shortDay(day.start)}</span>
             <span className="muted">{formatDuration(total(counted, day))}</span>
+            <span className="dots" aria-hidden="true">
+              {tonesOn(day).map((tone) => (
+                <span key={tone} className={`dot tone-${tone}`} />
+              ))}
+            </span>
           </button>
         ))}
       </div>

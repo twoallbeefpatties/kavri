@@ -4,6 +4,7 @@ import { decide, mergedEntry, planMerge, planSave } from "../src/day.js";
 import { csvOf, linkRowsOf, partsOf } from "../src/report.js";
 import {
   addDays,
+  daysIn,
   freeHours,
   labelFor,
   mondayText,
@@ -209,4 +210,15 @@ it("changes only the links it was asked to, and keeps task and project agreeing"
   expect(relink(links, { projectId: "" }, tasks)).toEqual({ workTypeId: "w" });
   expect(relink(links, { taskId: "" }, tasks)).toEqual({ projectId: "work", workTypeId: "w" });
   expect(relink({ projectId: "own" }, { taskId: "t" }, tasks)).toEqual({ projectId: "work", taskId: "t" });
+});
+
+describe("the days of a week", () => {
+  it("are seven, end to end, and fill it, also when the clocks change", () => {
+    for (const monday of ["2026-12-21", "2026-03-23", "2026-10-19"]) {
+      const days = daysIn(monday);
+      expect(days).toHaveLength(7);
+      expect({ start: days[0]!.start, end: days[6]!.end }).toEqual(weekRange(monday));
+      days.slice(1).forEach((day, index) => expect(day.start).toBe(days[index]!.end));
+    }
+  });
 });

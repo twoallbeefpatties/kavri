@@ -17,12 +17,20 @@ const PATHS = {
   collapse: "M3 4h14v12H3zM8 4v12M14 8l-2 2 2 2",
   expand: "M3 4h14v12H3zM8 4v12M12 8l2 2-2 2",
   star: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5L10 14.2l-4.5 2.4.9-5L2.8 8.1l5-.7z",
+  search: "M9 3a6 6 0 1 0 0 12A6 6 0 0 0 9 3zM13.4 13.4L17 17",
+  play: "M6 3.8l10 6.2-10 6.2z",
+  stop: "M5 5h10v10H5z",
+  profile: "M10 3.5a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM3.8 17c.5-3 3-4.6 6.2-4.6s5.7 1.6 6.2 4.6",
+  enter: "M16 5v5.500H5M8.5 7L5 10.500l3.5 3.5",
+  empty: "M3 11l2.5-6.500h9L17 11v5H3zM3 11h4l1 2h4l1-2h4",
   add: "M10 4v12M4 10h12",
   up: "M10 16V4M5 9l5-5 5 5",
   down: "M10 4v12M5 11l5 5 5-5",
 } satisfies Record<PageId, string> & Record<string, string>;
 
-export function Icon({ name, filled = false }: { name: keyof typeof PATHS; filled?: boolean }) {
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, filled = false }: { name: IconName; filled?: boolean }) {
   return (
     <svg aria-hidden="true" className="line-icon" width="17" height="17" viewBox="0 0 20 20">
       <path

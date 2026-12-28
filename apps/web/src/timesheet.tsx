@@ -53,7 +53,7 @@ import { ReportsPage } from "./reports.js";
 import { ReviewBars, ReviewPage } from "./review.js";
 import { onPhone, PhoneScreen, useSimple } from "./phone-screen.js";
 import { ProfilePage, SettingsPage } from "./settings.js";
-import { SharedProvider, type Shared } from "./shared.js";
+import { Loading, SharedProvider, type Shared } from "./shared.js";
 import { Reminders } from "./reminder-card.js";
 import { Sidebar } from "./sidebar.js";
 import { Switcher } from "./switcher-dialog.js";
@@ -136,6 +136,7 @@ export function TimesheetPage(props: {
   const [loaded, setLoaded] = useState<Loaded>();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [merging, setMerging] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [editing, setEditing] = useState<Editing>();
   const [splitting, setSplitting] = useState<Item>();
   const [noteEditing, setNoteEditing] = useState<Note>();
@@ -588,6 +589,7 @@ export function TimesheetPage(props: {
         place={place}
         look={look}
         permissions={me.permissions}
+        onSearch={() => setSwitching(true)}
         onCollapse={(collapsed) => onLook({ collapsed })}
         timer={
           <TimerPanel
@@ -606,7 +608,7 @@ export function TimesheetPage(props: {
 
       <main>
         {place !== "timesheet" && alert}
-        {place in pages && (loaded ? pages[place as keyof typeof pages] : !problem && <p className="muted">Loading…</p>)}
+        {place in pages && (loaded ? pages[place as keyof typeof pages] : !problem && <Loading />)}
         {place === "devices" && <DevicesPage api={api} now={now} release={me.release} onFail={fail} />}
         {place === "team" && <TeamPage key={item} item={item} />}
         {place === "settings" && <SettingsPage look={look} section={item} onChange={onLook} onMe={props.onMe} />}
@@ -683,7 +685,7 @@ export function TimesheetPage(props: {
             </div>
 
             {alert}
-            {!review && !problem && <p className="muted">Loading…</p>}
+            {!review && !problem && <Loading />}
             <div className={stale ? "stale" : undefined} inert={stale} aria-busy={stale}>
             <UpdateNotice />
             <QuietNotice />
@@ -810,7 +812,7 @@ export function TimesheetPage(props: {
       </div>
 
       <Reminders api={api} />
-      <Switcher running={loaded?.running} items={recentMine.filter((item) => item.status !== "deleted")} onAdd={addTime} onStop={stopTimer} onStart={startTimer} />
+      <Switcher open={switching} onOpen={setSwitching} running={loaded?.running} items={recentMine.filter((item) => item.status !== "deleted")} onAdd={addTime} onStop={stopTimer} onStart={startTimer} />
 
       {editing && (
         <TimeForm

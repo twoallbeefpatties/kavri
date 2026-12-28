@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { dayOf } from "./day.js";
 import { monthDay } from "./format.js";
-import { PageHead, PersonLink, Table, To, useChange, useLoad, useShared } from "./shared.js";
+import { PageHead, PersonLink, Table, To, useChange, useLoad, useShared, ProjectLink } from "./shared.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
 import { addDays, choicesOf, freeHours, mondayText, nameOf, type PersonHours, type Plan } from "./work.js";
 
@@ -70,7 +70,7 @@ export function ForecastPage() {
                 {projects.map((project) => (
                   <tr key={project.id} className="plan-row">
                     <th scope="row">
-                      <To to={`projects/${project.id}`}>{project.name}</To>
+                      <ProjectLink project={project} />
                     </th>
                     {weeks.map((week) => {
                       const hours = own.find((plan) => plan.projectId === project.id && plan.week === week)?.hours ?? 0;

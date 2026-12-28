@@ -2,9 +2,9 @@ import { formatDuration, shortKey } from "@kavri/core";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { dateText, timesOf, weekdayDate } from "./format.js";
 import { LinkText } from "./links.js";
-import type { Listed } from "./report.js";
+import { sharedBy, stretchesOf, type Fact, type Listed, type Stretch } from "./report.js";
 import { To, useRemembered, useShared } from "./shared.js";
-import { nameOf } from "./work.js";
+import { linksOf, nameOf } from "./work.js";
 
 /** A long period can have thousands. */
 const FIRST = 50;
@@ -89,7 +89,9 @@ export function DrillRow(props: { id: string; name: string; title: ReactNode; en
       {open && (
         <tr className="drill" id={list}>
           <td colSpan={columns}>
-            <Entries name={name} entries={entries} />
+            <div className="entries">
+              <Entries id={props.id} name={name} entries={entries} />
+            </div>
           </td>
         </tr>
       )}
@@ -97,14 +99,114 @@ export function DrillRow(props: { id: string; name: string; title: ReactNode; en
   );
 }
 
-function Entries({ name, entries }: { name: string; entries: readonly Listed[] }) {
+/** What an entry is for, without what the list or the row already says. */
+function useWhat() {
   const { catalog, me } = useShared();
+  return (entry: Listed, says: (fact: Fact) => boolean, known: readonly string[] = []): ReactNode => {
+    const { personId, key, branch, agent, projectId, taskId, workTypeId, toAccept } = entry;
+    const words = [
+      says("personId") && personId !== undefined && personId !== me.id && nameOf(catalog.people, personId),
+      says("key") && shortKey(key),
+      says("branch") && branch,
+      says("agent") && agent && `by ${agent}`,
+    ].filter((word): word is string => !!word && !known.includes(word));
+    const links = linksOf({
+      ...(says("projectId") && projectId && !known.includes(nameOf(catalog.projects, projectId)) && { projectId }),
+      ...(says("taskId") && taskId && { taskId }),
+      ...(says("workTypeId") && workTypeId && !known.includes(nameOf(catalog.workTypes, workTypeId)) && { workTypeId }),
+    });
+    const waits = says("toAccept") && toAccept;
+    const linked = Object.keys(links).length > 0;
+    if (words.length === 0 && !linked && !waits) return null;
+    return (
+      <>
+        {words.join(" · ")}
+        {words.length > 0 && linked && " · "}
+        <LinkText links={links} />
+        {waits && <span className="badge waiting">To accept</span>}
+      </>
+    );
+  };
+}
+
+function Entries({ id: row, name, entries }: { id: string; name: string; entries: readonly Listed[] }) {
+  const { me } = useShared();
   const [all, setAll] = useState(false);
-  const shown = all ? entries : entries.slice(0, FIRST);
+  const [opened, setOpened] = useRemembered<string[]>(`stretches ${row}`, []);
+  const what = useWhat();
   const picking = useContext(Picking);
   const ids = [...new Set(entries.flatMap(({ id, saved }) => (saved ? [id] : [])))];
+
+  const shared = sharedBy(entries);
+  const common = entries[0] && what(entries[0], (fact) => shared.includes(fact), name.split(", "));
+  // Where entries are selected, each needs its own box.
+  const stretches = stretchesOf(entries, !picking);
+  const shown = all ? stretches : stretches.slice(0, FIRST);
+  const dayTimes = new Map<number, number>();
+  for (const { day, time } of stretches) dayTimes.set(day, (dayTimes.get(day) ?? 0) + time);
+
+  const line = ({ entries: own, day, start, end, time }: Stretch, { heads = false, inside = false }) => {
+    const entry = own[0]!;
+    const key = `${entry.id}-${start}`;
+    const date = weekdayDate.format(day);
+    const when = timesOf({ start, end });
+    const others = entry.personId !== undefined && entry.personId !== me.id;
+    const about = what(entry, (fact) => !shared.includes(fact));
+    const isOpen = opened.includes(key);
+    const times = (
+      <>
+        {!heads && <span className="unseen">{date}, </span>}
+        {when}
+      </>
+    );
+    return (
+      <li key={inside ? `in ${key}` : key} className={[heads && "new-day", inside && "inside"].filter(Boolean).join(" ") || undefined}>
+        {heads && (
+          <span className="drill-day">
+            {date} <span className="muted">{formatDuration(dayTimes.get(day)!)}</span>
+          </span>
+        )}
+        <span className="drill-when">
+          {picking && (
+            <input
+              type="checkbox"
+              aria-label={`Select ${shortKey(entry.key)}, ${date}, ${when}`}
+              title={entry.saved ? undefined : "It can be changed here once it is saved"}
+              disabled={!entry.saved}
+              checked={picking.selected.has(entry.id)}
+              onChange={(event) => picking.onSelect(withPicked(picking.selected, [entry.id], event.target.checked))}
+            />
+          )}
+          {/* Someone else's timesheet is their own. */}
+          <span>{others ? times : <To to={entryPlace(entry)}>{times}</To>}</span>
+        </span>
+        {(about || own.length > 1) && !inside && (
+          <span className="drill-what">
+            {about}
+            {own.length > 1 && (
+              <button
+                className="link"
+                aria-expanded={isOpen}
+                aria-label={`${own.length} entries, ${date}, ${when}`}
+                onClick={() => setOpened(isOpen ? opened.filter((one) => one !== key) : [...opened, key])}
+              >
+                {own.length} entries
+              </button>
+            )}
+          </span>
+        )}
+        <span className="drill-time">{formatDuration(time)}</span>
+      </li>
+    );
+  };
+
   return (
     <>
+      {common && (
+        <p className="drill-what common">
+          <span className="muted">All of it:</span> {common}
+        </p>
+      )}
       {picking && ids.length > 1 && (
         <label className="pick-all">
           <PickAll
@@ -121,41 +223,14 @@ function Entries({ name, entries }: { name: string; entries: readonly Listed[] }
         </label>
       )}
       <ul aria-label={`Entries of ${name}`}>
-        {shown.map((entry) => {
-          const { id, start, personId, agent, branch, toAccept } = entry;
-          const when = `${weekdayDate.format(start)}, ${timesOf(entry)}`;
-          const others = personId !== undefined && personId !== me.id;
-          return (
-            <li key={`${id}-${start}`}>
-              {/* Someone else's timesheet is their own. */}
-              <span className="drill-when">
-                {picking && (
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${shortKey(entry.key)}, ${when}`}
-                    title={entry.saved ? undefined : "It can be changed here once it is saved"}
-                    disabled={!entry.saved}
-                    checked={picking.selected.has(id)}
-                    onChange={(event) => picking.onSelect(withPicked(picking.selected, [id], event.target.checked))}
-                  />
-                )}
-                <span>{others ? when : <To to={entryPlace(entry)}>{when}</To>}</span>
-              </span>
-              <span className="drill-what">
-                {shortKey(entry.key)}
-                <span className="part">
-                  {[others && nameOf(catalog.people, personId), branch, agent && `by ${agent}`, toAccept && "To accept"].filter(Boolean).join(", ")}
-                </span>
-                <span className="part">
-                  <LinkText links={entry} />
-                </span>
-              </span>
-              <span className="drill-time">{formatDuration(entry.end - start)}</span>
-            </li>
-          );
-        })}
+        {shown.flatMap((stretch, index) => [
+          line(stretch, { heads: stretch.day !== shown[index - 1]?.day }),
+          ...(stretch.entries.length > 1 && opened.includes(`${stretch.entries[0]!.id}-${stretch.start}`)
+            ? stretchesOf(stretch.entries, false).map((one) => line(one, { inside: true }))
+            : []),
+        ])}
       </ul>
-      {shown.length < entries.length && (
+      {shown.length < stretches.length && (
         <button className="link" onClick={() => setAll(true)}>
           Show all {entries.length}
         </button>

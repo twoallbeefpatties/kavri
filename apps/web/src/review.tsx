@@ -6,7 +6,7 @@ import { LinkText } from "./links.js";
 import { DrillRow } from "./drill.js";
 import { Gaps, type GapActions } from "./gaps.js";
 import { listedIn } from "./report.js";
-import { PageHead, PersonLink, Table, To, useChange, useLoad, useRemembered, useShared } from "./shared.js";
+import { Empty, Loading, PageHead, PersonLink, Table, To, useChange, useLoad, useRemembered, useShared } from "./shared.js";
 import { Dialog, fieldsOf, Problem } from "./ui.js";
 import { addDays, find, mondaysIn, mondayText, nameOf, readyForReview, weekRange, weekRows, type ProjectReview } from "./work.js";
 
@@ -165,7 +165,7 @@ export function ReviewPage({ item, ...onGap }: GapActions & { item: string }) {
         </p>
       )}
       <Problem text={problem} />
-      {all && asking.length > 0 && all.length === 0 && <p className="empty">Nothing has been submitted yet.</p>}
+      {all && asking.length > 0 && all.length === 0 && <Empty>Nothing has been submitted yet.</Empty>}
       {groups.map(
         ([name, list]) =>
           list &&
@@ -215,7 +215,7 @@ const weekName = (monday: string) => fullDate.formatRange(dayOf(monday), dayOf(a
 function Submitted({ review, own }: { review: ProjectReview; own: boolean }) {
   const { catalog } = useShared();
   const entries = useLoad(`time:${review.start}:${review.end}`, (api) => api.time(review))?.entries;
-  if (!entries) return <p className="muted">Loading…</p>;
+  if (!entries) return <Loading />;
   const rows = weekRows(
     entries.filter((entry) => entry.personId === review.personId && entry.projectId === review.projectId),
     review,

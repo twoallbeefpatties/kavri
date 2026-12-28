@@ -433,7 +433,7 @@ A repo is named after its git remote, or its folder without one. The name change
 
 | Page | Leads to |
 | --- | --- |
-| Timesheet | An entry opens its task and project. In Week, a row opens the entries behind it and a time opens its day. |
+| Timesheet | An entry opens its task and project. In Week, a row opens the entries behind it, by day, and a time opens its day. What all of them share is said once, and entries that follow each other and say the same read as one until opened. |
 | Clients | A client opens its projects and their time |
 | Projects | A project opens its client, repos, tasks, people, planned hours, and time. Repos that are probably the same are suggested here |
 | Tasks | A task opens its project, client, person, and linked time |

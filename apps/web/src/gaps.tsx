@@ -3,7 +3,7 @@ import { useState } from "react";
 import { dayOf, gapKey, gapsOf, openMeetings, shiftDay, type OpenGap } from "./day.js";
 import { Gap } from "./day-list.js";
 import { dateText, longDate, timesOf, weekdayDate, weekText } from "./format.js";
-import { To, useLoad, useRemembered, useShared } from "./shared.js";
+import { Empty, Loading, To, useLoad, useRemembered, useShared } from "./shared.js";
 import { liveItems, overlapping, weekOf } from "./week.js";
 import { mondaysIn, reviewOver, type ProjectReview } from "./work.js";
 
@@ -85,7 +85,7 @@ export function Gaps({ asked, ...on }: GapActions & { asked: string }) {
           </button>
         </div>
       </div>
-      {loaded ? <Week key={week.start} days={days} review={loaded[0]} reviews={loaded[1].reviews.filter(({ personId }) => personId === me.id)} {...on} /> : <p className="muted">Loading…</p>}
+      {loaded ? <Week key={week.start} days={days} review={loaded[0]} reviews={loaded[1].reviews.filter(({ personId }) => personId === me.id)} {...on} /> : <Loading />}
     </section>
   );
 }
@@ -102,7 +102,7 @@ function Week({ days, ...props }: Shown & { days: readonly Range[] }) {
   return (
     <>
       {left.length === 0 ? (
-        <p className="empty">{skipped.length > 0 ? "No gaps left in this week." : "There are no gaps between your time in this week."}</p>
+        <Empty>{skipped.length > 0 ? "No gaps left in this week." : "There are no gaps between your time in this week."}</Empty>
       ) : (
         <p>
           <strong>{countOf(left.length)}</strong>, {formatDuration(lengthOf(left))} in all

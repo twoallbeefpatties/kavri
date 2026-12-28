@@ -80,6 +80,9 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - The served page allows no inline styles or scripts in HTML. Set styles through React.
 - Security response headers (CSP, HSTS, permissions policy, and the rest) are set in one place, the server's `onSend` hook in `app.ts`. Add or change them only there, so no route can be missed. HSTS never has `includeSubDomains`, since names below Kavri's are not its to decide about. A proxy in front can still replace any of these headers.
 - Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
+- The page, cards, and sidebar are neutral. The highlight color is only for what is chosen, running, or still to do, and for charts. Facts about one thing go in `Facts` (`shared.tsx`), and states in a `badge`. Use `Loading` and `Empty` from there too.
+- Names of projects and people come from `ProjectLink` and `PersonLink`, whose hover card shows only what the catalog already gives this person. Never put someone's time in one, or anything their page does not say.
+- In the calendar, accepted time is filled and time to accept is a dashed outline. Never tell them apart by color alone.
 - `--page` lies behind, and `--surface` is what lies on it: cards, tables, fields, menus. `LIGHT_PAGE` and `DARK_PAGE` in `look.ts` must match `--page` when light and `--surface` when dark, since text colors are worked out from them.
 - Help that a person can do without goes in a `Hint` (`ui.tsx`), beside a heading or label, never as a paragraph on the page. Warnings, state, what is shared or sent, and anything that cannot be undone stay in plain sight.
 - Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
@@ -118,6 +121,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Submitted time is locked. Any new way to change an entry or its project must check `isLocked` or `lockedOn`.
 - A task sets the project of its time. Save links through `work.settle`, so they cannot disagree. Changing a link is not a correction.
 - A number that adds up time opens the entries behind it (`DrillRow` in `drill.tsx`), from the same list it was added up from, so the two always agree. Never link to someone else's timesheet.
+- The list behind a number says once what its entries share (`sharedBy`), and joins those that touch and say the same (`stretchesOf`). That is only how they are shown: a joined line adds up its entries, never its span, and nothing is joined where entries can be selected.
 - Going back finds a page as it was left (`useRemembered`), kept in the browser's history. A link starts afresh.
 - Pages get what they share from `useShared`, load with `useLoad`, and save with `useChange`.
 - The page shows GitHub repos without `github.com/`. Turn what someone types back with `keyFrom`, or `repoFrom` for the repos of a project, or its time ends up under a second label.

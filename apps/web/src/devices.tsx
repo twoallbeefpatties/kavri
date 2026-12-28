@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Api, Device } from "./api.js";
 import { agoText, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
-import { PageHead, Table } from "./shared.js";
+import { Empty, PageHead, Table } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
 type For = "vscode" | "device" | "agent";
@@ -41,7 +41,7 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
       </PageHead>
       <Problem text={list.problem} />
       {!open && <Problem text={form.problem} />}
-      {devices?.length === 0 && <p className="empty">No devices yet. Add one to start recording time.</p>}
+      {devices?.length === 0 && <Empty>No devices yet. Add one to start recording time.</Empty>}
       {devices && devices.length > 0 && (
         <Table stack head={["Name", "Last connected", "Added", ""]} text={[2, 3]}>
               {devices.map((device) => (

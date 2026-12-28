@@ -2,7 +2,7 @@ import { formatDuration, shortKey } from "@kavri/core";
 import { useState, type ReactNode } from "react";
 import type { RepoMatch } from "./api.js";
 import { Icon } from "./icons.js";
-import { DeleteButton, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared } from "./shared.js";
+import { DeleteButton, Empty, Facts, Missing, PageHead, PersonLink, Table, To, useChange, useLoad, useRecentTime, useShared, ProjectLink } from "./shared.js";
 import { TaskForm, TaskTable } from "./tasks.js";
 import { Dialog, fieldsOf, Hint, Problem } from "./ui.js";
 import { repoFrom } from "./week.js";
@@ -30,7 +30,7 @@ function Listing<Item extends { id: string; archived: boolean }>(props: {
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="empty">{archived ? "Nothing is archived." : props.empty}</p>
+        <Empty>{archived ? "Nothing is archived." : props.empty}</Empty>
       ) : (
         <Table stack head={props.head} text={props.text}>
           {shown.map((item) => (
@@ -125,9 +125,14 @@ export function ClientsPage({ item }: { item: string }) {
         <PageHead title={client.name} hint={whose} back={["clients", "All clients"]}>
           {manages && <button onClick={() => setEditing(true)}>Edit client</button>}
         </PageHead>
-        <p className="muted">
-          Contact: {client.contact || "none"} · {timeOf(client)} in the last 30 days{client.archived && " · Archived"}
-        </p>
+        <Facts
+          facts={[
+            ["Contact", client.contact || "None"],
+            ["Last 30 days", timeOf(client)],
+            ["Projects", String(own(client).length)],
+            ["Status", client.archived ? <span className="badge">Archived</span> : <span className="badge good">Active</span>],
+          ]}
+        />
         <h2>Projects</h2>
         <ProjectTable projects={own(client)} />
         {editing && <ClientForm client={client} onClose={() => setEditing(false)} />}
@@ -172,7 +177,7 @@ function useProjectRow() {
   return (project: Project) => (
     <>
       <th scope="row">
-        <To to={`projects/${project.id}`}>{project.name}</To>
+        <ProjectLink project={project} />
         <span className="sub">{nameOf(catalog.clients, project.clientId) || "No client"}</span>
       </th>
       <td>
@@ -411,7 +416,7 @@ function SameRepos({ matches, onMake }: { matches: readonly RepoMatch[]; onMake:
                 ))}
                 {project && (
                   <span className="sub">
-                    Matches a repo in <To to={`projects/${project.id}`}>{project.name}</To>
+                    Matches a repo in <ProjectLink project={project} />
                     {!manages && ". Ask an owner or admin to add it there"}
                   </span>
                 )}
@@ -515,14 +520,17 @@ function ProjectDetails({ project }: { project: Project }) {
   const client = find(catalog.clients, project.clientId);
   return (
     <>
-      <p className="muted">
-        Client: {client ? <To to={`clients/${client.id}`}>{client.name}</To> : "none"} · Repos and labels:{" "}
-        {project.repos.map(shortKey).join(", ") || "none"} · {formatDuration(timeIn(own, range))} in the last 30 days
-        {rateAt(project, now) > 0 && ` · ${moneyText(rateAt(project, now), catalog.currency)} an hour`}
-        {project.needsReview && " · Time needs review"}
-        {project.membersOnly && " · Only its members see it"}
-        {project.archived && " · Archived"}
-      </p>
+      <Facts
+        facts={[
+          ["Client", client ? <To to={`clients/${client.id}`}>{client.name}</To> : "None"],
+          ["Repos and labels", project.repos.map(shortKey).join(", ") || "None"],
+          ["Last 30 days", formatDuration(timeIn(own, range))],
+          ["Rate", rateAt(project, now) > 0 && `${moneyText(rateAt(project, now), catalog.currency)} an hour`],
+          ["Review", project.needsReview && "Time needs review"],
+          ["Access", project.membersOnly && "Only its members see it"],
+          ["Status", project.archived ? <span className="badge">Archived</span> : <span className="badge good">Active</span>],
+        ]}
+      />
       <div className="section-head">
         <h2>Tasks</h2>
         <div className="group">
