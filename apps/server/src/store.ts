@@ -7,6 +7,7 @@ import type { Caller } from "./http.js";
 import { cleanCode, newRecoveryCodes, newSecret, stepOf } from "./two-factor.js";
 import { Repos } from "./repos.js";
 import { Audit, type FieldChange } from "./audit.js";
+import { Secrets, WrongKey, type Keys } from "./secrets.js";
 import { linksOf, Work } from "./work.js";
 
 /** Whose data to use. Null means data from before the server had its first account. */
@@ -461,6 +462,9 @@ export const migrations = [
 const USERS = `SELECT users.*, EXISTS (SELECT 1 FROM authenticators
   WHERE authenticators.user_id = users.id AND confirmed_at IS NOT NULL) AS two_factor FROM users`;
 
+/** Whatever the server has to read again, by table and column. Each has one row for a person. */
+const SECRETS = [["authenticators", "secret"], ["github_accounts", "token"], ["calendars", "url"]] as const;
+
 /** Longer silences always end a session, whatever the person chose. */
 export const MAX_IDLE_MINUTES = 120;
 /** Limits that a person chooses, each kept with when it was chosen. */
@@ -480,13 +484,83 @@ export class Store {
   /** Which names are probably the same repo. */
   readonly repos: Repos;
 
-  constructor(path: string) {
+  /** Not there if the database was opened without a key, such as to look into a backup. */
+  #secrets: Secrets | undefined;
+
+  /** @param keys what secrets in the database are encrypted with. A database in memory makes its own */
+  constructor(path: string, keys: Keys = path === ":memory:" ? { key: randomBytes(32).toString("hex") } : {}) {
     this.#db = new DatabaseSync(path);
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.#migrate(path);
     this.work = new Work(this.#db, (work) => this.#transaction(work));
     this.repos = new Repos(this.#db);
     this.audit = new Audit(this.#db);
+    try {
+      // One at a time, or two that start together would each choose a key.
+      const locked = this.#transaction(() => this.#openSecrets(keys));
+      // What was there before is still in the file that SQLite writes to first.
+      if (locked) this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch (error) {
+      this.#db.close();
+      throw error;
+    }
+  }
+
+  // --- Secrets, which the server has to be able to read again
+
+  /** Encrypts whatever is not encrypted yet, or has the key that the server made and now has a better one. Returns whether it did. */
+  #openSecrets({ key, made, make, change }: Keys): boolean {
+    const lock = this.#lock();
+    if (lock === undefined) {
+      const first = key ?? made ?? make?.();
+      if (first === undefined) return false;
+      this.#lockWith(first, (value) => value);
+      return true;
+    }
+    if (key === undefined && made === undefined) {
+      if (make) throw new WrongKey("The secrets in this database are encrypted, and there is no key for them.");
+      return false;
+    }
+    this.#secrets = key === undefined ? undefined : Secrets.open(key, lock);
+    if (this.#secrets) return false;
+    const old = made === undefined ? undefined : Secrets.open(made, lock);
+    if (!old) throw new WrongKey("The key is not the one that the secrets in this database were encrypted with.");
+    this.#secrets = old;
+    if (key === undefined || !change) return false;
+    this.#lockWith(key, (value, about) => old.open(value, about));
+    return true;
+  }
+
+  #lock(): string | undefined {
+    return this.#db.prepare("SELECT value FROM settings WHERE name = 'secretLock'").get()?.value as string | undefined;
+  }
+
+  #lockWith(key: string, read: (value: string, about: string) => string) {
+    const secrets = new Secrets(key);
+    for (const [table, column] of SECRETS) {
+      const save = this.#db.prepare(`UPDATE ${table} SET ${column} = ? WHERE user_id = ?`);
+      for (const row of this.#db.prepare(`SELECT user_id, ${column} AS value FROM ${table}`).all()) {
+        const [person, about] = [String(row.user_id), `${table} ${row.user_id}`];
+        save.run(secrets.seal(read(String(row.value), about), about), person);
+      }
+    }
+    this.#db.prepare("INSERT INTO settings (name, value) VALUES ('secretLock', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(secrets.lock());
+    this.#secrets = secrets;
+  }
+
+  #vault(): Secrets {
+    if (!this.#secrets) throw new WrongKey("The database was opened without its key.");
+    return this.#secrets;
+  }
+
+  /** For a key that is lost. What it encrypted cannot be read again, so it goes, and the next start uses a new key. */
+  forgetSecrets(now: number) {
+    this.#transaction(() => {
+      for (const user of this.users()) if (this.removeAuthenticator(user.id)) this.audit.add({ via: "command", area: "people", action: "two_factor_off", person: user }, now);
+      for (const [table] of SECRETS) this.#db.exec(`DELETE FROM ${table}`);
+      this.#db.exec("DELETE FROM settings WHERE name = 'secretLock'");
+      this.audit.add({ via: "command", area: "server", action: "secrets_forgotten" }, now);
+    });
   }
 
   close() {
@@ -512,7 +586,7 @@ export class Store {
   /** The address is as good as a password for the calendar, so only its host is ever shown. */
   calendar(person: string): { url: string; titles: boolean } | undefined {
     const row = this.#db.prepare("SELECT url, titles FROM calendars WHERE user_id = ?").get(person);
-    return row && { url: String(row.url), titles: row.titles === 1 };
+    return row && { url: this.#vault().open(String(row.url), `calendars ${person}`), titles: row.titles === 1 };
   }
 
   /** What may be shown of it. */
@@ -524,7 +598,7 @@ export class Store {
   setCalendar(person: string, { url, titles }: { url: string; titles: boolean }) {
     this.#db
       .prepare("INSERT INTO calendars (user_id, url, titles) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET url = excluded.url, titles = excluded.titles")
-      .run(person, url, titles ? 1 : 0);
+      .run(person, this.#vault().seal(url, `calendars ${person}`), titles ? 1 : 0);
   }
 
   removeCalendar(person: string) {
@@ -536,13 +610,13 @@ export class Store {
   /** The token is never shown again. */
   github(person: string): { token: string; login: string } | undefined {
     const row = this.#db.prepare("SELECT token, login FROM github_accounts WHERE user_id = ?").get(person);
-    return row && { token: String(row.token), login: String(row.login) };
+    return row && { token: this.#vault().open(String(row.token), `github_accounts ${person}`), login: String(row.login) };
   }
 
   setGithub(person: string, { token, login }: { token: string; login: string }) {
     this.#db
       .prepare("INSERT INTO github_accounts (user_id, token, login) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET token = excluded.token, login = excluded.login")
-      .run(person, token, login);
+      .run(person, this.#vault().seal(token, `github_accounts ${person}`), login);
   }
 
   removeGithub(person: string) {
@@ -856,7 +930,7 @@ export class Store {
         `INSERT INTO authenticators (user_id, secret) VALUES (?, ?)
          ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret WHERE confirmed_at IS NULL`,
       )
-      .run(userId, secret);
+      .run(userId, this.#vault().seal(secret, `authenticators ${userId}`));
     return changes > 0 ? secret : undefined;
   }
 
@@ -881,7 +955,7 @@ export class Store {
 
   #useAuthenticator(userId: string, code: string, now: number, where: string): boolean {
     const row = this.#db.prepare(`SELECT secret, last_step FROM authenticators WHERE user_id = ? AND ${where}`).get(userId);
-    const step = row && stepOf(String(row.secret), cleanCode(code), now, Number(row.last_step));
+    const step = row && stepOf(this.#vault().open(String(row.secret), `authenticators ${userId}`), cleanCode(code), now, Number(row.last_step));
     if (step === undefined) return false;
     this.#db.prepare("UPDATE authenticators SET last_step = ? WHERE user_id = ?").run(step, userId);
     return true;

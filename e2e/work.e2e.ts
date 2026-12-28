@@ -436,6 +436,8 @@ test.describe("on a phone", () => {
       // What it is for has the whole width, and how long it took is not off the side.
       const [what, time] = await Promise.all([".drill-what", ".drill-time"].map((part) => page.locator(part).first().boundingBox()));
       expect(what!.width).toBeGreaterThan(200);
+      // A time never breaks in two.
+      for (const when of await page.locator(".drill-when").all()) expect((await when.boundingBox())!.height).toBeLessThan(30);
       expect(time!.x + time!.width).toBeLessThanOrEqual(room);
       if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/phone-${hash.replace(/\W.*/, "-one")}.png`, fullPage: true });
     }
@@ -460,4 +462,28 @@ test("a timer that just stopped counts on Dashboards and Projects at once, the s
   await expect(page.getByRole("row", { name: /Open project/ })).toContainText("8h 32m");
   await open("reports");
   await expect(page.locator(".ring-and-key dd").first()).toHaveText("8h 32m");
+});
+
+test("in half of Dashboards, when, what, and how long share one line", async ({ page, server, open }) => {
+  const design = server.store.work.catalog(server.me).workTypes[0]!.id;
+  for (const [id, from, to, more] of [["x", "16:00", "16:10", { workTypeId: design }], ["y", "16:10", "16:30", { workTypeId: design }], ["z", "17:00", "17:30", {}]] as const) {
+    const entry = { id, status: "accepted" as const, actor: { type: "person" as const }, context: { key: "github.com/me/app" }, start: at(MONDAY, from), end: at(MONDAY, to), timeZone: "UTC", corrected: true, projectId: server.open, ...more };
+    expect(server.store.putEntry(server.me, entry, [], NOW)).toBe("saved");
+  }
+  await open("dashboards");
+  await page.getByRole("button", { name: "Entries of Open project" }).click();
+  const line = page.getByRole("list", { name: "Entries of Open project" }).getByRole("listitem").filter({ hasText: "2 entries" });
+  const middles = await line.locator(".drill-when, .drill-what > *, .drill-time").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect()).map(({ top, bottom }) => (top + bottom) / 2));
+  expect(middles).toHaveLength(4);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(4);
+  const [what, count] = await Promise.all([line.locator(".drill-what > span"), line.locator(".count")].map((part) => part.boundingBox()));
+  expect(count!.x - what!.x - what!.width).toBeGreaterThan(6);
+  await page.mouse.move(0, 0);
+  if (process.env.SHOT_DIR) {
+    await page.getByRole("button", { name: "Entries of No client" }).click();
+    await page.getByRole("button", { name: "Entries of Design" }).click();
+    await line.first().locator(".count").click();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/half.png`, fullPage: true });
+  }
 });

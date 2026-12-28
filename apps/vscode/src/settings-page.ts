@@ -50,7 +50,7 @@ ${row("recordCommits", "Show my commits beside my time", "Sends the first line o
 
 <section><h2>Connection</h2>
 <div class="setting"><div><div id="server"></div><div class="muted" id="server-state"></div></div>
-<div class="row"><button id="change-server" class="quiet">Change server</button><button id="connect" class="quiet">Enter token</button><button id="disconnect" class="quiet">Disconnect</button></div></div>
+<div class="row"><button id="connect" class="quiet">Sign in</button><button id="disconnect" class="quiet">Disconnect</button></div></div>
 <div class="setting"><div><div>What is sent</div><div class="muted">The time, repo, and branch, the first line of your commits if you allow it, and any labels and notes you write. Never code, file names, or paths.</div></div>
 <button id="log" class="quiet">Show log</button></div>
 </section>

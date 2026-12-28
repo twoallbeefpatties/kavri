@@ -5,7 +5,7 @@ import { dateAndClock, fullDate } from "./format.js";
 import { Icon } from "./icons.js";
 import { DeleteButton, Empty, Face, Facts, Loading, Missing, PageHead, Table, To, useChange, useLoad, useShared } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Heading, Problem } from "./ui.js";
-import { roleName } from "./work.js";
+import { roleName, type Project } from "./work.js";
 
 const STATUS = { invited: "Invited", active: "Active", disabled: "Turned off" };
 const StatusBadge = ({ status }: { status: keyof typeof STATUS }) => (
@@ -171,7 +171,7 @@ type Asking = { kind: "sign-out" | "two-factor" | "off" | "delete" } | { kind: "
 
 /** Everything about one account, in one place. */
 function PersonPage({ id }: { id: string }) {
-  const { me, tell } = useShared();
+  const { me, catalog, tell } = useShared();
   const details = useLoad(`person:${id}`, (api) => api.person(id).catch((error: unknown) => (isMissing(error) ? null : Promise.reject(error))));
   const { api, busy, problem, change } = useChange();
   const [asking, setAsking] = useState<Asking>();
@@ -229,6 +229,9 @@ function PersonPage({ id }: { id: string }) {
           ["Status", <StatusBadge status={status} />],
           ["Added", fullDate.format(person.createdAt)],
           ["Work", <To to={`dashboards/${id}`}>Time, tasks, and plans</To>],
+          // A card of its own only when there is something in it.
+          ...(choosable(person, catalog.projects).length === 0 ? [["Projects", "Sees all"] as const] : []),
+          ...(devices.length === 0 ? [["Devices", "None"] as const] : []),
         ]}
       />
       {!mayChange && (
@@ -261,11 +264,9 @@ function PersonPage({ id }: { id: string }) {
         </section>
       )}
       <ProjectsCard key={person.role} person={person} />
-      <section className="card">
-        <h2>Devices</h2>
-        {devices.length === 0 ? (
-          <p className="muted">None. People add their own.</p>
-        ) : (
+      {devices.length > 0 && (
+        <section className="card">
+          <h2>Devices</h2>
           <ul className="plain-list">
             {devices.map((device) => (
               <li key={device.id}>
@@ -281,8 +282,8 @@ function PersonPage({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
       {mayChange && (
         <section className="card">
           <h2>{status === "disabled" ? "Turned off" : "Leaving"}</h2>
@@ -436,58 +437,54 @@ function AccountCard({ person }: { person: Person }) {
   );
 }
 
+/** Projects kept to their members, for someone who does not see every project anyway. */
+const choosable = (person: Person, projects: readonly Project[]) =>
+  person.role === "user" ? projects.filter(({ membersOnly, archived }) => membersOnly && !archived) : [];
+
 /** Which of the projects kept to their members someone is on. Everyone sees the others. */
 function ProjectsCard({ person }: { person: Person }) {
   const { catalog, tell } = useShared();
   const { api, busy, problem, change } = useChange();
-  const projects = catalog.projects.filter(({ membersOnly, archived }) => membersOnly && !archived);
+  const projects = choosable(person, catalog.projects);
   const on = projects.filter(({ memberIds }) => memberIds.includes(person.id)).map(({ id }) => id);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(on));
   const same = chosen.size === on.length && on.every((id) => chosen.has(id));
-  const seesAll = person.role !== "user";
+  if (projects.length === 0) return null;
   return (
     <section className="card">
       <h2>Projects</h2>
-      <p className="muted">
-        {seesAll
-          ? "Owners and admins see every project."
-          : projects.length === 0
-            ? "Everyone sees every project. To change that, edit a project and choose who can see it."
-            : "These are kept to their members. Everyone sees the others."}
-      </p>
-      {!seesAll && projects.length > 0 && (
-        <div className="fields">
-          {projects.map(({ id, name }) => (
-            <label key={id} className="check">
-              <input
-                type="checkbox"
-                checked={chosen.has(id)}
-                disabled={!person.mayChange}
-                onChange={(event) => {
-                  const next = new Set(chosen);
-                  if (event.target.checked) next.add(id);
-                  else next.delete(id);
-                  setChosen(next);
-                }}
-              />
-              <span>{name}</span>
-            </label>
-          ))}
-          <Problem text={problem} />
-          {person.mayChange && (
-            <button
-              disabled={busy || same}
-              onClick={() => {
-                // Archived projects are not on screen, so they stay as they are.
-                const hidden = catalog.projects.filter(({ membersOnly, archived, memberIds }) => membersOnly && archived && memberIds.includes(person.id));
-                change(() => api.setProjectsOf(person.id, [...chosen, ...hidden.map(({ id }) => id)]), () => tell("Saved"));
+      <p className="muted">These are kept to their members. Everyone sees the others.</p>
+      <div className="fields">
+        {projects.map(({ id, name }) => (
+          <label key={id} className="check">
+            <input
+              type="checkbox"
+              checked={chosen.has(id)}
+              disabled={!person.mayChange}
+              onChange={(event) => {
+                const next = new Set(chosen);
+                if (event.target.checked) next.add(id);
+                else next.delete(id);
+                setChosen(next);
               }}
-            >
-              Save projects
-            </button>
-          )}
-        </div>
-      )}
+            />
+            <span>{name}</span>
+          </label>
+        ))}
+        <Problem text={problem} />
+        {person.mayChange && (
+          <button
+            disabled={busy || same}
+            onClick={() => {
+              // Archived projects are not on screen, so they stay as they are.
+              const hidden = catalog.projects.filter(({ membersOnly, archived, memberIds }) => membersOnly && archived && memberIds.includes(person.id));
+              change(() => api.setProjectsOf(person.id, [...chosen, ...hidden.map(({ id }) => id)]), () => tell("Saved"));
+            }}
+          >
+            Save projects
+          </button>
+        )}
+      </div>
     </section>
   );
 }

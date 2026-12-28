@@ -11,12 +11,12 @@ test("an owner manages someone from their own page", async ({ page, server, open
   await page.getByLabel(/^Role/).selectOption("admin");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator("main h1")).toHaveText("Sam Changed");
-  await expect(page.getByText("Owners and admins see every project.")).toBeVisible();
+  await expect(page.locator(".facts")).toContainText("ProjectsSees all");
   expect(store.user(sam)).toMatchObject({ name: "Sam Changed", role: "admin", email: "sam@example.com" });
 
   await page.getByRole("button", { name: "Remove old laptop" }).click();
   await page.getByRole("button", { name: "Remove device" }).click();
-  await expect(page.getByText("None. People add their own.")).toBeVisible();
+  await expect(page.locator(".facts")).toContainText("DevicesNone");
 
   await page.getByRole("button", { name: "Reset password" }).click();
   await expect(page.getByLabel("Password link")).toHaveValue(/#join=join_/);

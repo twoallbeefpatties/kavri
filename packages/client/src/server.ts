@@ -1,6 +1,8 @@
 import type { Actor, NewEvent, NewMark, Review, SendResult, Timer, TimerTask } from "@kavri/core";
 
 const TIMEOUT_MS = 15_000;
+/** As long as the server keeps a request. */
+const SIGN_IN_MS = 10 * 60_000;
 /** Errors about the records themselves. Any other failure may be temporary, so it is retried. */
 const REFUSED = new Set(["invalid_request", "invalid_time_zone", "invalid_actor", "invalid_mark"]);
 
@@ -49,17 +51,68 @@ export async function checkConnection(
   return { status: "unavailable", message: `That address does not look like a Kavri server (${reply.code})` };
 }
 
-/** Trades the one-time code from a link for a token of this device's own. */
-export async function useCode(url: string, code: string): Promise<{ token: string } | { problem: string }> {
-  const reply = await request({ url }, "v1/auth/device", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  if ("status" in reply) return { problem: reply.status === "unauthorized" ? "That link was already used or has ended. Make a new one in the web app, under Devices" : reply.message };
-  if (reply.code === 200 && typeof reply.body?.token === "string") return { token: reply.body.token };
-  return { problem: `That address does not look like a Kavri server (${reply.code})` };
+/** Whether what is sent to this address is encrypted on the way, or never leaves this computer. */
+export function isPrivate(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" || (protocol === "http:" && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname));
 }
+
+/** The address of a server as someone types it, or what is wrong with it. */
+export function readServer(text: string): { url: string } | { problem: string } {
+  const typed = text.trim();
+  const address = /^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
+  if (!typed || !URL.canParse(address)) return { problem: "Enter the address of your server, such as https://kavri.example.com" };
+  const { protocol, origin, pathname, username, password } = new URL(address);
+  if (!/^https?:$/.test(protocol) || username || password) return { problem: "Enter the address of your server, such as https://kavri.example.com" };
+  if (!isPrivate(address)) return { problem: "Use an address that starts with https://, so nobody on the way can read what is sent" };
+  return { url: origin + pathname.replace(/\/+$/, "") };
+}
+
+/** A device waiting for its person to sign in and allow it. The secret is never shown or logged. */
+export interface SignInRequest {
+  secret: string;
+  /** The person compares this with what the web app shows. */
+  code: string;
+  /** Opens the server's own sign-in, with whatever it asks for: a password, a code, or a passkey. */
+  page: string;
+  /** By this computer's clock. */
+  until: number;
+}
+
+export async function askToSignIn(url: string, name: string): Promise<SignInRequest | { problem: string }> {
+  if (!isPrivate(url)) return { problem: "Use an address that starts with https://" };
+  const reply = await post(url, "v1/auth/requests", { name: name.slice(0, 100) });
+  if ("status" in reply) return { problem: reply.status === "unauthorized" ? "Something in front of the server asks for a sign-in of its own" : reply.message };
+  const { secret, code, expiresAt } = reply.body ?? {};
+  if (reply.code === 200 && typeof secret === "string" && /^[A-Z]{4}-[A-Z]{4}$/.test(code) && typeof expiresAt === "number") {
+    return { secret, code, page: `${url.replace(/\/+$/, "")}/#connect=${code}`, until: Date.now() + SIGN_IN_MS };
+  }
+  return { problem: reply.code === 404 ? "This server is too old for signing in, or is not a Kavri server. Update it first" : `Unexpected answer from the server (${reply.code})` };
+}
+
+/** Whether the person answered yet. A server that cannot be reached for a moment counts as waiting. */
+export async function takeSignIn(url: string, { secret, until }: Pick<SignInRequest, "secret" | "until">): Promise<{ token: string } | { problem: string } | "waiting"> {
+  if (Date.now() >= until) return { problem: "Nobody allowed it in time. Try again" };
+  const reply = await post(url, "v1/auth/requests/token", { secret });
+  if ("status" in reply) return reply.status === "unauthorized" ? { problem: "The request has ended. Try again" } : "waiting";
+  const { status, token } = reply.body ?? {};
+  if (status === "allowed" && typeof token === "string") return { token };
+  return status === "refused" ? { problem: "It was refused in the web app" } : "waiting";
+}
+
+/** Asks every few seconds until there is an answer, or `stopped` says to give up. */
+export async function waitForSignIn(url: string, request: SignInRequest, stopped: () => boolean = () => false, everyMs = 2_000): Promise<{ token: string } | { problem: string } | undefined> {
+  while (!stopped()) {
+    const answer = await takeSignIn(url, request);
+    if (answer !== "waiting") return answer;
+    await new Promise((resolve) => setTimeout(resolve, everyMs));
+  }
+  return undefined;
+}
+
+const post = (url: string, path: string, body: object) =>
+  request({ url }, path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export interface CurrentTimer {
   /** Undefined when no timer is running. */

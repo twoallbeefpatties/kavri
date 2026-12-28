@@ -80,11 +80,22 @@ export function watch(before: Watched, look: Look, options: WatchOptions): Watch
  * Without a mark, the server would carry the session across a break. One long after the last activity could only
  * cut work that another device recorded, so it is left out.
  */
-export function endWatch(before: Watched, at: number, options: WatchOptions, paused: boolean): Watching {
+export function endWatch(before: Watched, at: number, options: WatchOptions, paused: boolean, { minutes, why = "paused" }: { minutes?: number | undefined; why?: "paused" | "manual" } = {}): Watching {
   const { state, tracker, events, marks } = follow(before, at, options);
   const recent = at - before.recordedAt <= options.idleMs;
-  if (recent) tracker.endSession("paused");
-  return { watched: { ...before, tracker: { ...state(), recording: false, paused }, label: undefined }, events, marks };
+  if (recent) tracker.endSession(why);
+  const pausedUntil = paused && minutes !== undefined ? at + minutes * MINUTE : undefined;
+  return { watched: { ...before, tracker: { ...state(), recording: false, paused, pausedUntil }, label: undefined }, events, marks };
+}
+
+/** A pause for a set time ends by itself. */
+export const isPaused = ({ tracker: { paused, pausedUntil } }: Watched, at: number) => paused && (pausedUntil === undefined || at < pausedUntil);
+
+/** Whatever the person does with timers, notes, and gaps. */
+export function act(before: Watched, at: number, options: WatchOptions, work: (tracker: Tracker) => void): Watching {
+  const { state, tracker, events, marks } = follow(before, at, options);
+  work(tracker);
+  return { watched: { ...before, tracker: state() }, events, marks };
 }
 
 function follow(before: Watched, at: number, options: WatchOptions) {

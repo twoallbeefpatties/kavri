@@ -16,18 +16,18 @@ Read `docs/spec.md` before planning a feature. It holds the scope, roles, securi
 - `npm run package -w @kavri/cli` makes a standalone `apps/cli/dist/kavri` with Bun, fetched by `npx`.
 - `npm run package -w kavri-vscode` makes the installable `apps/vscode/dist/kavri.vsix`. Outside a release, each package gets its own version from the time. With the same version, VS Code writes over the files of the running copy, and its pages stop working until a reload.
 - `node scripts/check-vsix.mjs <file> [tag]` says whether a packaged extension is complete. CI packages one on every push, and the release workflow adds it to the release.
-- `npm run build` makes `apps/browser/dist`, which a browser loads as an unpacked extension.
+- `npm run build` makes `apps/browser/dist`, which Chromium loads as an unpacked extension, and `dist-firefox`, for `about:debugging` in Firefox. `node scripts/check-browser.mjs <folder> [tag]` says whether one is complete.
 - `npm run test:browser` opens the pages in Chromium (`e2e/`), each test on its own server in memory. The first time, run `npx playwright install chromium`; the browser extension needs all of it, and its test is skipped without. Run it after changing a page.
 - Tests import the built packages, so run `npm run build` after changing `packages/`.
 
 ## Layout
 
-- `packages/core`: event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review. `tracker.ts` has breaks, pauses, and timers as one device sees them, for VS Code and the browser
-- `packages/client`: disk queue and server calls for clients that run on Node
-- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `updates.ts` looks for newer releases; `repos.ts` notices one repo under several names; `audit.ts` and `audit-routes.ts` have the audit log and its export; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `pairing.ts` has the one-time codes that connect VS Code; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, and review
+- `packages/core`: `day-view.ts` has today and its last gap for the sidebar and the popup. Also event types, session rules, day splitting, git remote cleanup, upload queue rules, timers, being away, drafts left to review. `tracker.ts` has breaks, pauses, and timers as one device sees them, for VS Code and the browser
+- `packages/client`: disk queue, encrypted by `sealed.ts`, and server calls for clients that run on Node
+- `apps/server`: Fastify API with Node's built-in SQLite. `accounts.ts` has sign-in, devices, and people; `access.ts` has passwords and permissions; `two-factor.ts` has authenticator codes; `secrets.ts` encrypts what the server must read again; `backup.ts` has backup and restore, `seal.ts` their encryption, and `daily.ts` the daily run; `drafts.ts` works out what is not an entry yet and accepts what needs no review; `retention.ts` and `data-routes.ts` delete for good; `updates.ts` looks for newer releases; `repos.ts` notices one repo under several names; `audit.ts` and `audit-routes.ts` have the audit log and its export; `calendar.ts` reads calendars; `github.ts` asks GitHub; `passkeys.ts` checks passkeys; `pairing.ts` has the requests of apps that want to be connected; `work.ts` and `work-routes.ts` have clients, projects, tasks, plans, and review
 - `apps/vscode`: extension that records activity or runs timers, with a sidebar, status bar menu, and device settings. `recorder.ts`, `commits.ts`, `view.ts`, `link.ts`, and `update.ts` hold its rules and use no VS Code API; `src/webview` runs in the pages
-- `apps/browser`: Chromium extension that records chosen sites. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
-- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `bulk-bar.tsx` changes many entries, `audit.tsx` is the audit log, with its sentences in `audit-text.ts`, `gaps.tsx` lists the gaps of a week on the Review page, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `phone.ts`, `reminders.ts`, `switcher.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
+- `apps/browser`: extension for Chromium (`dist`) and Firefox (`dist-firefox`, whose manifest `copy.js` makes) that records chosen sites and runs timers. `vault.ts` encrypts its token. `sites.ts`, `watch.ts`, `last-input.ts`, and `storage.ts` hold its rules and use no browser API; only `worker.ts` changes anything
+- `apps/web`: React and Vite pages, one file for each, served by the server from `apps/web/dist`. `bulk-bar.tsx` changes many entries, `connect.tsx` lets a person allow an app, `audit.tsx` is the audit log, with its sentences in `audit-text.ts`, `gaps.tsx` lists the gaps of a week on the Review page, and `server-card.tsx` has the calendar, GitHub, and server settings. `day.ts`, `week.ts`, `report.ts`, `phone.ts`, `reminders.ts`, `switcher.ts`, `import.ts`, `work.ts`, and `look.ts` hold its rules and use no browser API
 - `docs/brand`: the logo, drawn once as SVG in `logo/`, and every icon made from it. Never change a PNG, an icon, or an app's copy by hand: change the drawing and run `node scripts/make-brand.mjs` (needs `rsvg-convert`), which writes them all. Its README says which goes where
 - `apps/cli`: `connect`, `start`, `stop`, `status`, `note`, `tasks`, each with `--json`, and `mcp` for AI agents (`mcp.ts`, no SDK)
 
@@ -67,7 +67,13 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - The browser extension sees only sites the person added, through access the browser gives for each. Never ask for access to all sites, add a content script, or send more than the repo or the site's name. `activeTab` is for the popup's suggestion only.
 - The version in the repo stays 0.0.1, which means "built from source". `scripts/set-release.mjs` puts a release's version in, and only `release.yml` runs it. Clients compare themselves with the server's `kavri-release` header, never with GitHub.
 - The extension updates itself only on a click, from an address it makes with `extensionFile`. Never take a download address or a file from the server.
-- A link that connects VS Code holds a one-time code, never a token, and always asks the person with the address in view. Any page can open one.
+- Apps connect by signing in on the server's own page (`/v1/auth/requests`, then `#connect=` with the code), never with a form of their own: they must not see passwords, and passkeys do not work there. The token is given once, to whoever holds the secret. Only that secret's hash is kept, in memory, and neither the secret nor a token goes in a link.
+- Apps sign in only to HTTPS or this same computer (`readServer`), and keep the token encrypted: never fall back to a plain file or storage by itself.
+- A link that opens VS Code holds only the address, and always asks the person with it in view. Any page can open one.
+- Whatever the server must read again (authenticator keys, GitHub tokens, calendar addresses) goes through `Secrets` in `store.ts`. A new one goes in the `SECRETS` list there. Never log a key, make a new one when secrets already have one, or lock a backup with a key that only the server has.
+- `KAVRI_SECRET_KEY` changes only when the server starts, not from a command beside it. `Store` without a key opens everything but secrets.
+- `DiskQueue` never loses a record over encryption: one whose key is not there stays where it is and counts as `locked`. Whatever tells about work in the browser extension's storage goes in `PRIVATE` (`storage.ts`).
+- No extension store and no signing until a production release.
 - The question about a gap stays in the sidebar, adds nothing by itself, and goes through `tracker.add`, which keeps 1 ms clear of the timers around it.
 - The server asks nobody about updates unless `lookForUpdates` is on. `kavri-vscode-<version>.vsix` has to be the last file added to a release, since servers take it as ready then.
 - A merged pull request, like a commit, is only shown beside time. Never store it.
@@ -82,6 +88,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - Colors come from `styleOf` in `look.ts`, which keeps text readable on any chosen color. Use the CSS variables, never a fixed brand color.
 - The page, cards, and sidebar are neutral. The highlight color is only for what is chosen, running, or still to do, and for charts. Facts about one thing go in `Facts` (`shared.tsx`), and states in a `badge`. Use `Loading` and `Empty` from there too.
 - Names of projects and people come from `ProjectLink` and `PersonLink`, whose hover card shows only what the catalog already gives this person. Never put someone's time in one, or anything their page does not say.
+- A list says only what differs. What most rows share gets a check, a dash, or one line above them, and only what is left to do gets a `badge` or the highlight color. Buttons repeated on every row look like buttons only on the row in use, but stay in sight for touch. `foldCommits` puts three or more commits in a row behind their number.
 - In the calendar, accepted time is filled and time to accept is a dashed outline. Never tell them apart by color alone.
 - `--page` lies behind, and `--surface` is what lies on it: cards, tables, fields, menus. `LIGHT_PAGE` and `DARK_PAGE` in `look.ts` must match `--page` when light and `--surface` when dark, since text colors are worked out from them.
 - Help that a person can do without goes in a `Hint` (`ui.tsx`), beside a heading or label, never as a paragraph on the page. Warnings, state, what is shared or sent, and anything that cannot be undone stay in plain sight.
@@ -131,23 +138,25 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 ## Known gaps
 
 - A stolen device token can still add activity and timers for any day, and read the last two days.
-- The keys for authenticator codes and people's GitHub tokens are readable in the database, since the server needs them. Backups leave out the GitHub tokens.
+- Time, notes, names, and emails are readable in the database, so the server's disk should be encrypted. Without `KAVRI_SECRET_KEY`, the key for the secrets is a file next to the database. Backups leave out the GitHub tokens.
 - Passkeys made with v0.2.1 or older in Proton Pass cannot sign in, and have to be made again. Whether new ones work is untried on a real device. GitHub is untried with a real account.
 - Sessions of one AI agent that run side by side share a timer.
-- The browser extension keeps its token in the browser's storage, unencrypted. Where the browser cannot tell when the computer was last used, such as on some Linux desktops, an open page can count with nobody there.
+- The browser extension's token and waiting activity are encrypted, but only for as long as the browser keeps its key. Firefox forgets an extension loaded by hand when it closes. Where the browser cannot tell when the computer was last used, such as on some Linux desktops, an open page can count with nobody there.
 - Tries at a password are counted in memory, per account. Someone who can reach the server can lock an account's sign-in for 15 minutes. A passkey still works then. `deploy/compose.yaml` has an optional limit per address.
 - Projects are visible to everyone until an owner limits them. Names of work types are always visible.
-- Calendar addresses are readable in the database, and calendars on a private network cannot be read.
+- Calendars on a private network cannot be read.
 - macOS is not tested or built on GitHub, since its Macs were never free. To turn it back on, see `ci.yml` and `release.yml`.
 - Release files are not signed, so Windows may warn about the `kavri` command.
-- The CLI keeps its token in the OS keychain on Linux and macOS, untried on a real Mac. On Windows, or without a working keychain, it is in a file only the user can read.
+- The CLI's token is in the OS keychain on Linux and macOS, and encrypted for the account on Windows. Untried on a real Mac. `--no-keychain` keeps it in a file only the user can read.
+- An app connected over plain HTTP before signing in was needed stays connected.
 - The simple screen for phones needs the server: it neither opens nor keeps a tap offline. It is untried on a real phone.
 - Reminders need the page open in a tab, and most phones cannot show them.
 - A note or commit deleted on the timesheet is only hidden, like deleted time. "Delete for good" on its time, or on its days, removes it.
 - Commits are noticed only while VS Code is open. A commit whose message was changed takes the earlier one's place by its author time, so both show if they reached the server together, or if the author time was reset.
 - The server reads every timer mark to work out timers. Fine for years of one person's use, not for many people.
-- Backups hold password hashes and the keys for authenticator codes. They stay in on purpose: without them, a restore would turn two-factor off for everyone. So a backup without a password is as sensitive as the database.
-- Backups are encrypted only when `KAVRI_BACKUP_PASSWORD` is set, and copied to another disk only when `KAVRI_BACKUP_COPY` is.
+- Backups hold password hashes and the keys for authenticator codes, which stay encrypted in them. They stay in on purpose: without them, a restore would turn two-factor off for everyone.
+- VS Code's `state.json` (the running timer and the last repo) and the CLI's list of tasks are not encrypted, only private to the user. Where VS Code cannot keep secrets, records that waited across a restart cannot be read again.
+- Backups are encrypted only when `KAVRI_SECRET_KEY` or `KAVRI_BACKUP_PASSWORD` is set, and copied to another disk only when `KAVRI_BACKUP_COPY` is.
 - Deleting for good does not reach older backups, or the copies kept before an update or a restore. A device that was offline can still upload activity from days that were deleted.
 - No HTTPS in the server. Use Traefik (see the README), a VPN, or another reverse proxy before changing `KAVRI_HOST` or the port binding in `compose.yaml`.
 - `GET /v1/sessions` reads one day either side of the range, so unbroken activity longer than a day would be cut.

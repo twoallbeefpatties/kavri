@@ -1,20 +1,25 @@
-export { DiskQueue } from "./disk-queue.js";
+export { DiskQueue, type KeyStore } from "./disk-queue.js";
 export { firstCommit } from "./first-commit.js";
 export {
+  askToSignIn,
   checkConnection,
   currentTimer,
+  isPrivate,
   loadReview,
   loadTasks,
   loadWorklog,
+  readServer,
   sendEvents,
   sendMarks,
   sendRepos,
+  takeSignIn,
   tokenRights,
-  useCode,
+  waitForSignIn,
   type Connection,
   type CurrentTimer,
   type Failure,
   type RepoId,
+  type SignInRequest,
   type TokenRights,
   type Worked,
   type Worklog,

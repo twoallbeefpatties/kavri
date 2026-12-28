@@ -1,6 +1,6 @@
 import { dayRange, formatDuration, itemsOf, total, type Draft, type Item, type TimeEntry } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { bulkEdited, decide, gapChoices, gapsOf, joins, keyStep, linesOf, mergedEntry, nextClock, openMeetings, planMerge, splitItem } from "../src/day.js";
+import { bulkEdited, decide, foldCommits, gapChoices, gapsOf, joins, keyStep, linesOf, mergedEntry, nextClock, openMeetings, planMerge, splitItem } from "../src/day.js";
 
 const MIN = 60_000;
 const id = () => "new";
@@ -48,6 +48,20 @@ it("orders the day and counts only time inside it, without deleted time", () => 
   });
   expect(items.map((item) => item.context.key)).toEqual(["early", "app", "gone", "late"]);
   expect(total(items, { start: 0, end: 60 * MIN })).toBe(25 * MIN);
+});
+
+it("puts three or more commits in a row behind one line, and leaves fewer as they are", () => {
+  const commit = (at: number) => ({ id: `c${at}`, at: at * MIN, context: { key: "app" }, subject: "" });
+  const note = { id: "n", at: 13 * MIN, actor: { type: "person" as const }, text: "" };
+  const lines = linesOf([draft(0, 60)], [note], [11, 12, 14, 15, 16].map(commit));
+  expect(foldCommits(lines).map((line) => (line.type === "commits" ? line.lines.map(({ commit }) => commit.id) : line.type))).toEqual([
+    "item",
+    "commit",
+    "commit",
+    "note",
+    ["c14", "c15", "c16"],
+  ]);
+  expect(foldCommits([])).toEqual([]);
 });
 
 it("places gaps between items, and notes with the work they belong to", () => {

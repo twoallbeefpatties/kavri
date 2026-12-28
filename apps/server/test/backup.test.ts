@@ -9,6 +9,8 @@ import { Daily, type DailyOptions } from "../src/daily.js";
 import { migrations, Store } from "../src/store.js";
 
 const NOW = new Date("2026-01-05T15:00:00Z");
+/** The secrets are encrypted. Everything else opens without a key. */
+const KEYS = { key: "a".repeat(64) };
 let folder: string;
 let live: string;
 let saved: string;
@@ -28,7 +30,7 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "kavri-backup-"));
   live = join(folder, "live.sqlite");
   saved = join(folder, "saved.sqlite");
-  store = new Store(live);
+  store = new Store(live, KEYS);
   addTime("before");
 });
 afterEach(() => {
@@ -45,7 +47,7 @@ it("backs up while the server runs, and brings that moment back", async () => {
   expect(devices()).toEqual(["before"]);
   expect(devices(kept)).toEqual(["after", "before"]);
   expect(readdirSync(folder).filter((name) => /restore-[0-9a-f]{8}-|backup-|part$/.test(name))).toEqual([]);
-  store = new Store(live);
+  store = new Store(live, KEYS);
 });
 
 it("sends the same backup to a stream", async () => {
@@ -59,10 +61,10 @@ it("tries a backup without touching the database, and leaves nothing behind", as
   await backUp(live, saved, "a long password");
   const before = readdirSync(folder).sort();
   const upgrade = (path: string) => new Store(path).close();
-  expect(await tryRestore(live, from(saved), NOW, "a long password", upgrade)).toEqual({ counts: { users: 0, devices: 1, events: 1, marks: 0, entries: 0 }, newest: 1 });
-  await expect(tryRestore(live, from(saved), NOW, "another password", upgrade)).rejects.toThrow("not that backup's password");
+  expect(await tryRestore(live, from(saved), NOW, ["a long password"], upgrade)).toEqual({ counts: { users: 0, devices: 1, events: 1, marks: 0, entries: 0 }, newest: 1 });
+  await expect(tryRestore(live, from(saved), NOW, ["another password"], upgrade)).rejects.toThrow("not that backup's password");
   writeFileSync(saved, readFileSync(saved).subarray(0, 5000));
-  await expect(tryRestore(live, from(saved), NOW, "a long password", upgrade)).rejects.toThrow("damaged");
+  await expect(tryRestore(live, from(saved), NOW, ["a long password"], upgrade)).rejects.toThrow("damaged");
   expect(readdirSync(folder).sort()).toEqual(before);
   expect(store.listDevices()).toHaveLength(1);
 });
@@ -108,7 +110,7 @@ it("changes nothing when the backup is not a good one", async () => {
     await expect(restore(live, Readable.from([bytes]), NOW)).rejects.toThrow(why);
   }
   expect(devices()).toEqual(["before"]);
-  store = new Store(live);
+  store = new Store(live, KEYS);
 });
 
 it("restores where there is no database, and an older backup is brought up to date", async () => {
@@ -140,25 +142,25 @@ it("encrypts with a password, and refuses a wrong one or a changed file", async 
   store.close();
   const was = readFileSync(live);
   await expect(restore(live, from(saved), NOW)).rejects.toThrow("encrypted");
-  await expect(restore(live, from(saved), NOW, "not the password")).rejects.toThrow("Nothing was changed");
+  await expect(restore(live, from(saved), NOW, ["not the password"])).rejects.toThrow("Nothing was changed");
   for (const at of [20, 60, bytes.length - 1]) {
     const changed = Buffer.from(bytes);
     changed[at]! ^= 1;
-    await expect(restore(live, Readable.from([changed]), NOW, SECRET)).rejects.toThrow("damaged");
+    await expect(restore(live, Readable.from([changed]), NOW, [SECRET])).rejects.toThrow("damaged");
   }
-  await expect(restore(live, Readable.from([bytes.subarray(0, -40)]), NOW, SECRET)).rejects.toThrow("damaged");
+  await expect(restore(live, Readable.from([bytes.subarray(0, -40)]), NOW, [SECRET])).rejects.toThrow("damaged");
   expect(readFileSync(live).equals(was)).toBe(true);
-  expect((await restore(live, from(saved), NOW, SECRET)).counts.events).toBe(1);
+  expect((await restore(live, from(saved), NOW, [SECRET])).counts.events).toBe(1);
   expect(readdirSync(folder).filter((name) => /sealed|part$|restore-[0-9a-f]{8}-/.test(name))).toEqual([]);
-  store = new Store(live);
+  store = new Store(live, KEYS);
 });
 
 it("encrypts the same way to a stream", async () => {
   const parts: Buffer[] = [];
   await backUp(live, new Writable({ write: (part, _encoding, done) => (parts.push(part), done()) }), SECRET);
   store.close();
-  expect((await restore(live, Readable.from([Buffer.concat(parts)]), NOW, SECRET)).counts.devices).toBe(1);
-  store = new Store(live);
+  expect((await restore(live, Readable.from([Buffer.concat(parts)]), NOW, [SECRET])).counts.devices).toBe(1);
+  store = new Store(live, KEYS);
 });
 
 describe("every day", () => {
@@ -223,7 +225,7 @@ describe("every day", () => {
     // The first computer is gone.
     rmSync(backups, { recursive: true });
     const elsewhere = join(folder, "new.sqlite");
-    await restore(elsewhere, from(join(copies, "kavri-2026-01-09.backup")), NOW, SECRET);
+    await restore(elsewhere, from(join(copies, "kavri-2026-01-09.backup")), NOW, [SECRET]);
     expect(devices(elsewhere)).toEqual(["before"]);
   });
 

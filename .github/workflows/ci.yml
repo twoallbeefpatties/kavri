@@ -37,8 +37,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
 
-  # Packaged as in a release, so that a mistake shows before one. The file is kept for trying a change.
-  extension:
+  # Packaged as in a release, so that a mistake shows before one. The files are kept for trying a change.
+  extensions:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,12 +47,27 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build -w @kavri/core -w @kavri/client && npm run package -w kavri-vscode
-      - run: node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix
+      - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser && npm run package -w kavri-vscode
+      - run: |
+          node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix
+          node scripts/check-browser.mjs apps/browser/dist
+          node scripts/check-browser.mjs apps/browser/dist-firefox
+      # Mozilla's own check of a Firefox extension.
+      - run: npx --yes web-ext@10.10.0 lint --source-dir apps/browser/dist-firefox --warnings-as-errors
       - uses: actions/upload-artifact@v7
         with:
           name: kavri-vscode
           path: apps/vscode/dist/kavri.vsix
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kavri-browser
+          path: apps/browser/dist
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kavri-firefox
+          path: apps/browser/dist-firefox
           retention-days: 14
 
   audit:

@@ -162,7 +162,6 @@ function Line({ event }: { event: AuditEvent }) {
           </span>
         ))}
       </span>
-      <span className="muted">{AREAS[event.area] ?? event.area}</span>
     </li>
   );
 }

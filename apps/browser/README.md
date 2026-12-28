@@ -1,15 +1,27 @@
 # Kavri for your browser
 
-Records time on the sites you choose, such as code reviews on GitHub, and sends it to your own Kavri server. For Chrome, Edge, Brave, and other browsers made from Chromium, version 123 or newer. Firefox and Safari are not supported.
+Records time on the sites you choose, such as code reviews on GitHub, and sends it to your own Kavri server. For Chrome, Edge, Brave, and other browsers made from Chromium, version 123 or newer, and Firefox 142 or newer. Safari is not supported.
 
 ## Install
 
-It is not in any store. Get `kavri-browser-….zip` from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has, and unpack it to a folder you keep. Or build it with `npm install` and `npm run build` from the repo root, which makes `apps/browser/dist`.
+It is not in any store yet, so you load it by hand. Get the file for your browser from the [release](https://github.com/twoallbeefpatties/kavri/releases) your server has. Or build both with `npm install` and `npm run build` from the repo root.
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Choose **Load unpacked** and pick that folder. To update, put the new files in the same folder and press reload there. The button says when it is old.
-3. In Kavri, open **Devices** and choose **Add device** to get a token.
-4. Click the Kavri button in your browser, open **Settings**, and enter your server's address and the token. Your browser asks to allow the address.
+**Chrome, Edge, Brave, and others like them**
+
+1. Unpack `kavri-browser-….zip` to a folder you keep. Your own build is in `apps/browser/dist`.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Choose **Load unpacked** and pick that folder. To update, put the new files in the same folder and press reload there. The button says when it is old.
+
+**Firefox**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Choose **Load Temporary Add-on** and pick `kavri-firefox-….zip`, or `manifest.json` in `apps/browser/dist-firefox`.
+
+Firefox removes it again when it closes, since it is not signed yet. Its settings and sign-in stay.
+
+## Sign in
+
+Click the Kavri button, open its settings, and enter your server's address. Your browser asks to allow the address, then opens your server. Sign in as you always do, check that both show the same code, and choose **Connect**. The address has to start with `https://`, unless the server is on this computer.
 
 The server has to be updated before the extension.
 
@@ -21,7 +33,15 @@ Nothing is recorded until you add a site. Click the button on a page and choose 
 - **The repo a page is in** uses the same name as VS Code, so both count for the same project. Pages that are not in a repo are left out. On a GitLab server, only pages inside a project count, not its first page.
 - **Only the site's name** is for anything else. Add that name to a project in Kavri to link its time.
 
-The button shows a dot while it records, and **!** when something needs you.
+The button shows a dot while it records, how long a timer has run, and **!** when something needs you.
+
+## In the popup
+
+- Start and stop a timer, for a task or your own label. If the page's title or address has a task's key, such as `BOOK-12`, that task is suggested. The title is read only when you open the popup, and never sent.
+- Pause recording for a while, or until you resume.
+- See today's time, say what a gap was, and add a note.
+
+**Alt+Shift+K** opens it and **Alt+Shift+S** starts or stops a timer. You can change both in your browser. The settings also turn off recording by itself, questions about gaps, and task suggestions.
 
 ## What it records
 
@@ -37,4 +57,4 @@ One small record a minute while the page is in front and you are using the compu
 - Its **Pause** is its own. Pausing VS Code does not pause it, and the other way round.
 - Work on one repo shows as separate rows for VS Code, which knows the branch, and the browser, which does not.
 - On some Linux desktops, the browser cannot tell when the computer was last used. A page left open could then count while you are away. Check your first days.
-- The token is kept in the browser's own storage on this computer, which is not encrypted. Remove the device in Kavri if you lose the computer.
+- The key it signs in with, your list of sites, and what waits to be uploaded are encrypted on this computer. Remove the device in Kavri if you lose the computer.

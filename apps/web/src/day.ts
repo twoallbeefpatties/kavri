@@ -97,6 +97,24 @@ export function linesOf(
   return lines;
 }
 
+export type CommitLine = Extract<Line, { type: "commit" }>;
+
+/** A busy hour can hold a dozen commits, which would push the time itself off the screen. */
+const FOLD_FROM = 3;
+
+/** Puts commits that follow each other behind one line, unless there are only a few. */
+export function foldCommits(lines: readonly Line[]): (Line | { type: "commits"; lines: CommitLine[] })[] {
+  const folded: (Line | { type: "commits"; lines: CommitLine[] })[] = [];
+  for (let at = 0; at < lines.length; ) {
+    const run: CommitLine[] = [];
+    for (let line = lines[at + run.length]; line?.type === "commit"; line = lines[at + run.length]) run.push(line);
+    if (run.length >= FOLD_FROM) folded.push({ type: "commits", lines: run });
+    else folded.push(...(run.length > 0 ? run : [lines[at]!]));
+    at += run.length || 1;
+  }
+  return folded;
+}
+
 /** Accepts, relabels, links, moves, or deletes one item. Accepting a draft keeps the task and project suggested for it. */
 export function decide(
   item: Item,

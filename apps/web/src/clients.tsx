@@ -178,16 +178,12 @@ function useProjectRow() {
     <>
       <th scope="row">
         <ProjectLink project={project} />
-        <span className="sub">{nameOf(catalog.clients, project.clientId) || "No client"}</span>
+        {project.clientId && <span className="sub">{nameOf(catalog.clients, project.clientId)}</span>}
       </th>
       <td>
         {project.repos.length === 0
-          ? "None"
-          : project.repos.map((repo) => (
-              <span key={repo} className="sub">
-                {shortKey(repo)}
-              </span>
-            ))}
+          ? <span className="muted">None</span>
+          : <span className="sub">{project.repos.map(shortKey).join(", ")}</span>}
       </td>
       <td>{catalog.tasks.filter((task) => task.projectId === project.id && !task.archived && task.column !== "done").length}</td>
       <td>{formatDuration(timeIn(entries.filter((entry) => entry.projectId === project.id), range))}</td>

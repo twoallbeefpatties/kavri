@@ -55,6 +55,13 @@ export function ForecastPage() {
                   </th>
                   {weeks.map((week) => {
                     const planned = own.filter((plan) => plan.week === week).reduce((sum, plan) => sum + plan.hours, 0);
+                    if (planned === 0) {
+                      return (
+                        <td key={week} className="muted" title="Nothing planned">
+                          –
+                        </td>
+                      );
+                    }
                     const free = freeHours(person.weeklyHours, planned);
                     return (
                       <td key={week} className={free < 0 ? "load over" : "load"}>

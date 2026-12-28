@@ -16,6 +16,8 @@ services:
       # Set KAVRI_BACKUP_COPY in .env to a folder on another disk or computer, and each backup is copied there too.
       - ${KAVRI_BACKUP_COPY:-backup-copy}:/backup-copy
     environment:
+      # Without one, the server makes its own and keeps it next to the database.
+      KAVRI_SECRET_KEY: ${KAVRI_SECRET_KEY:-}
       KAVRI_BACKUP_COPY: ${KAVRI_BACKUP_COPY:+/backup-copy}
       KAVRI_BACKUP_PASSWORD: ${KAVRI_BACKUP_PASSWORD:-}
       KAVRI_BACKUP_KEEP: ${KAVRI_BACKUP_KEEP:-14}

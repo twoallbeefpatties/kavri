@@ -10,10 +10,10 @@ To build it instead, run `npm install` and `npm run package -w kavri-vscode` fro
 
 Then:
 
-1. Open Kavri in your browser, go to **Devices**, and choose **Add device**.
-2. Choose **Open VS Code**. VS Code shows the address and asks before it connects.
+1. Choose **Sign in** in the Kavri sidebar, or run **Kavri: Sign In**, and enter your server's address.
+2. Your browser opens your server. Sign in as you always do, check that it shows the same code as VS Code, and choose **Connect**.
 
-The link works once, for 5 minutes. If it does not open VS Code, choose **Use a token instead**, set `kavri.serverUrl` to your server's address, run **Kavri: Connect to Server**, and paste the token.
+You have 10 minutes for that. **Devices** in the web app also has a button that opens VS Code with the address filled in. The address has to start with `https://`, unless the server is on this computer. VS Code never sees your password, and keeps the key it gets in its encrypted storage.
 
 Activity is recorded from the moment the extension is installed, and uploads once you connect.
 

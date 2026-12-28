@@ -16,11 +16,12 @@ import {
   type Timer,
   type WorkContext,
 } from "@kavri/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDismiss } from "./ui.js";
 import type { ProjectReview } from "./work.js";
-import { gapChoices, joins, linesOf, openMeetings, type Line, type OpenMeeting } from "./day.js";
+import { foldCommits, gapChoices, joins, linesOf, openMeetings, type Line, type OpenMeeting } from "./day.js";
 import { clock, dateAndClock, timesOf } from "./format.js";
+import { Chevron } from "./icons.js";
 import { LinkText } from "./links.js";
 import { Empty, useLoad, useShared } from "./shared.js";
 import { Elapsed, PlayIcon, StopIcon } from "./timer.js";
@@ -170,7 +171,15 @@ export function DayList(props: DayListProps) {
   };
   const list = (lines: Line[]) => {
     let before: Item | undefined;
-    return lines.map((entry) => {
+    return foldCommits(lines).map((entry) => {
+      if (entry.type === "commits") {
+        const commits = entry.lines.map(({ commit }) => commit);
+        return (
+          <Commits key={`commits-${commits[0]!.id}`} commits={commits}>
+            {entry.lines.map((one) => line(one, before?.context.key))}
+          </Commits>
+        );
+      }
       if (entry.type !== "item") return line(entry, before?.context.key);
       const above = before;
       before = entry.item;
@@ -256,6 +265,23 @@ export function DayList(props: DayListProps) {
   );
 }
 
+/** Many commits in a row, behind their number. */
+function Commits({ commits, children }: { commits: readonly Commit[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const times = timesOf({ start: commits[0]!.at, end: commits.at(-1)!.at });
+  return (
+    <>
+      <li className="aside note">
+        <span className="times">{times}</span>
+        <button className="count" aria-expanded={open} aria-label={`${commits.length} commits, ${times}`} onClick={() => setOpen(!open)}>
+          {commits.length} commits <Chevron />
+        </button>
+      </li>
+      {open && children}
+    </>
+  );
+}
+
 const STOPPED: Record<StopReason, string> = {
   paused: "recording was paused",
   manual: "switched to timers only",
@@ -295,19 +321,21 @@ export function Gap({ gap, meetings, choices, timed = false, away, returns, stop
           Count {timesOf(meeting)} as meeting{meeting.title && `, ${meeting.title}`}
         </button>
       ))}
+      {/* Said once here. Each button says all of it to a screen reader. */}
+      <span aria-hidden="true">Count as</span>
       {choices.map((item) => {
         const name = shortKey(item.context.key) + (same ? `, ${item.context.branch ?? "no branch"}` : "");
         return (
           <button key={item.id} className="link" disabled={busy} onClick={() => onFill(gap, item)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as ${name}`}>
-            Count as {name}
+            {name}
           </button>
         );
       })}
       <button className="link" disabled={busy} onClick={() => onAdd(gap)} aria-label={`Count the ${length} gap at ${timesOf(gap)} as something else`}>
-        Something else
+        something else
       </button>
       {onSkip && (
-        <button className="link" onClick={onSkip} aria-label={`The ${length} gap at ${timesOf(gap)} was not work`}>
+        <button className="link skip" onClick={onSkip} aria-label={`The ${length} gap at ${timesOf(gap)} was not work`}>
           Not work
         </button>
       )}
@@ -395,19 +423,14 @@ function Row({ item, above, day, tones, stops, busy, selected, marked, reviewOf,
   const linked = Boolean(item.projectId || item.taskId || item.workTypeId);
   const canJoin = above && !review && !reviewOf(above) && joins(above, item);
   const canSplit = !review && item.end - item.start >= MIN_SPLIT_MS;
-  // Said once under the time, so the buttons beside it are only things to do.
+  // What most time is only gets a check, so what differs stands out.
+  const settled = item.status === "deleted" || review || isWaiting(item) ? "" : recorded ? "Recorded" : "Accepted";
   const state =
     item.status === "deleted"
       ? "Deleted"
       : recorded
-        ? review
-          ? "Week submitted"
-          : isWaiting(item)
-            ? ""
-            : "✓ Recorded"
-        : review
-          ? `✓ ${review.status === "reviewed" ? "Reviewed" : "In review"}`
-          : "✓ Accepted";
+        ? review && "Week submitted"
+        : review && `✓ ${review.status === "reviewed" ? "Reviewed" : "In review"}`;
   return (
     <li ref={box} aria-current={isMarked || undefined} className={`item ${item.status === "draft" && !isWaiting(item) ? "accepted" : item.status}`}>
       {item.status === "deleted" ? (
@@ -442,6 +465,12 @@ function Row({ item, above, day, tones, stops, busy, selected, marked, reviewOf,
         )}
       </span>
       <span className="duration">
+        {settled && !long && (
+          <span className="settled" title={settled}>
+            <span aria-hidden="true">✓</span>
+            <span className="unseen">{settled} </span>
+          </span>
+        )}
         {formatDuration(item.end - item.start)}
         {long ? (
           <span className="long" title="Recorded without a break. Check that you were there the whole time.">

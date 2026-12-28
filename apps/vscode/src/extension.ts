@@ -1,4 +1,4 @@
-import { checkConnection, DiskQueue, loadReview, loadTasks, sendEvents, sendMarks, sendRepos, useCode, type Connection, type RepoId } from "@kavri/client";
+import { askToSignIn, DiskQueue, loadReview, loadTasks, readServer, sendEvents, sendMarks, sendRepos, waitForSignIn, type Connection, type RepoId } from "@kavri/client";
 import {
   contextForTask,
   dayRange,
@@ -23,6 +23,7 @@ import {
 } from "@kavri/core";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { OwnCommit } from "./commits.js";
@@ -94,6 +95,14 @@ export async function activate(extension: vscode.ExtensionContext) {
   if (moved > 0) log.info(`Brought over ${moved} records that Tymora had not uploaded`);
   await events.open();
   await marks.open();
+  // VS Code keeps the keys encrypted. A record is still saved without them, and never lost over this.
+  const keys = { read: (id: string) => extension.secrets.get(`queue-${id}`), write: (id: string, secret: string) => extension.secrets.store(`queue-${id}`, secret) };
+  try {
+    await events.protect(keys);
+    await marks.protect(keys);
+  } catch (error) {
+    log.error("What waits to be uploaded could not be encrypted", error instanceof Error ? error.message : "");
+  }
 
   // --- What is being worked on
 
@@ -142,6 +151,7 @@ export async function activate(extension: vscode.ExtensionContext) {
   let uploadAgain = false;
   let problem: Problem | undefined;
   let refusedCount = 0;
+  let lockedCount = 0;
   let waitingCount = 0;
   /** Marks being written to disk, and how many there have been, to tell if an answer is out of date. */
   let savingMarks = 0;
@@ -234,7 +244,7 @@ export async function activate(extension: vscode.ExtensionContext) {
       : {
           icon: "plug",
           text: "Not connected to a server yet. Time is kept on this computer.",
-          fix: { title: "Connect", command: "kavri.connect" },
+          fix: { title: "Sign in", command: "kavri.connect" },
         };
     if (problem?.text !== before) {
       if (problem) log.warn(problem.text);
@@ -242,6 +252,9 @@ export async function activate(extension: vscode.ExtensionContext) {
     }
     const [event, mark] = await Promise.all([events.counts(), marks.counts()]);
     waitingCount = event.waiting + mark.waiting;
+    const locked = event.locked + mark.locked;
+    if (locked !== lockedCount) log.warn(`${locked} records wait for a key that this VS Code does not have. They were made from another computer, or its secret storage was cleared`);
+    lockedCount = locked;
     refusedCount = event.refused + mark.refused;
     render();
     remind();
@@ -322,8 +335,8 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (result.status === "unauthorized") {
       return {
         icon: "warning",
-        text: "The server did not accept the device token. Time is kept on this computer.",
-        fix: { title: "Enter a new token", command: "kavri.connect" },
+        text: "The server no longer accepts this device. Time is kept on this computer.",
+        fix: { title: "Sign in again", command: "kavri.connect" },
       };
     }
     return {
@@ -692,30 +705,6 @@ export async function activate(extension: vscode.ExtensionContext) {
     if (chosen) await saveSetting("skipRepos", chosen.map((item) => item.key));
   }
 
-  async function changeServer() {
-    const url = (
-      await vscode.window.showInputBox({
-        title: "Address of your Kavri server",
-        value: serverUrl(),
-        prompt: "The device token is sent here, so use HTTPS or a VPN unless the server is on this computer.",
-        ignoreFocusOut: true,
-        validateInput: (value) => (isWebAddress(value.trim()) ? undefined : "Enter a web address, such as https://kavri.example.com"),
-      })
-    )?.trim();
-    if (!url) return;
-    if (url === serverUrl()) {
-      // Closing without a word looks like the button did nothing.
-      const enter = "Enter token";
-      const answer = await vscode.window.showInformationMessage(`Kavri already uses ${url}. To connect again, enter a device token.`, enter);
-      if (answer === enter) await connect();
-      return;
-    }
-    // A token belongs to one server, so it must not be sent to the new one.
-    await extension.secrets.delete(TOKEN_KEY);
-    await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
-    await connect();
-  }
-
   async function reviewToday() {
     const url = serverUrl();
     const now = new Date();
@@ -726,59 +715,68 @@ export async function activate(extension: vscode.ExtensionContext) {
 
   // --- Commands
 
-  async function connect() {
-    const url = serverUrl();
-    const token = (
-      await vscode.window.showInputBox({
-        title: "Connect to Kavri",
-        prompt: `Device token for ${url}. Make one in the web app, under Devices.`,
-        password: true,
-        ignoreFocusOut: true,
-      })
-    )?.trim();
-    if (!token) return;
+  let signingIn = false;
 
-    const check = await checkConnection({ url, token });
-    if (check.status === "unauthorized") {
-      void vscode.window.showErrorMessage(`${url} did not accept that token. It may be mistyped or revoked.`);
-      return;
-    }
-    await extension.secrets.store(TOKEN_KEY, token);
-    void upload();
-    if (check.status === "ok") void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
-    else {
-      void vscode.window.showWarningMessage(
-        `Token saved, but not checked: ${check.message}. Time is kept on this computer until ${url} answers.`,
+  /** Asks for the address, then the server's own page asks for the rest. */
+  async function connect() {
+    const typed = await vscode.window.showInputBox({
+      title: "Sign in to Kavri",
+      prompt: "Address of your server. Its sign-in page opens in your browser.",
+      value: serverUrl(),
+      placeHolder: "https://kavri.example.com",
+      ignoreFocusOut: true,
+      validateInput: (value) => {
+        const server = readServer(value);
+        return "problem" in server ? `${server.problem}.` : undefined;
+      },
+    });
+    const server = typed === undefined ? undefined : readServer(typed);
+    if (server && "url" in server) await signIn(server.url);
+  }
+
+  /** The person signs in on the server's page, however their account asks for it, and allows this device there. */
+  async function signIn(url: string) {
+    if (signingIn) return;
+    signingIn = true;
+    try {
+      const request = await askToSignIn(url, `${hostname()}, ${vscode.env.appName}`);
+      if ("problem" in request) return void vscode.window.showErrorMessage(`Kavri is not connected: ${request.problem}.`);
+      await vscode.env.openExternal(vscode.Uri.parse(request.page, true));
+      const answer = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, cancellable: true, title: `Sign in to Kavri in your browser, and check that it shows ${request.code}` },
+        (_, cancel) => waitForSignIn(url, request, () => cancel.isCancellationRequested),
       );
+      if (!answer) return;
+      if ("problem" in answer) return void vscode.window.showErrorMessage(`Kavri is not connected: ${answer.problem}.`);
+      if (serverUrl() !== url) {
+        // A token belongs to one server, so the old one must not be sent to the new one.
+        await extension.secrets.delete(TOKEN_KEY);
+        await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
+      }
+      await extension.secrets.store(TOKEN_KEY, answer.token);
+      void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
+    } finally {
+      signingIn = false;
     }
   }
 
   /** The web app's link to VS Code. Any page can open one, so the person has to agree to the address. */
   async function openLink(uri: vscode.Uri) {
     const link = readLink(uri.path, uri.query);
-    if (!link) return void vscode.window.showErrorMessage("Kavri could not read that link. Make a new one in the web app, under Devices.");
-    const { url, code } = link;
+    if (!link) return void vscode.window.showErrorMessage('Kavri could not read that link. Run "Kavri: Sign In" and enter your server\'s address.');
+    const { url } = link;
     const before = serverUrl();
     const moves = before !== url && (await extension.secrets.get(TOKEN_KEY)) !== undefined;
-    const agree = "Connect";
+    const agree = "Sign in";
     const answer = await vscode.window.showInformationMessage(
       `Connect Kavri to ${url}?`,
       {
         modal: true,
-        detail: `The time and notes you record in VS Code will be sent there.${moves ? ` It takes the place of ${before}.` : ""} Only agree if you just asked for this in your own Kavri.`,
+        detail: `The time and notes you record in VS Code will be sent there.${moves ? ` It takes the place of ${before}.` : ""} Only agree if this is your own Kavri.`,
       },
       agree,
     );
-    if (answer !== agree) return;
-    const found = await useCode(url, code);
-    if ("problem" in found) return void vscode.window.showErrorMessage(`Kavri is not connected: ${found.problem}.`);
-    if (before !== url) {
-      // A token belongs to one server, so the old one must not be sent to the new one.
-      await extension.secrets.delete(TOKEN_KEY);
-      await vscode.workspace.getConfiguration("kavri").update("serverUrl", url, vscode.ConfigurationTarget.Global);
-    }
-    await extension.secrets.store(TOKEN_KEY, found.token);
-    void vscode.window.showInformationMessage(`Kavri is connected to ${url}.`);
+    if (answer === agree) await signIn(url);
   }
 
   async function retry() {
@@ -895,7 +893,7 @@ export async function activate(extension: vscode.ExtensionContext) {
     vscode.commands.registerCommand("kavri.reviewToday", reviewToday),
     vscode.commands.registerCommand("kavri.openSettings", () => settingsPage.open()),
     vscode.commands.registerCommand("kavri.chooseSkippedRepos", chooseSkippedRepos),
-    vscode.commands.registerCommand("kavri.changeServer", changeServer),
+    vscode.commands.registerCommand("kavri.changeServer", connect),
   );
 
   function windowChanged(state: vscode.WindowState) {

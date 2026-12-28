@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, MONDAY, NOW, test } from "./server.js";
+import { expect, MONDAY, NOW, PASSWORD, test } from "./server.js";
 
 const PAGES = ["timesheet", `timesheet/${MONDAY}`, "review", "reports", "dashboards", "forecast", "clients", "projects", "tasks", "team", "team/sam", "audit", "devices", "settings", "profile"];
 const SIZES = {
@@ -47,29 +47,58 @@ test.describe("dialogs open and close", () => {
   }
 });
 
-test("VS Code is connected with a link that works once, or with a token", async ({ page, open, server }) => {
+/** What an app does when someone signs in there. */
+async function askFor(url: string, path: string, body: object) {
+  const reply = await fetch(`${url}/v1/auth/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return reply.json() as Promise<Record<string, string>>;
+}
+
+test("a device is connected by signing in, and only once its person allows it", async ({ page, open, server }) => {
+  const { secret, code } = await askFor(server.url, "requests", { name: "laptop, VS Code" });
+  await open(`connect=${code}`);
+  await expect(page.locator(".connect-code")).toHaveText(code!);
+  await expect(page.getByText("Ann Example")).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/connect.png` });
+  expect(await askFor(server.url, "requests/token", { secret })).toEqual({ status: "waiting" });
+  await page.getByLabel("Name").fill("work laptop");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
+  expect(await askFor(server.url, "requests/token", { secret })).toMatchObject({ status: "allowed", name: "work laptop" });
+  await page.getByRole("button", { name: "Open Kavri" }).click();
+  await open("devices");
+  await expect(page.getByRole("row", { name: /work laptop/ })).toBeVisible();
+
+  // Written the way VS Code opens it.
+  const other = await askFor(server.url, "requests", { name: "stranger" });
+  await open(`connect%3D${other.code}`);
+  await page.getByRole("button", { name: "Refuse" }).click();
+  await expect(page.getByRole("heading", { name: "Refused" })).toBeVisible();
+  expect(await askFor(server.url, "requests/token", { secret: other.secret })).toEqual({ status: "refused" });
+});
+
+test("someone signed out signs in first, then connects the device", async ({ page, open, server }) => {
+  const { code } = await askFor(server.url, "requests", { name: "laptop" });
+  await open(`connect=${code}`);
+  await page.getByRole("button", { name: "Not you?" }).click();
+  await expect(page.getByText("Sign in to connect your device.")).toBeVisible();
+  await page.getByLabel("Email").fill("ann@example.com");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".connect-code")).toHaveText(code!);
+});
+
+test("Devices shows how to connect each app, and makes tokens only for scripts and agents", async ({ page, open, server }) => {
   await open("devices");
   await page.getByRole("button", { name: "Add device" }).first().click();
   const dialog = page.locator("dialog");
-  await dialog.getByLabel("Name").fill("work laptop");
-  await dialog.getByRole("button", { name: "Continue" }).click();
   const link = new URL((await dialog.getByRole("link", { name: "Open VS Code" }).getAttribute("href"))!);
   expect(link.href).toMatch(/^vscode:\/\/kavri\.kavri-vscode\/connect\?/);
-  expect(link.searchParams.get("url")).toBe(server.url);
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/link.png` });
-  const reply = await fetch(`${server.url}/v1/auth/device`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code: link.searchParams.get("code") }),
-  });
-  expect(await reply.json()).toMatchObject({ name: "work laptop" });
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("row", { name: /work laptop/ })).toBeVisible();
-
-  await page.getByRole("button", { name: "Add device" }).first().click();
-  await dialog.getByLabel("Name").fill("other");
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await dialog.getByRole("button", { name: "Use a token instead" }).click();
+  expect([...link.searchParams]).toEqual([["url", server.url]]);
+  await dialog.getByLabel("For").selectOption("cli");
+  await expect(dialog.getByLabel("Command", { exact: true })).toHaveValue(`kavri connect ${server.url}`);
+  await dialog.getByLabel("For").selectOption("script");
+  await dialog.getByLabel("Name").fill("report");
+  await dialog.getByRole("button", { name: "Add device" }).click();
   await expect(dialog.getByLabel("Device token")).toHaveValue(/^kavri_/);
 });
 

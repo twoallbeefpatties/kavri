@@ -141,6 +141,15 @@ test("delete a commit", async ({ page, open }) => {
   await expect(commit).toHaveCount(0);
 });
 
+test("many commits in a row stay behind one line until it is opened", async ({ page, server, open }) => {
+  const commits = ["Add tests", "Rename", "Lint"].map((text, i) => ({ id: `fff000${i}`, kind: "commit" as const, at: at(MONDAY, `09:5${i + 1}`), timeZone: "UTC", actor: { type: "person" as const }, context: { key: "github.com/me/app" }, text }));
+  server.store.addMarks(server.device, commits, NOW);
+  await open(`timesheet/${MONDAY}`);
+  await expect(page.locator(".note", { hasText: "Lint" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^4 commits/ }).click();
+  await expect(page.locator(".note", { hasText: "Lint" })).toBeVisible();
+});
+
 test("keys step through weeks, but not while a form is open", async ({ page, open }) => {
   await open("timesheet");
   const week = page.getByTitle("Go to a date");
@@ -268,7 +277,7 @@ test("a week says what entries share once, and back-to-back entries read as one 
   await expect(page.locator(".drill .common")).toHaveText("All of it: main · Open project");
   await expect(list).not.toContainText("main");
   await expect(lines).toHaveCount(4);
-  await expect(list.locator(".drill-day")).toHaveText(["Mon, Jan 5 3h 30m", "Tue, Jan 6 6h 00m"]);
+  await expect(list.locator(".drill-day")).toHaveText(["Mon, Jan 53h 30m", "Tue, Jan 6"]);
 
   const stretch = page.getByRole("button", { name: /^3 entries, Mon, Jan 5, 4:00 PM/ });
   await expect(lines.nth(2)).toContainText("1h 00m");

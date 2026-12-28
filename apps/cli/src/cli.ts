@@ -1,4 +1,4 @@
-import { checkConnection, currentTimer, DiskQueue, firstCommit, loadTasks, sendMarks, sendRepos, type Connection, type CurrentTimer } from "@kavri/client";
+import { askToSignIn, checkConnection, currentTimer, DiskQueue, firstCommit, loadTasks, readServer, sendMarks, sendRepos, waitForSignIn, type Connection, type CurrentTimer } from "@kavri/client";
 import {
   buildTimers,
   contextForTask,
@@ -13,9 +13,10 @@ import {
   type WorkContext,
 } from "@kavri/core";
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { configFolder, DEFAULT_URL, oldTokenFor, readConnection, saveConnection, savedTasks, savedToken, saveTasks, type Env } from "./config.js";
+import { configFolder, DEFAULT_URL, oldTokenFor, queueKeys, readConnection, saveConnection, savedTasks, saveTasks, usesKeychain, works, type Env } from "./config.js";
 import { gitContext } from "./git.js";
 import { KeychainError, type Keychain } from "./keychain.js";
 import { createMcp } from "./mcp.js";
@@ -25,7 +26,7 @@ import about from "../package.json" with { type: "json" };
 const { version } = about;
 
 export const usage = `Usage:
-  kavri connect [url]      Save the server address and a device token
+  kavri connect [url]      Connect to your server, by signing in in your browser
   kavri start [label]      Start a timer, and stop the last one
   kavri stop               Stop the timer
   kavri status             Show the timer
@@ -39,7 +40,8 @@ Options:
   --task <key>      Start the timer for a task, such as BOOK-12
   --branch <name>   Branch to go with a label
   --agent <name>    Track an agent's time instead of yours
-  --no-keychain     With connect, keep the token in a private file instead
+  --no-keychain     With connect, keep the token in a private file instead. It is not encrypted
+  --with-token      With connect, read a device token from standard input instead of signing in
   --json            Print one JSON object. Times are UTC milliseconds
   --version         Show the version
   --help            Show this help
@@ -59,7 +61,9 @@ export interface Io {
   /** Reads the token without showing it. */
   readToken: (prompt: string) => Promise<string>;
   now?: () => number;
-  /** Where to keep the token. Without one, it goes in a file. */
+  /** Shows a page in the person's browser, if there is one. */
+  open?: (page: string) => void;
+  /** Where to keep the token. */
   keychain?: Keychain | undefined;
   /** Standard input, line by line. */
   lines?: () => AsyncIterable<string>;
@@ -99,14 +103,16 @@ async function dispatch(args: string[], io: Io): Promise<number> {
     throw new UsageError("--branch goes with a label: kavri start <label> --branch <name>");
   }
   if (values.task !== undefined && command !== "start") throw new UsageError("--task goes with start: kavri start --task <key>");
-  if (values["no-keychain"] && command !== "connect") throw new UsageError("--no-keychain goes with connect");
+  for (const option of ["no-keychain", "with-token"] as const) {
+    if (values[option] && command !== "connect") throw new UsageError(`--${option} goes with connect`);
+  }
   const actor: Actor = values.agent === undefined ? { type: "person" } : { type: "agent", id: limit(values.agent, 200, "--agent") };
   const say = (data: object, lines: string[]) =>
     io.out(values.json ? JSON.stringify(data) : lines.map(clean).join("\n"));
 
   switch (command) {
     case "connect":
-      return connect(text, values["no-keychain"] ? { ...io, keychain: undefined } : io, say);
+      return connect(text, io, say, { withToken: values["with-token"] === true, inFile: values["no-keychain"] === true });
     case "start": {
       const task = values.task === undefined ? undefined : await findTask(io, limit(values.task, 100, "--task"));
       const here = text ? undefined : await gitContext(io.cwd);
@@ -215,7 +221,7 @@ async function status(io: Io, say: Say, actor: Actor): Promise<number> {
     : [problem ? "No timer started here is waiting to upload" : "No timer is running"];
   if (problem) lines.push(`${explain(problem)} ${waiting} waiting to upload.`);
   const old = io.keychain && (await oldTokenFor(io.env));
-  if (old) lines.push(`Your token is in a plain file. To move it to the keychain, run kavri connect ${old} and press Enter.`);
+  if (old) lines.push(`Your token is in a plain file. To move it to the keychain, run kavri connect ${old}`);
   if (update) lines.push(`${update.text} See ${update.url}`);
   say({ timer: running ? describe(running, tasks, now) : null, online: !problem, waiting, ...(problem ? { problem } : {}), ...(update && { update }) }, lines);
   return problem ? 1 : 0;
@@ -232,6 +238,12 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
     problem = "locked";
     return undefined;
   });
+  if (io.keychain) {
+    const keys = queueKeys(io.env, io.keychain);
+    queue.useKeys(keys);
+    // Only once the keychain gave the token, since it can be locked. If it fails now, nothing changes.
+    if (saved && (await usesKeychain(io.env))) await queue.protect(keys).catch(() => {});
+  }
   let release: string | undefined;
   const connection = saved && { ...saved, onRelease: (server: string) => (release = server) };
   let timers: CurrentTimer | undefined;
@@ -250,6 +262,7 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
   }
 
   const waiting = await queue.peek(Infinity);
+  const { locked } = await queue.counts();
   timers ??= fromMarks(waiting, actor);
   let tasks = await savedTasks(io.env, connection?.url);
   const named = [timers.running?.taskId, timers.last?.taskId].filter((id) => id !== undefined);
@@ -258,7 +271,7 @@ async function sync(io: Io, queue: DiskQueue<NewMark>, actor: Actor) {
     tasks = (await freshTasks(io, connection)) ?? tasks;
   }
   const update = updateFor("the kavri command", io.version ?? version, release);
-  return { timers, tasks, waiting: waiting.length, refused, problem, update };
+  return { timers, tasks, waiting: waiting.length + locked, refused, problem, update };
 }
 
 async function freshTasks(io: Io, connection: Connection): Promise<TimerTask[] | undefined> {
@@ -310,28 +323,41 @@ function fromMarks(marks: NewMark[], actor: Actor): CurrentTimer {
   return { ...(running && { running }), ...(last && { last }) };
 }
 
-async function connect(address: string, io: Io, say: Say): Promise<number> {
-  const url = address || io.env.KAVRI_URL || DEFAULT_URL;
-  const parsed = URL.canParse(url) ? new URL(url) : undefined;
-  if (!parsed || !/^https?:$/.test(parsed.protocol)) {
-    throw new UsageError(`"${url}" is not a web address, such as https://kavri.example.com`);
+async function connect(address: string, io: Io, say: Say, { withToken, inFile }: { withToken: boolean; inFile: boolean }): Promise<number> {
+  const server = readServer(address || io.env.KAVRI_URL || DEFAULT_URL);
+  if ("problem" in server) throw new UsageError(`${server.problem}.`);
+  const { url } = server;
+  // Found out first, so nobody signs in for a token that then has nowhere to go.
+  if (!inFile && !(io.keychain && (await works(io.keychain, configFolder(io.env))))) {
+    throw new Error("This computer has no keychain that works, so the token could not be kept encrypted. To keep it in a file that only you can read, add --no-keychain. For a script, set KAVRI_TOKEN instead.");
   }
-  if (parsed.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
-    io.err("This address is not encrypted, so the token can be read on the way. Use HTTPS or a VPN.");
-  }
-  const before = await savedToken(io.env, url, io.keychain);
-  const token = (await io.readToken(`Device token for ${clean(url)}${before ? " (Enter keeps the saved one)" : ""}: `)).trim() || before;
+  const token = withToken ? (await io.readToken(`Device token for ${clean(url)}: `)).trim() : await signIn(url, io);
   if (!token) throw new UsageError("No token given");
 
   const check = await checkConnection({ url, token, timeoutMs: 5_000 });
   if (check.status === "unauthorized") throw new Error(`${url} did not accept that token. It may be mistyped or revoked.`);
-  const keychain = await saveConnection(io.env, { url, token }, io.keychain);
+  await saveConnection(io.env, { url, token }, inFile ? undefined : io.keychain);
+  const queue = await openQueue(io.env);
+  // `sync` tries again if this does not work.
+  if (inFile) await queue.unprotect();
+  else if (io.keychain && !io.env.KAVRI_TOKEN) await queue.protect(queueKeys(io.env, io.keychain)).catch(() => {});
   const connected = check.status === "ok";
-  say({ connected, url, keychain }, [
+  say({ connected, url, keychain: !inFile }, [
     connected ? `Connected to ${url}` : `Token saved, but not checked. ${check.message}.`,
-    keychain ? "The token is in this computer's keychain." : `The token is in ${configFolder(io.env)}, in a file for your user only.`,
+    inFile ? `The token is in ${configFolder(io.env)}, in a file for your user only. It is not encrypted.` : "The token is in this computer's keychain.",
   ]);
   return 0;
+}
+
+/** The person signs in on the server's own page, on this computer or any other. */
+async function signIn(url: string, io: Io): Promise<string> {
+  const request = await askToSignIn(url, `${hostname()}, command line`);
+  if ("problem" in request) throw new Error(`${request.problem}.`);
+  io.err(`To connect, sign in at:\n\n  ${request.page}\n\nCheck that it shows this code: ${request.code}\nWaiting…`);
+  io.open?.(request.page);
+  const answer = await waitForSignIn(url, request);
+  if (!answer || "problem" in answer) throw new Error(`${answer?.problem ?? "Stopped"}.`);
+  return answer.token;
 }
 
 /** Lets the server notice this repo under another name. Only a hint, so nothing is said if it fails. */
@@ -349,7 +375,7 @@ function needRepo(context: WorkContext | undefined): WorkContext {
 const queueFolder = (env: Env) => join(configFolder(env), "marks");
 
 async function openQueue(env: Env) {
-  const queue = new DiskQueue<NewMark>(queueFolder(env));
+  const queue = new DiskQueue<NewMark>(queueFolder(env), { plain: Boolean(env.KAVRI_TOKEN) });
   await queue.open();
   return queue;
 }
@@ -365,6 +391,7 @@ function parse(args: string[]) {
         agent: { type: "string" },
         json: { type: "boolean" },
         "no-keychain": { type: "boolean" },
+        "with-token": { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean" },
       },

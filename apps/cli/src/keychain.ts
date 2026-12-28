@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 /** Where the operating system keeps secrets. An account is the folder a token belongs to. */
 export interface Keychain {
@@ -49,6 +51,23 @@ export function systemKeychain(platform: string = process.platform, run: Exec = 
         // These would end the quotes below, or start another command.
         if (/["\\\r\n]/.test(account + secret)) throw new Error("This cannot be kept in the keychain");
         await run("security", ["-i"], `add-generic-password -U -s "kavri" -a "${account}" -w "${secret}"\n`);
+      },
+    };
+  }
+  if (platform === "win32") {
+    // Windows encrypts it for this user on this computer (DPAPI). What comes out is only readable there, so it can be in a file.
+    const shell = (script: string, input: string) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], input);
+    const file = (account: string) => `${account}.token`;
+    return {
+      read: async (account) =>
+        (await shell("$s = ConvertTo-SecureString ([Console]::In.ReadToEnd().Trim()); [Console]::Out.Write([Net.NetworkCredential]::new('', $s).Password)", await readFile(file(account), "utf8"))).trim() || undefined,
+      write: async (account, secret) => {
+        const sealed = await shell("$s = ConvertTo-SecureString ([Console]::In.ReadToEnd().Trim()) -AsPlainText -Force; [Console]::Out.Write((ConvertFrom-SecureString $s))", secret);
+        // Never what came in, whatever the program did.
+        if (!/^[0-9a-f]+$/i.test(sealed.trim())) throw new Error("Windows did not encrypt it");
+        await mkdir(dirname(file(account)), { recursive: true });
+        await writeFile(`${file(account)}.tmp`, sealed.trim(), { mode: 0o600 });
+        await rename(`${file(account)}.tmp`, file(account));
       },
     };
   }

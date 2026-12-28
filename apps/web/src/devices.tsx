@@ -6,14 +6,16 @@ import { Icon } from "./icons.js";
 import { Empty, PageHead, Table } from "./shared.js";
 import { CopyText, Dialog, fieldsOf, Problem, useAction } from "./ui.js";
 
-type For = "vscode" | "device" | "agent";
-type Open = { kind: "add" } | { kind: "link"; name: string; url: string } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
+type For = "vscode" | "browser" | "cli" | "script" | "agent";
+type Open = { kind: "add" } | { kind: "added"; device: Device; token: string } | { kind: "rename" | "remove"; device: Device };
 
 export function DevicesPage({ api, now, release, onFail }: { api: Api; now: number; release: string | null; onFail: (error: unknown) => void }) {
   const [devices, setDevices] = useState<Device[]>();
   const [open, setOpen] = useState<Open>();
   const [what, setWhat] = useState<For>("vscode");
   const forAgent = what === "agent";
+  /** The rest sign in by themselves, so there is nothing to make here. */
+  const takesToken = forAgent || what === "script";
   const list = useAction(onFail);
   const form = useAction(onFail);
   const fetchList = list.run;
@@ -30,7 +32,7 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
     <>
       <PageHead
         title="Devices"
-        hint="VS Code, the command line, and the browser extension each need their own device. This web app needs none. A script can use a device's token too."
+        hint="VS Code, the command line, and the browser extension each connect as a device, when you sign in there. This web app needs none."
       >
         <button className="primary" onClick={() => {
             setWhat("vscode");
@@ -98,10 +100,6 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
               const name = field("name");
               const agent = forAgent ? { forPerson: field("forPerson") !== "", days: Number(field("days")) } : undefined;
               change(async () => {
-                if (open.kind === "add" && what === "vscode") {
-                  const { code } = await api.deviceCode(name);
-                  return { kind: "link", name, url: `vscode://kavri.kavri-vscode/connect?${new URLSearchParams({ url: location.origin, code })}` };
-                }
                 if (open.kind === "add") return { kind: "added", ...(await api.addDevice(name, agent)) };
                 await api.renameDevice(open.device.id, name);
               });
@@ -112,22 +110,27 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
                 For
                 <select value={what} onChange={(event) => setWhat(event.target.value as For)}>
                   <option value="vscode">VS Code</option>
-                  <option value="device">The command line, or a browser</option>
+                  <option value="browser">A browser</option>
+                  <option value="cli">The command line</option>
+                  <option value="script">A script</option>
                   <option value="agent">An AI agent</option>
                 </select>
               </label>
             )}
+            {open.kind === "add" && !takesToken && <HowTo what={what} />}
+            {(open.kind === "rename" || takesToken) && (
             <label>
               Name
               <input
                 name="name"
                 defaultValue={open.kind === "rename" ? open.device.name : ""}
-                placeholder={open.kind !== "add" || what === "vscode" ? "Laptop, VS Code" : forAgent ? "claude" : "Laptop, command line"}
+                placeholder={open.kind !== "add" ? "Laptop, VS Code" : forAgent ? "claude" : "Nightly report"}
                 maxLength={100}
                 autoComplete="off"
                 required
               />
             </label>
+            )}
             {open.kind === "add" && forAgent && (
               <>
                 <p className="muted">
@@ -151,38 +154,14 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
               </>
             )}
             <Problem text={form.problem} />
-            <div className="buttons">
-              <button className="primary" disabled={form.busy}>
-                {open.kind === "rename" ? "Save" : what === "vscode" ? "Continue" : "Add device"}
-              </button>
-            </div>
+            {(open.kind === "rename" || takesToken) && (
+              <div className="buttons">
+                <button className="primary" disabled={form.busy}>
+                  {open.kind === "rename" ? "Save" : "Add device"}
+                </button>
+              </div>
+            )}
           </form>
-        </Dialog>
-      )}
-      {open?.kind === "link" && (
-        <Dialog
-          key="link"
-          title={`Connect ${open.name}`}
-          closeName="Done"
-          onClose={() => {
-            setOpen(undefined);
-            void load();
-          }}
-        >
-          <div className="options">
-            <p>
-              This opens VS Code, which asks you before it connects. The Kavri extension has to be installed there. The link works once, for 5 minutes.
-            </p>
-            <Problem text={form.problem} />
-            <div className="buttons">
-              <a className="button primary" href={open.url}>
-                Open VS Code
-              </a>
-              <button disabled={form.busy} onClick={() => change(async () => ({ kind: "added", ...(await api.addDevice(open.name)) }))}>
-                Use a token instead
-              </button>
-            </div>
-          </div>
         </Dialog>
       )}
       {open?.kind === "added" && (
@@ -201,17 +180,9 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
                 </p>
               </>
             ) : (
-              <>
-            <p>
-              <strong>VS Code:</strong> run <em>Kavri: Connect to Server</em> from the Command Palette and paste it.
-            </p>
-            <p>
-              <strong>Command line:</strong> run <code>kavri connect {location.origin}</code> and paste it.
-            </p>
-            <p>
-              <strong>Browser extension:</strong> open its settings, enter <code>{location.origin}</code>, and paste it.
-            </p>
-              </>
+              <p>
+                Give it to the script as <code>KAVRI_TOKEN</code>, with <code>KAVRI_URL</code> set to <code>{location.origin}</code>. Anyone who has it can add time as you.
+              </p>
             )}
           </div>
         </Dialog>
@@ -220,7 +191,7 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
         <Dialog key="remove" title={`Remove ${open.device.name}?`} closeName="Cancel" onClose={() => setOpen(undefined)}>
           <div className="options">
             <p>
-              It can no longer send time, and connecting it again needs a new token. Time it already sent stays in your
+              It can no longer send time, and has to sign in again to connect. Time it already sent stays in your
               timesheet.
             </p>
             <Problem text={form.problem} />
@@ -232,6 +203,36 @@ export function DevicesPage({ api, now, release, onFail }: { api: Api; now: numb
           </div>
         </Dialog>
       )}
+    </>
+  );
+}
+
+/** Apps connect when the person signs in there, so this only shows the way. */
+function HowTo({ what }: { what: For }) {
+  if (what === "vscode") {
+    return (
+      <>
+        <p>With the Kavri extension installed, this opens VS Code, which brings you back here to allow it.</p>
+        <div className="buttons">
+          <a className="button primary" href={`vscode://kavri.kavri-vscode/connect?${new URLSearchParams({ url: location.origin })}`}>
+            Open VS Code
+          </a>
+        </div>
+        <p className="muted">
+          Or run <em>Kavri: Sign In</em> there.
+        </p>
+      </>
+    );
+  }
+  return what === "browser" ? (
+    <>
+      <p>Click the Kavri button in that browser, choose to connect, and enter this address. Its sign-in page opens there.</p>
+      <CopyText label="Server address" value={location.origin} />
+    </>
+  ) : (
+    <>
+      <p>Run this, then sign in on the page that it shows.</p>
+      <CopyText label="Command" value={`kavri connect ${location.origin}`} />
     </>
   );
 }

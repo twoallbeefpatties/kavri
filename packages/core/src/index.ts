@@ -9,6 +9,7 @@ export { buildTimers, isClockAhead, type Mark, type NewMark, type Timer } from "
 export { awayPeriods, gapKind, SHORT_SILENCE_MS, WATCH_MS, type PresenceMark, type Stop, type StopReason } from "./presence.js";
 export { newTrackerState, Tracker, type TrackerOptions, type TrackerState } from "./tracker.js";
 export { extensionFile, isNewer, releaseOf, releasePage, RELEASES, updateFor, type Update } from "./release.js";
+export { clock, contextFrom, dayView, lastGap, taskName, type Gap, type GapChoice, type Line, type TaskName } from "./day-view.js";
 export { uploadQueue, type Queue, type SendResult, type UploadResult } from "./upload.js";
 export {
   dayRange,

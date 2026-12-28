@@ -73,6 +73,7 @@ export function sayEvent({ byId, byName, via, area, action, personId, about, det
   if (action === "weekly_hours") return say(`changed the hours ${about} works in a week`);
   if (action === "audit_exported") return say(`exported the audit log, ${detail}`);
   if (action === "restored") return say("restored a backup. Anything after it is gone, from this log too");
+  if (action === "secrets_forgotten") return say("removed all secrets, since their key was lost: two-factor, GitHub tokens, and calendar addresses");
   if (area === "server" && action === "changed") return say("changed the server settings");
   return say(`${action.replaceAll("_", " ")} ${detail}`.trim());
 }

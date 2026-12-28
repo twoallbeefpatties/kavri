@@ -482,12 +482,17 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .when { grid-area: when; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
 .label { grid-area: label; }
 .duration { grid-area: duration; min-width: 6.5rem; font-size: 1.1rem; font-weight: 600; text-align: right; }
+.settled { position: relative; margin-right: 0.45rem; color: var(--good); font-size: 0.8rem; font-weight: 400; }
 .duration .done { display: block; padding: 0; font-size: 0.8rem; font-weight: 400; }
 .item.deleted .done { color: inherit; }
 .label { min-width: 0; overflow-wrap: anywhere; }
 .key { font-weight: 600; }
 .part { display: block; color: var(--muted); font-size: 0.87rem; font-variant-numeric: tabular-nums; }
 .actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
+/* Every row has these, so they only look like buttons on the row in use. They stay in sight for touch. */
+.item .actions button:not(.primary, .more-menu button) { border-color: transparent; background: none; color: var(--muted); }
+.item:is(:hover, :focus-within) .actions button:not(.primary, .danger, .more-menu button) { border-color: var(--edge); color: var(--text); }
+.item .actions button.danger { color: var(--problem); }
 .done { color: var(--good); padding-inline: 0.45rem; white-space: nowrap; }
 .item.deleted { color: var(--muted); }
 /* Time that may have run on with nobody there. */
@@ -524,7 +529,10 @@ tfoot th, tfoot td { border: 0; font-weight: 600; }
 .gap { display: flex; flex-wrap: wrap; gap: 0 1rem; align-items: center; }
 /* With the space after it, as wide as the times above. */
 .gap > .times { flex: 0 0 calc(var(--when) - 0.25rem); }
-.gap .link { min-height: 1.75rem; }
+.gap .link { min-height: 1.75rem; font-weight: 400; color: var(--text); text-decoration-color: var(--edge); text-underline-offset: 0.2em; }
+.gap .link:hover:not(:disabled) { color: var(--highlight-ink); text-decoration-color: currentColor; }
+.gap .skip { margin-left: auto; color: var(--muted); }
+.beside { margin-left: 0.5rem; color: var(--muted); font-size: 0.87rem; font-weight: 400; }
 .commit { font-family: ui-monospace, monospace; color: var(--muted); }
 .written textarea { display: block; width: 100%; margin-block: 1rem 0.75rem; padding: 0.75rem 0.9rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; resize: vertical; }
 .file { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; justify-items: start; font-weight: 500; }
@@ -640,9 +648,10 @@ dialog form p.muted { font-size: 0.87rem; }
 dialog h2 { font-size: 1.1rem; }
 dialog .pair, .fields .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 dialog .pair label, .fields .pair label { align-content: end; }
-dialog .buttons, .card .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+dialog .buttons, .card .buttons, .gate .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .card .buttons { margin-top: 0.75rem; }
 a.button { display: inline-grid; place-items: center; text-decoration: none; }
+a.button:not(.primary) { color: inherit; }
 dialog .buttons .primary { flex: 1; }
 dialog button { min-height: 2.3rem; }
 
@@ -664,9 +673,8 @@ dialog button { min-height: 2.3rem; }
 .plain-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .plain-list li:first-child { border-top: 0; }
 .audit { list-style: none; margin: 0; padding: 0 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shade); }
-.audit li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 0 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); font-size: 0.93rem; overflow-wrap: anywhere; }
+.audit li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); font-size: 0.93rem; overflow-wrap: anywhere; }
 .audit li:last-child { border-bottom: 0; }
-.audit li > :last-child { font-size: 0.87rem; }
 .audit .failed strong { color: var(--problem); }
 .audit-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.9rem; margin-bottom: 0.9rem; }
 .audit-filter label { flex: 1 1 9rem; min-width: 0; }
@@ -693,22 +701,37 @@ dialog button { min-height: 2.3rem; }
 .drill .new-day { padding-top: 0.5rem; }
 .drill .new-day:not(:first-child) { margin-top: 0.35rem; border-top: 1px solid var(--line); }
 .drill-day { grid-column: 1; font-weight: 500; white-space: nowrap; }
-.drill-day .muted { margin-left: 0.4rem; }
+.day-sum { margin-left: 0.6rem; color: var(--muted); font-weight: 400; }
 .drill li > .drill-when { grid-column: 2; }
 .drill li > .drill-what { grid-column: 3; color: var(--muted); }
 .drill li > .drill-time { grid-column: 4; }
-.drill-what .badge, .drill-what .link { margin-left: 0.5rem; }
-.drill-what > :first-child { margin-left: 0; }
-.drill-what .link { min-height: 0; padding-block: 0; font-weight: 400; line-height: inherit; }
+.drill li > .drill-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; }
+.drill-what .badge { margin-left: 0.5rem; }
+/* Quiet, since the times are what the list is for. */
+.count { display: inline-flex; align-items: center; gap: 0.15rem; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-weight: 400; line-height: inherit; }
+.count:hover:not(:disabled) { background: none; color: var(--highlight-ink); }
+.count svg { margin: 0; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform 0.12s; }
+.count[aria-expanded="true"] svg { transform: rotate(90deg); }
 .drill .inside { color: var(--muted); font-size: 0.93rem; }
 .drill .inside .drill-when { padding-left: 0.9rem; border-left: 2px solid var(--line); }
 .drill .common { margin: 0.15rem 0 0.35rem; }
+.drill .common .to { font-weight: 400; }
 /* A list can be narrow on any screen, such as in half of Dashboards, so its own width decides. */
 .entries { container-type: inline-size; }
 @container (width < 38rem) {
-  .drill li { grid-template-columns: minmax(0, 1fr) auto; }
-  .drill li > .drill-day { grid-column: 1 / -1; }
+  /* The day is a heading with its total, and each line under it is one row: when, what, how long. */
+  .drill li { grid-template-columns: 10.5rem minmax(0, 1fr) auto; padding: 0.12rem 0; }
+  .drill .new-day:not(:first-child) { margin-top: 0.5rem; border-top: 0; }
+  .drill li > .drill-day { grid-column: 1 / -1; display: flex; justify-content: space-between; margin-bottom: 0.1rem; }
+  .day-sum { color: var(--text); font-weight: 500; }
   .drill li > .drill-when { grid-column: 1; }
+  .drill li > .drill-what { grid-column: 2; }
+  .drill li > .drill-time { grid-column: 3; color: var(--muted); }
+  /* Room for the box that selects it. */
+  .drill li:has(input) { grid-template-columns: 12.5rem minmax(0, 1fr) auto; }
+}
+@container (width < 24rem) {
+  .drill li, .drill li:has(input) { grid-template-columns: minmax(0, 1fr) auto; }
   .drill li > .drill-time { grid-column: 2; }
   .drill li > .drill-what { grid-column: 1 / -1; grid-row: 3; }
 }
@@ -800,6 +823,7 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
 .gate-time span { display: block; font-size: 2.75rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .gate main { display: grid; align-items: center; justify-items: center; padding: 2rem 1.5rem; }
 .gate-form { width: 100%; max-width: 23rem; }
+.connect-code { padding: 0.7rem; border-radius: 10px; background: var(--raised); font: 600 1.6rem ui-monospace, monospace; letter-spacing: 0.08em; text-align: center; }
 .gate h1 { margin-bottom: 0.35rem; font-size: 2rem; line-height: 1.1; letter-spacing: -0.02em; }
 .gate .fields { gap: 1.1rem; max-width: none; margin-top: 1.75rem; }
 .gate input:not([type="checkbox"], [type="color"]) { min-height: 2.9rem; padding-left: 0.85rem; border-radius: 10px; font-size: 1rem; }
@@ -923,14 +947,13 @@ dialog form select, .timer-form select { width: 100%; min-width: 0; }
   .framed .drill > td, .framed.cards tbody .drill > td { padding: 0.25rem 1rem 0.5rem; text-align: left; }
   .framed.cards tbody tr.drill > td { display: block; }
   .cards .drill { padding: 0; }
-  .drill ul { max-width: calc(100vw - 4.5rem); }
-  .drill-what .link { min-height: 2.25rem; }
+  .entries { max-width: calc(100vw - 4.5rem); }
+  .count { min-height: 2.25rem; }
   .cards .row-actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 0.3rem; }
   .more-menu { right: auto; left: 0; }
   .note .more-menu { right: 0; left: auto; }
   .changes li { grid-template-columns: minmax(0, 1fr); }
-  .audit li { grid-template-columns: minmax(0, 1fr) auto; }
-  .audit li > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+  .audit li { grid-template-columns: minmax(0, 1fr); }
   .stepper span { font-size: 0.93rem; }
   /* The timer stays in reach of a thumb, so its form is always open. */
   .timer { position: fixed; z-index: 1; inset: auto 0 0; padding: 0.6rem 1rem max(0.75rem, env(safe-area-inset-bottom)); background: var(--side); border-top: 1px solid var(--line); }

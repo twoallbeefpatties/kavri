@@ -277,8 +277,10 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 
 - **Device keys:** each device creates a key pair when it is paired and signs its requests, so a stolen token is useless alone
 - **Device tokens, as built:** a token adds activity, timers, and notes. It cannot change or delete time, notes, or commits, and it reads its person's time only from the last two days, for the sidebar and the CLI
-- **Connecting VS Code:** the web app's link holds a code that works once, for 5 minutes, and never a token, since links end up in histories. Any page can open such a link, so VS Code names the address and asks first, or a stranger's page could have someone's time sent elsewhere
-- **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available. Built for the CLI on Linux and macOS, through the system's own program. Elsewhere, and where the keychain does not work, it is in a file only the user can read
+- **Connecting an app:** VS Code, the browser extension, and the CLI ask the server for a code and open the server's own page. The person signs in there with whatever their account asks for, compares the code, and allows or refuses the app, which only then gets its token, once. The app never sees a password, and a request ends after 10 minutes. Only a signed-in person can look up a code, and wrong ones are limited
+- **Links that open VS Code:** they hold only the server's address, never a code or token. Any page can open one, so VS Code names the address and asks first, or a stranger's page could have someone's time sent elsewhere
+- **Encryption on the way:** apps refuse to sign in to anything but HTTPS or this same computer
+- **Tokens:** short-lived, limited in scope, and kept in the OS keychain where available. Built for the CLI with the system's own programs: the keychain on Linux and macOS, and encryption for the Windows account. VS Code uses its encrypted storage, and the browser extension encrypts with a key the browser never gives out. A plain file is only used when asked for with `--no-keychain`
 - **Revocation:** takes effect immediately and closes open live connections
 - **Access checks:** every query is limited to the user and workspace, with automated tests that try to read another user’s data
 - **Sign-in:** passkeys or two-factor sign-in, and no default passwords. Built: passkeys, and a password, plus codes from an authenticator app that each person can turn on, which changing the password then takes too, and that an owner can require of everyone. Someone without it then has to set it up before anything else opens. Devices keep recording
@@ -287,6 +289,8 @@ All traffic uses HTTPS and secure WebSockets over TLS 1.3, and every device has 
 - **Backups:** each daily backup can be copied to a second folder, which the host connects from another disk or computer. Kavri holds no sign-in for it, and never makes the folder, since a missing one means the disk is not there. A failed copy counts as a failed backup, so nothing old is deleted that day
 - **Restore test:** `check-backup` restores the newest backup, and its copy, into a temporary place, and says what they hold
 - **Storage:** encrypted backups, documented disk encryption, and no sensitive data in logs
+- **Secrets in the database:** authenticator keys, GitHub tokens, and calendar addresses are encrypted with `KAVRI_SECRET_KEY`, or with a key the server makes next to the database. Time, names, and emails are not, since reports and search need them: that is what disk encryption is for. A lost key is never replaced by itself, which would turn off two-factor for everyone without a word
+- **Waiting records on devices:** VS Code and the CLI encrypt them for a public key, so one can be saved while the keychain is locked. The browser extension encrypts them, and its list of sites, with its own key
 - **Browser-facing headers:** every response sets a strict content security policy (own origin only, no framing, no inline scripts or styles), `nosniff`, `no-referrer`, a locked-down permissions policy, and `same-origin` opener policy. Once a browser arrives over HTTPS it is sent HSTS for that host, so it never falls back to plain HTTP. They are set in one place, the server's `onSend` hook
 - **Reminders, as built:** a timer that ran 5 hours, or 2, 3, or 8 if the person chose that, and a device that stopped recording, each once. The open page shows them, so no push service is involved, and they are off until a person turns them on in a browser. They follow the rule below too
 - **Push notifications:** never include project names or notes, since they pass through outside push services and show on lock screens
@@ -482,7 +486,8 @@ Until it has proved itself, this is a personal, self-hosted project. The earlies
 | Two-week trial | Dropped by Zach on Dec 24, 2026, so that what waited for it could be built. Automatic sessions are therefore not yet shown to be accurate enough, only believed to be |
 | Device tokens | They add, and read the last two days. A stolen one cannot change or read back earlier time |
 | Calendar feed | In, as an offer for gaps only. The desktop app stays in phase 3 |
-| Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. It is loaded from a folder, not from a store |
+| Browser extension | In, on Dec 24, 2026, at Zach's request. Only for sites a person adds, and only the repo or the site's name. For Chromium and Firefox. Loaded by hand and in no store until a production release, which Zach decided on Dec 27, 2026 |
+| Signing in from apps | On the server's own page, not with a pasted token. Passkeys cannot be used inside VS Code or a terminal, and no app should see a password. Zach asked for this on Dec 27, 2026. Tokens to copy are only for scripts and AI agents |
 | Agent tokens | A kind of their own, which ends by itself. They read 35 days, and act as the person only if that was allowed |
 | Looking for updates | Off by default, since it is the one thing the server would ask an outside service by itself |
 | Updating the VS Code extension | On a click, from Kavri's releases on GitHub. The server says which release it is, but never where to get it, or it could put any program on its people's computers |

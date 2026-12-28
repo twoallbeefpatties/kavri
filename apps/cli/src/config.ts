@@ -1,4 +1,4 @@
-import type { Connection } from "@kavri/client";
+import type { Connection, KeyStore } from "@kavri/client";
 import type { TimerTask } from "@kavri/core";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -29,16 +29,25 @@ export async function readConnection(env: Env, keychain?: Keychain): Promise<Con
   return token ? { url: env.KAVRI_URL || saved.url || DEFAULT_URL, token, timeoutMs: TIMEOUT_MS } : undefined;
 }
 
-/** Keeps the token in the keychain if there is one that works, or else in a file only this user can read. Says whether it did. */
-export async function saveConnection(env: Env, { url, token }: Connection, keychain?: Keychain): Promise<boolean> {
+/** Whether the token is in the keychain, and so what waits can be encrypted too. Not for scripts that bring their own. */
+export const usesKeychain = async (env: Env) => !env.KAVRI_TOKEN && (await readSaved(configFolder(env))).keychain === true;
+
+/** The keys of the records that wait. A keychain that is locked and one without the key look the same. */
+export const queueKeys = (env: Env, keychain: Keychain): KeyStore => ({
+  read: (id) => keychain.read(`${configFolder(env)}-queue-${id}`).catch(() => undefined),
+  write: (id, secret) => keychain.write(`${configFolder(env)}-queue-${id}`, secret),
+});
+
+/** Keeps the token in the keychain, or without one in a file only this user can read. Never in a file because a keychain failed. */
+export async function saveConnection(env: Env, { url, token }: Connection, keychain?: Keychain): Promise<void> {
   const folder = configFolder(env);
-  const kept = keychain !== undefined && (await keeps(keychain, folder, token));
+  const kept = keychain !== undefined;
+  if (kept && !(await keeps(keychain, folder, token))) throw new Error("The keychain did not keep the token, so nothing was saved.");
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const path = join(folder, "config.json");
   // A new file each time, so it is private even if an older one was not.
   await writeFile(`${path}.tmp`, `${JSON.stringify({ url, keychain: kept, ...(!kept && { token }) }, null, 2)}\n`, { mode: 0o600 });
   await rename(`${path}.tmp`, path);
-  return kept;
 }
 
 /** The address of a token that is in the file only because a version without the keychain put it there. */
@@ -47,17 +56,15 @@ export async function oldTokenFor(env: Env): Promise<string | undefined> {
   return !env.KAVRI_TOKEN && token && keychain === undefined ? url : undefined;
 }
 
-/** The token saved for this address. One for another address must never be sent here. */
-export async function savedToken(env: Env, url: string, keychain?: Keychain): Promise<string | undefined> {
-  const saved = await readConnection({ ...env, KAVRI_URL: undefined, KAVRI_TOKEN: undefined }, keychain).catch(() => undefined);
-  return saved?.url === url ? saved.token : undefined;
+/** Tries it with something that is no secret. A keychain can take a secret and not give it again. */
+export async function works(keychain: Keychain, account: string): Promise<boolean> {
+  return keeps(keychain, `${account}-check`, "kavri");
 }
 
-/** Reads it back, since a keychain can take a secret and not give it again. */
-async function keeps(keychain: Keychain, account: string, token: string): Promise<boolean> {
+async function keeps(keychain: Keychain, account: string, secret: string): Promise<boolean> {
   try {
-    await keychain.write(account, token);
-    return (await keychain.read(account)) === token;
+    await keychain.write(account, secret);
+    return (await keychain.read(account)) === secret;
   } catch {
     return false;
   }

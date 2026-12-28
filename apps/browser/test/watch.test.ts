@@ -1,6 +1,6 @@
 import { awayPeriods, buildSessions, type NewEvent, type NewMark } from "@kavri/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { endWatch, newWatched, watch, type Watched, type Watching } from "../src/watch.js";
+import { act, endWatch, isPaused, newWatched, watch, type Watched, type Watching } from "../src/watch.js";
 
 const MIN = 60_000;
 const START = Date.UTC(2026, 0, 5, 9);
@@ -128,5 +128,33 @@ describe("pausing", () => {
     look(0, repo);
     keep(endWatch(watched, START + 60 * MIN, options, true));
     expect(marks).toEqual([]);
+  });
+
+  it("ends by itself when it was for a set time", () => {
+    look(0, repo);
+    keep(endWatch(watched, START, options, true, { minutes: 30 }));
+    expect(isPaused(watched, START + 29 * MIN)).toBe(true);
+    expect(isPaused(watched, START + 30 * MIN)).toBe(false);
+    keep(endWatch(watched, START, options, true));
+    expect(isPaused(watched, START + 30 * 24 * 60 * MIN)).toBe(true);
+  });
+
+  it("says why when only timers are to count", () => {
+    look(0, repo);
+    keep(endWatch(watched, START + MIN, options, false, { why: "manual" }));
+    expect(isPaused(watched, START + MIN)).toBe(false);
+    expect(marks).toEqual([expect.objectContaining({ kind: "pause", reason: "manual" })]);
+  });
+});
+
+describe("timers", () => {
+  it("run on while the browser is closed, and go on recording the page", () => {
+    look(0, repo);
+    keep(act(watched, START + MIN, options, (tracker) => void tracker.start({ key: "Client call" }, START + MIN)));
+    first = true;
+    look(5, repo);
+    expect(marks).toEqual([expect.objectContaining({ kind: "start", at: START + MIN })]);
+    expect(watched.tracker.running).toMatchObject({ context: { key: "Client call" } });
+    expect(minutesOf(events)).toEqual([0, 5]);
   });
 });

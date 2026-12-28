@@ -366,6 +366,8 @@ function Summary({ by, rows, sum }: { by: Tab; rows: ReportRow[]; sum: { accepte
   const width = (time: number) => ({ width: `${(time / most) * 100}%` });
   // With nothing to accept, the two columns would only repeat the time.
   const waits = sum.toReview > 0;
+  /** A column of zeros hides the few numbers in it. */
+  const some = (time: number) => (time > 0 ? formatDuration(time) : <span className="muted">–</span>);
   const { currency } = useShared().catalog;
   const paid = sum.amount > 0;
   const columns = 3 + (waits ? 2 : 0) + (paid ? 1 : 0);
@@ -412,8 +414,8 @@ function Summary({ by, rows, sum }: { by: Tab; rows: ReportRow[]; sum: { accepte
                   {row.toReview > 0 && <span className="to-do" style={width(row.toReview)} />}
                 </span>
               </td>
-              {waits && <td>{formatDuration(row.accepted)}</td>}
-              {waits && <td>{formatDuration(row.toReview)}</td>}
+              {waits && <td>{some(row.accepted)}</td>}
+              {waits && <td>{some(row.toReview)}</td>}
               {paid && <td>{row.amount > 0 && moneyText(row.amount, currency)}</td>}
             </DrillRow>
           ))}
@@ -481,10 +483,12 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
   const { catalog } = useShared();
   const entries = entriesIn(days.flatMap(({ parts }) => parts));
   const paid = days.some(({ parts }) => sumOf(parts, catalog).amount > 0);
+  // With nothing to accept, every row would say the same.
+  const waits = days.some(({ parts }) => parts.some(({ item }) => isWaiting(item)));
   const money = (cents: number) => <td>{cents > 0 && moneyText(cents, catalog.currency)}</td>;
   return (
     <div className="scroll framed">
-      <table className="report text-2 text-3">
+      <table className={waits ? "report text-2 text-3" : "report text-2"}>
         <thead>
           <tr>
             <th scope="col">
@@ -499,7 +503,7 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
               </span>
             </th>
             <th scope="col">When</th>
-            <th scope="col">Status</th>
+            {waits && <th scope="col">Status</th>}
             <th scope="col">Time</th>
             {paid && <th scope="col">Amount</th>}
           </tr>
@@ -509,7 +513,7 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
           return (
             <tbody key={day}>
               <tr className="day-row">
-                <th scope="rowgroup" colSpan={3}>
+                <th scope="rowgroup" colSpan={waits ? 3 : 2}>
                   {longDate.format(day)}
                 </th>
                 <td>{formatDuration(sum.total)}</td>
@@ -531,9 +535,7 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
                         />
                         <span>
                           {shortKey(context.key)}
-                          <span className="part">
-                            {[context.branch, actor.type === "agent" && `by ${actor.id}`].filter(Boolean).join(", ")}
-                          </span>
+                          <span className="beside">{[context.branch, actor.type === "agent" && `by ${actor.id}`].filter(Boolean).join(", ")}</span>
                           <span className="part">
                             <LinkText links={part.item} />
                           </span>
@@ -543,7 +545,7 @@ function Detail(props: { days: { day: number; parts: Part[] }[]; selected: Reado
                     <td>
                       <To to={entryPlace({ id, day })}>{timesOf(part)}</To>
                     </td>
-                    <td>{isWaiting(part.item) ? "To accept" : "Accepted"}</td>
+                    {waits && <td>{isWaiting(part.item) ? <span className="badge waiting">To accept</span> : <span className="muted">Accepted</span>}</td>}
                     <td>{formatDuration(part.end - part.start)}</td>
                     {paid && money(amountOf(part, catalog))}
                   </tr>

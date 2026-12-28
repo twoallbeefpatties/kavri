@@ -1,13 +1,19 @@
 import type { NewEvent, NewMark, Queue } from "@kavri/core";
 import type { Site } from "./sites.js";
+import type { Sealed } from "./vault.js";
 import { newWatched, type Watched } from "./watch.js";
 
 export type Problem = "unauthorized" | "unavailable";
 
 /** Everything the extension keeps, on this computer only. */
 export interface Saved {
-  server?: { url: string; token: string } | undefined;
+  /** The token is encrypted. Version 0.2 and older kept it as it is, until `worker.ts` finds it. */
+  server?: { url: string; sealed: Sealed; token?: undefined } | { url: string; token: string; sealed?: undefined } | undefined;
   sites: Site[];
+  /** Only timers count. Nothing is recorded by itself. */
+  manual: boolean;
+  asksGaps: boolean;
+  suggestsTasks: boolean;
   watched: Watched;
   events: NewEvent[];
   marks: NewMark[];
@@ -25,7 +31,7 @@ export interface Saved {
   clockAhead: number;
 }
 
-const empty: Saved = { sites: [], watched: newWatched, events: [], marks: [], refused: 0, takesStops: false, askedAt: 0, clockAhead: 0 };
+const empty: Saved = { sites: [], manual: false, asksGaps: true, suggestsTasks: true, watched: newWatched, events: [], marks: [], refused: 0, takesStops: false, askedAt: 0, clockAhead: 0 };
 
 /** The part of chrome.storage.local that is used, so tests can have their own. */
 export interface Area {
@@ -34,17 +40,45 @@ export interface Area {
   remove(keys: string[]): Promise<void>;
 }
 
+/** What tells about the person's work. It is encrypted, and version 0.2 and older kept it as it is. */
+const PRIVATE = ["sites", "watched", "events", "marks"] as const;
+
+/** `vault.ts`, or something simpler in tests. */
+export interface Vault {
+  seal(text: string): Promise<Sealed>;
+  unseal(sealed: Sealed): Promise<string | undefined>;
+}
+
 /** One change at a time, each saved whole, so stopping the worker halfway loses and repeats nothing. */
 export class Storage {
   readonly #area: Area;
+  readonly #vault: Vault;
   #last: Promise<unknown> = Promise.resolve();
 
-  constructor(area: Area) {
+  constructor(area: Area, vault: Vault) {
     this.#area = area;
+    this.#vault = vault;
   }
 
   async read(): Promise<Saved> {
-    return { ...empty, ...(await this.#area.get(null)) };
+    const saved = await this.#area.get(null);
+    for (const name of PRIVATE) {
+      const value = saved[name] as Sealed | undefined;
+      if (typeof value?.iv !== "string") continue;
+      const text = await this.#vault.unseal(value);
+      // Without its key it is gone, and what is empty takes its place.
+      if (text === undefined) delete saved[name];
+      else saved[name] = JSON.parse(text);
+    }
+    return { ...empty, ...saved };
+  }
+
+  /** Encrypts what an older version left as it was. */
+  async protect(): Promise<void> {
+    const saved = await this.#area.get(null);
+    if (PRIVATE.some((name) => saved[name] !== undefined && typeof (saved[name] as Sealed).iv !== "string")) {
+      await this.change(({ sites, watched, events, marks }) => ({ sites, watched, events, marks }));
+    }
   }
 
   /** Never wait for the network in here: every other change waits for this one. */
@@ -55,6 +89,7 @@ export class Storage {
       const entries = Object.entries(change);
       const gone = entries.filter(([, value]) => value === undefined).map(([key]) => key);
       const kept = entries.filter(([, value]) => value !== undefined);
+      for (const entry of kept) if ((PRIVATE as readonly string[]).includes(entry[0])) entry[1] = (await this.#vault.seal(JSON.stringify(entry[1]))) as never;
       if (kept.length > 0) await this.#area.set(Object.fromEntries(kept));
       if (gone.length > 0) await this.#area.remove(gone);
     });

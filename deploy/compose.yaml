@@ -1,5 +1,5 @@
 # Kavri behind Traefik, from the image each GitHub release publishes. Copy this file to the server.
-# Put at least KAVRI_DOMAIN in a file named .env next to it.
+# Put at least KAVRI_DOMAIN and KAVRI_SECRET_KEY in a file named .env next to it.
 name: kavri
 
 services:
@@ -17,6 +17,8 @@ services:
       # User 1000 must be able to write to it.
       - ${KAVRI_BACKUP_COPY:-backup-copy}:/backup-copy
     environment:
+      # Encrypts the secrets in the database, and backups. "openssl rand -hex 32" makes one. Keep a copy elsewhere.
+      KAVRI_SECRET_KEY: ${KAVRI_SECRET_KEY:?Set KAVRI_SECRET_KEY in .env}
       KAVRI_BACKUP_COPY: ${KAVRI_BACKUP_COPY:+/backup-copy}
       KAVRI_BACKUP_PASSWORD: ${KAVRI_BACKUP_PASSWORD:-}
       KAVRI_BACKUP_KEEP: ${KAVRI_BACKUP_KEEP:-14}

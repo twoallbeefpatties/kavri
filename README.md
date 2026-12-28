@@ -19,7 +19,7 @@ docker compose up --build --detach
 
 Open http://127.0.0.1:4170 and create your account. The first one owns the server, and takes over any time recorded before there were accounts. The server keeps running in the background and starts again whenever Docker does.
 
-Then add each thing that records time, such as VS Code on your laptop, under **Devices**. It shows a token once, to paste there. The web app itself does not need one.
+Then add each thing that records time, such as VS Code on your laptop, under **Devices**. Each app opens this server's own page, where you sign in and allow it. Nothing has to be copied or pasted.
 
 | To | Run |
 | --- | --- |
@@ -67,14 +67,31 @@ Kavri was called Tymora until December 2026, and Docker keeps data under the pro
 ./scripts/move-from-tymora.sh
 ```
 
-Then install the new VS Code extension and enter a device token, since VS Code sees it as a different extension. It brings over anything not uploaded yet, and offers to uninstall the old one. In `.env` and scripts, `TYMORA_` is now `KAVRI_`.
+Then install the new VS Code extension and sign in again, since VS Code sees it as a different extension. It brings over anything not uploaded yet, and offers to uninstall the old one. In `.env` and scripts, `TYMORA_` is now `KAVRI_`.
+
+#### Encryption
+
+Put a key of your own in a file named `.env` next to `compose.yaml`, then run `docker compose up --detach`. This makes one and adds it:
+
+```sh
+echo "KAVRI_SECRET_KEY=$(openssl rand -hex 32)" >> .env
+```
+
+**Keep a copy of the key somewhere other than this server.** Restoring a backup needs it.
+
+- It encrypts what the server has to be able to read again: the keys of authenticator apps, GitHub tokens, and calendar addresses. What was there before is encrypted at the next start. It also encrypts backups, unless `KAVRI_BACKUP_PASSWORD` is set.
+- Passwords, recovery codes, and device tokens are only kept as hashes, which cannot be turned back.
+- Without a key of your own, the server makes one in `kavri.sqlite.key`, next to the database. That protects a copy of only the database. Backups are then not encrypted. Once you set your own, the made one is only needed for backups from before, so you can delete it when those are gone.
+- Everything else in the database, such as time, notes, names, and emails, is not encrypted by Kavri. Turn on disk encryption on the server for that.
+- If the key is lost, stop the server, run `docker compose run --rm kavri forget-secrets`, and start it again. Two-factor is then off for everyone, and GitHub and calendars have to be connected again. Time is not touched, but encrypted backups cannot be opened without their key.
+- Going back to a version before this one also needs those set up again.
 
 #### Backups
 
 The server makes a backup every day and keeps the newest 14. Owners can see how they are doing in **Settings**. Set these in a file named `.env` next to `compose.yaml`, then run `docker compose up --detach`:
 
 ```sh
-# Encrypts every backup. Restoring one needs it, so keep a copy somewhere other than this server.
+# Only if backups should have a password other than KAVRI_SECRET_KEY. Restoring one needs it, so keep a copy elsewhere.
 KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
 # Where they go. Without this, a Docker volume that is hard to copy from. On Linux, the folder must be writable by user 1000.
 KAVRI_BACKUP_FOLDER=./backups
@@ -84,7 +101,7 @@ KAVRI_BACKUP_KEEP=14
 KAVRI_BACKUP_COPY=/mnt/nas/kavri
 ```
 
-**Without `KAVRI_BACKUP_PASSWORD`, anyone who gets hold of a backup can read all of it.** Set one before copies leave the server. Backups made before you set it stay readable until they are replaced.
+**Without `KAVRI_SECRET_KEY` or `KAVRI_BACKUP_PASSWORD`, anyone who gets hold of a backup can read the time in it.** Set one before copies leave the server. Backups made before you set it stay readable until they are replaced.
 
 A backup next to the database does not help if the disk fails, which is what `KAVRI_BACKUP_COPY` is for. Connect the other disk or network share on the server first, make a folder on it that user 1000 can write to, and give its path. Kavri does not sign in to other computers itself. If a copy cannot be made, **Settings** says so, it is tried again every hour, and nothing old is deleted for good until it works. To send backups to cloud storage, point a tool such as rclone at either folder.
 
@@ -102,7 +119,7 @@ docker compose run --rm kavri check-backup
 
 It restores the newest daily backup, and its copy if there is one, into a temporary place, says what they hold, and deletes that again. The server can keep running. Give it a file, or `-`, to check another one.
 
-A backup holds everyone's time, password hashes, and two-factor keys, so keep it private if it is not encrypted. It leaves out sign-ins.
+A backup holds everyone's time and password hashes, so keep it private if it is not encrypted. Its two-factor keys and calendar addresses are always encrypted. It leaves out sign-ins and GitHub tokens.
 
 Restoring checks the backup, then puts it in place of everything there now. It refuses while the server is running, and keeps the old database next to the new one:
 
@@ -161,8 +178,8 @@ Kavri has no HTTPS of its own, so let Traefik add it. Copy [deploy/compose.yaml]
 KAVRI_DOMAIN=kavri.example.com
 # The Docker network Traefik is on. This is the default.
 TRAEFIK_NETWORK=t3_proxy
-# Encrypts every backup. See Backups above.
-KAVRI_BACKUP_PASSWORD=a-long-password-of-your-own
+# Encrypts secrets and backups. Make one with "openssl rand -hex 32", and keep a copy elsewhere. See Encryption above.
+KAVRI_SECRET_KEY=
 # Copies every backup to another disk or computer. See Backups above.
 KAVRI_BACKUP_COPY=/mnt/nas/kavri
 # Stay on one release instead of the latest.
@@ -176,7 +193,7 @@ docker compose pull && docker compose up --detach
 ```
 
 - On a new server, make the first account with `docker compose run --rm kavri user add <email>`. The web app only offers it on the server's own computer. Change the start of the link it prints to your address.
-- Give VS Code, the browser extension, and the CLI the same `https://` address.
+- Give VS Code, the browser extension, and the CLI the same `https://` address. They refuse to sign in over plain `http://`, except on the server's own computer.
 - Turn on two-factor sign-in before others can reach the address. A VPN or a limit on who can reach it is safer still.
 - Kavri sends its own security headers. If your Traefik adds a middleware with `customFrameOptionsValue`, `referrerPolicy`, or `stsPreload`, its values win, so leave Kavri out of it or keep them as strict.
 - A Traefik login page in front (forward auth or basic auth) also blocks VS Code, the browser extension, and the CLI, which only send a device token. An `ipAllowList` does not.
@@ -244,7 +261,8 @@ Everything is on the [releases page](https://github.com/twoallbeefpatties/kavri/
 | File | What it is |
 | --- | --- |
 | `kavri-vscode-….vsix` | The VS Code extension. Run **Extensions: Install from VSIX...** and pick it |
-| `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). Unpack it, then load the folder |
+| `kavri-browser-….zip` | The [browser extension](apps/browser/README.md). For Chrome, Edge, and others like them. Unpack it, then load the folder |
+| `kavri-firefox-….zip` | The same for Firefox, which opens the file as it is |
 | `kavri-linux-x64`, `kavri-linux-arm64`, `kavri-windows-x64.exe` | The `kavri` command, which needs nothing else |
 | `kavri.js` | The same command for any computer with Node 22 or newer, such as a Mac. Run it with `node kavri.js` |
 
@@ -342,13 +360,13 @@ Press `Ctrl+K`, or `Command+K` on a Mac, to go to any page, project, or task, or
 
 ## Timers and notes
 
-[Install](#install-on-your-computer) the `kavri` command, or build it as below. Then connect it with a token from **Devices** in the web app:
+[Install](#install-on-your-computer) the `kavri` command, or build it as below. Then sign in with your server's address. Your browser opens to ask you, or `kavri` prints the link to open on another device:
 
 ```sh
 npm install
 npm run build
 npm install -g ./apps/cli
-kavri connect
+kavri connect https://kavri.example.com
 ```
 
 | Command | What it does |
@@ -365,8 +383,8 @@ kavri connect
 - A stopped timer's time is saved by itself, unless its project needs review. It takes the place of recorded activity at the same time.
 - If the server cannot be reached, commands are saved and sent by the next one. `status` then ends with code 1. You can still pick a task this computer has seen before.
 - `--json` prints one JSON object. `--agent <name>` keeps an agent's timer and notes apart from yours.
-- On Linux and macOS, `connect` keeps the token in the system's keychain. Linux needs `secret-tool`, which many desktops have (`libsecret-tools` on Debian and Ubuntu). Without one, and on Windows, the token is in a file that only you can read. `kavri connect --no-keychain` always uses the file, which suits a computer you only reach over SSH. A token saved by an older version stays in its file, and `status` says so. Run `connect` with the same address and press Enter to move it.
-- Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`.
+- `connect` keeps the key it gets in the system's keychain, or on Windows encrypted for your account. Linux needs `secret-tool`, which many desktops have (`libsecret-tools` on Debian and Ubuntu). Without one, `connect` stops and says so. `kavri connect --no-keychain` keeps it in a file that only you can read, not encrypted, which suits a computer you only reach over SSH. What waits to be uploaded is encrypted the same way, or not.
+- Scripts can set `KAVRI_URL` and `KAVRI_TOKEN` instead of using `connect`. Make their token under **Devices**, as **A script**.
 
 The command links to this folder, so keep it. `npm run package -w @kavri/cli` makes a standalone file for another computer of the same kind.
 

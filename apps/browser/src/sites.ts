@@ -1,4 +1,4 @@
-import { normalizeGitRemote } from "@kavri/core";
+import { normalizeGitRemote, type TimerTask } from "@kavri/core";
 
 /** A site the person chose to record. Nothing else is ever looked at. */
 export interface Site {
@@ -83,3 +83,9 @@ function repoOf(host: string, path: string): string | undefined {
 }
 
 const remote = (host: string, parts: string[]) => normalizeGitRemote(`https://${host}/${parts.join("/")}`);
+
+/** The task whose key, such as BOOK-12, is written on the page's tab or in its address. */
+export function suggestTask(text: string, tasks: readonly TimerTask[]): TimerTask | undefined {
+  const keys = new Set(text.toUpperCase().match(/[A-Z][A-Z\d]*-\d+/g));
+  return tasks.find(({ key }) => keys.has(key.toUpperCase()));
+}

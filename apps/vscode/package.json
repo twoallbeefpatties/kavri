@@ -38,8 +38,8 @@
       { "command": "kavri.openSettings", "title": "Device Settings", "category": "Kavri", "icon": "$(gear)" },
       { "command": "kavri.chooseSkippedRepos", "title": "Choose Repos to Skip", "category": "Kavri" },
       { "command": "kavri.changeServer", "title": "Change Server", "category": "Kavri" },
-      { "command": "kavri.connect", "title": "Connect to Server", "category": "Kavri" },
-      { "command": "kavri.disconnect", "title": "Forget Device Token", "category": "Kavri" },
+      { "command": "kavri.connect", "title": "Sign In", "category": "Kavri" },
+      { "command": "kavri.disconnect", "title": "Disconnect", "category": "Kavri" },
       { "command": "kavri.retryRefused", "title": "Retry Refused Activity", "category": "Kavri" },
       { "command": "kavri.showLog", "title": "Show Log", "category": "Kavri" },
       { "command": "kavri.showUpdate", "title": "Show Releases in Browser", "category": "Kavri" },
@@ -71,7 +71,7 @@
           "type": "string",
           "default": "http://127.0.0.1:4170",
           "scope": "application",
-          "description": "Address of your Kavri server. The device token is sent here, so use HTTPS or a VPN unless the server is on this computer."
+          "description": "Address of your Kavri server. To change it, run Kavri: Sign In. It has to start with https://, unless the server is on this computer."
         },
         "kavri.trackingMode": {
           "type": "string",

@@ -121,15 +121,20 @@ jobs:
       - run: npm ci
       - run: node scripts/set-release.mjs "$TAG"
       - run: npm run build -w @kavri/core -w @kavri/client -w @kavri/browser -w @kavri/cli && npm run package -w kavri-vscode
-      - run: node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix "$TAG"
+      - run: |
+          node scripts/check-vsix.mjs apps/vscode/dist/kavri.vsix "$TAG"
+          node scripts/check-browser.mjs apps/browser/dist "$TAG"
+          node scripts/check-browser.mjs apps/browser/dist-firefox "$TAG"
       - name: Name them after the release
         run: |
           mv apps/vscode/dist/kavri.vsix "kavri-vscode-${TAG#v}.vsix"
           mv apps/browser/dist kavri-browser
           zip -r "kavri-browser-${TAG#v}.zip" kavri-browser
+          # Firefox opens the file itself, so its manifest has to be at the top.
+          (cd apps/browser/dist-firefox && zip -r "$GITHUB_WORKSPACE/kavri-firefox-${TAG#v}.zip" .)
       - name: Add them to the release
         run: |
-          gh release upload "$TAG" "kavri-browser-${TAG#v}.zip" apps/cli/dist/kavri.js --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "kavri-browser-${TAG#v}.zip" "kavri-firefox-${TAG#v}.zip" apps/cli/dist/kavri.js --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload "$TAG" "kavri-vscode-${TAG#v}.vsix" --clobber --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

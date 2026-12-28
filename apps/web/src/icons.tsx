@@ -44,3 +44,10 @@ export function Icon({ name, filled = false }: { name: IconName; filled?: boolea
     </svg>
   );
 }
+
+/** Points down once what it belongs to is open, which the button around it says with `aria-expanded`. */
+export const Chevron = ({ size = 14 }: { size?: number }) => (
+  <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true">
+    <path d="M7.5 5l5 5-5 5" />
+  </svg>
+);

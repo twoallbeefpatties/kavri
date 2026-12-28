@@ -1,6 +1,7 @@
 import { get, say } from "./dom.js";
+import { readServer } from "@kavri/client/server";
 import { ask, type Answer, type Ask, type View } from "./messages.js";
-import { holdsRepos, nameOf, readSite, type Site } from "./sites.js";
+import { holdsRepos, nameOf, originOf, readSite, type Site } from "./sites.js";
 
 const siteForm = get<HTMLFormElement>("add");
 const serverForm = get<HTMLFormElement>("connect");
@@ -33,16 +34,26 @@ async function send(message: Ask, problemId: string): Promise<Answer> {
 
 async function show(next: View) {
   view = next;
-  const { server, sites, problem } = view;
-  get("connected").hidden = !server || problem === "unauthorized";
-  serverForm.hidden = !get("connected").hidden;
+  const { server, sites, problem, signingIn, signInProblem } = view;
+  get("signing-in").hidden = !signingIn;
+  get("connected").hidden = !server || problem === "unauthorized" || !!signingIn;
+  serverForm.hidden = !!signingIn || !get("connected").hidden;
   get("server").textContent = server ?? "";
+  get("code").textContent = signingIn?.code ?? "";
+  if (signInProblem) say("server-problem", signInProblem);
+  const address = serverForm.elements.namedItem("url") as HTMLInputElement;
+  // Signing in again is to the same server.
+  if (server && !address.value) address.value = server;
+  get<HTMLInputElement>("automatic").checked = !view.manual;
+  for (const key of ["asksGaps", "suggestsTasks"] as const) get<HTMLInputElement>(key).checked = view[key];
   const items = await Promise.all(
     sites.map(async (site) => {
       const name = document.createElement("span");
       name.textContent = nameOf(site);
       const about = document.createElement("small");
-      about.textContent = (await allowed(site)) ? (site.repos ? "The repo a page is in" : "Only this name") : "Not recorded: your browser no longer allows it. Add it again.";
+      const open = await allowed(site);
+      about.textContent = open ? (site.repos ? "The repo a page is in" : "Only this name") : "Not recorded: your browser no longer allows it.";
+      if (!open) about.className = "problem";
       name.append(about);
       const button = document.createElement("button");
       button.textContent = "Remove";
@@ -52,7 +63,16 @@ async function show(next: View) {
         await giveBack(site.host);
       };
       const item = document.createElement("li");
-      item.append(name, button);
+      item.append(name);
+      if (!open) {
+        const again = document.createElement("button");
+        again.textContent = "Allow again";
+        again.ariaLabel = `Allow ${nameOf(site)} again`;
+        again.onclick = async () => (await allow(`https://${site.host}/*`, "site-problem")) && send({ type: "view" }, "site-problem");
+        item.append(again);
+      }
+      button.className = "quiet";
+      item.append(button);
       return item;
     }),
   );
@@ -77,15 +97,44 @@ function onSubmit(form: HTMLFormElement, work: () => Promise<void>) {
 }
 
 onSubmit(serverForm, async () => {
-  const { url, token } = Object.fromEntries(new FormData(serverForm)) as { url: string; token: string };
-  const site = readSite(url);
-  if (!site) return say("server-problem", "Enter the address of your server, such as https://kavri.example.com.");
-  if (!(await allow(site.origin, "server-problem"))) return;
-  const address = new URL(url.includes("://") ? url.trim() : `https://${url.trim()}`);
-  const { error } = await send({ type: "connect", url: address.origin + site.path, token: token.trim() }, "server-problem");
-  if (error) await giveBack(site.host);
-  else serverForm.reset();
+  const { url } = Object.fromEntries(new FormData(serverForm)) as { url: string };
+  const server = readServer(url);
+  if ("problem" in server) return say("server-problem", `${server.problem}.`);
+  const address = new URL(server.url);
+  if (!(await allow(originOf(address), "server-problem"))) return;
+  const { error } = await send({ type: "signIn", url: server.url }, "server-problem");
+  if (error) await giveBack(address.hostname);
 });
+
+get("show-page").onclick = () => void chrome.tabs.create({ url: view.signingIn!.page });
+get("cancel").onclick = async () => {
+  const { url } = view.signingIn!;
+  await send({ type: "cancelSignIn" }, "server-problem");
+  await giveBack(new URL(url).hostname);
+};
+// The answer comes while the person is in another tab.
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.signIn || changes.signInProblem || changes.server || changes.problem) void ask({ type: "view" }).then((answer) => show(answer.view));
+});
+
+get("automatic").onchange = (event) => void send({ type: "switch", key: "manual", on: !(event.target as HTMLInputElement).checked }, "site-problem");
+for (const key of ["asksGaps", "suggestsTasks"] as const) {
+  get(key).onchange = (event) => void send({ type: "switch", key, on: (event.target as HTMLInputElement).checked }, "site-problem");
+}
+
+const NAMES: Record<string, string> = { _execute_action: "Open the popup" };
+get("shortcuts").replaceChildren(
+  ...(await chrome.commands.getAll()).map(({ name = "", description, shortcut }) => {
+    const [item, what, keys] = [document.createElement("li"), document.createElement("span"), document.createElement("kbd")];
+    what.textContent = NAMES[name] ?? description ?? name;
+    keys.textContent = shortcut || "Not set";
+    item.append(what, keys);
+    return item;
+  }),
+);
+/** Only Firefox has its own way to open them, and no way to open its pages by address. */
+const { openShortcutSettings } = chrome.commands as { openShortcutSettings?: () => Promise<void> };
+get("change-shortcuts").onclick = () => void (openShortcutSettings ? openShortcutSettings.call(chrome.commands) : chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
 
 onSubmit(siteForm, async () => {
   const site = readSite(siteInput.value);

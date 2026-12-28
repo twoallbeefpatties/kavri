@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,7 +35,7 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-async function kavri(args: string[], extra: { cwd?: string; typed?: string; version?: string; keychain?: Keychain } = {}) {
+async function kavri(args: string[], extra: { cwd?: string; typed?: string; open?: (page: string) => void; version?: string; keychain?: Keychain } = {}) {
   let out = "";
   let err = "";
   const code = await run(args, {
@@ -45,6 +45,7 @@ async function kavri(args: string[], extra: { cwd?: string; typed?: string; vers
     err: (text) => (err += text),
     readToken: async () => extra.typed ?? "",
     now: () => now,
+    ...(extra.open && { open: extra.open }),
     keychain: extra.keychain,
     ...(extra.version && { version: extra.version }),
   });
@@ -193,8 +194,8 @@ describe("connect", () => {
   });
 
   it("saves a token that works, privately, and never prints it", async () => {
-    const { code, out, err } = await kavri(["connect", url], { typed: ` ${token}\n` });
-    expect([code, out]).toEqual([0, `Connected to ${url}\nThe token is in ${join(folder, "home")}, in a file for your user only.`]);
+    const { code, out, err } = await kavri(["connect", url, "--with-token", "--no-keychain"], { typed: ` ${token}\n` });
+    expect([code, out]).toEqual([0, `Connected to ${url}\nThe token is in ${join(folder, "home")}, in a file for your user only. It is not encrypted.`]);
     expect(out + err).not.toContain(token);
     const path = join(folder, "home", "config.json");
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: false, token });
@@ -212,55 +213,76 @@ describe("connect", () => {
       },
       write: async (account, secret) => void kept.set(account, secret),
     };
-    expect((await kavri(["connect", url], { typed: token, keychain })).out).toContain("in this computer's keychain");
+    expect((await kavri(["connect", url, "--with-token"], { typed: token, keychain })).out).toContain("in this computer's keychain");
     const path = join(folder, "home", "config.json");
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: true });
-    expect([...kept.values()]).toEqual([token]);
+    expect(kept.get(join(folder, "home"))).toBe(token);
 
     locked = true;
     expect((await kavri(["start", "app", "--json"], { keychain })).json).toMatchObject({ uploaded: false, waiting: 1, problem: "locked" });
+    const waits = join(folder, "home", "marks", "waiting");
+    const [saved] = await readdir(waits);
+    expect(await readFile(join(waits, saved!), "utf8")).not.toContain("app");
     expect((await kavri(["tasks"], { keychain })).err).toContain("Unlock it");
     locked = false;
     later(1);
     expect((await kavri(["status", "--json"], { keychain })).json).toMatchObject({ online: true, waiting: 0, timer: { label: "app" } });
 
-    expect((await kavri(["connect", url, "--no-keychain"], { typed: token, keychain })).code).toBe(0);
+    expect((await kavri(["connect", url, "--no-keychain", "--with-token"], { typed: token, keychain })).code).toBe(0);
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ url, keychain: false, token });
     expect((await kavri(["status", "--no-keychain"])).code).toBe(2);
   });
 
-  it("points out a token from an older version, and moves it without asking for it again", async () => {
-    const kept = new Map<string, string>();
-    const keychain: Keychain = { read: async (account) => kept.get(account), write: async (account, secret) => void kept.set(account, secret) };
-    const path = join(folder, "home", "config.json");
-    await mkdir(join(folder, "home"), { recursive: true });
-    await writeFile(path, JSON.stringify({ url, token }));
-    const hint = `run kavri connect ${url} and press Enter`;
-    expect((await kavri(["status"], { keychain })).out).toContain(hint);
-    expect((await kavri(["status"])).out).not.toContain(hint);
-
-    // Never sent to another address.
-    expect((await kavri(["connect", "http://127.0.0.1:1"], { keychain })).code).toBe(2);
-    expect((await kavri(["connect", url], { keychain })).code).toBe(0);
-    expect([...kept.values()]).toEqual([token]);
-    expect(await readFile(path, "utf8")).not.toContain(token);
-    expect((await kavri(["status"], { keychain })).out).toBe("No timer is running");
-
-    // Someone who chose the file is left alone.
-    expect((await kavri(["connect", url, "--no-keychain"], { typed: token, keychain })).code).toBe(0);
-    expect((await kavri(["status"], { keychain })).out).toBe("No timer is running");
+  it("signs in on the server's page, and never prints the token or the secret", async () => {
+    const person = store.createUser({ name: "Ann", email: "ann@example.com", role: "owner", passwordHash: "x" }, T0)!;
+    const session = store.signIn(person.id, T0);
+    const answer = (allow: boolean) => (page: string) => {
+      expect(page).toMatch(new RegExp(`^${url}/#connect=[A-Z]{4}-[A-Z]{4}$`));
+      void app.inject({ method: "POST", url: `/v1/devices/requests/${page.split("=")[1]}`, headers: { cookie: `kavri_session=${session}`, host: new URL(url).host, origin: url }, payload: { allow } });
+    };
+    expect((await kavri(["connect", url, "--no-keychain"], { open: answer(false) })).err).toContain("It was refused in the web app.");
+    const { code, out, err } = await kavri(["connect", url, "--no-keychain"], { open: answer(true) });
+    expect([code, out.split("\n")[0]]).toEqual([0, `Connected to ${url}`]);
+    const { token: saved } = JSON.parse(await readFile(join(folder, "home", "config.json"), "utf8"));
+    expect(saved).toMatch(/^kavri_/);
+    expect(out + err).not.toContain(saved);
+    expect((await kavri(["status"])).out).toBe("No timer is running");
   });
 
-  it("uses the file when the keychain fails, or does not give the token back", async () => {
-    const broken: Keychain[] = [
+  it("points out a token from an older version", async () => {
+    const keychain: Keychain = { read: async () => undefined, write: async () => {} };
+    await mkdir(join(folder, "home"), { recursive: true });
+    await writeFile(join(folder, "home", "config.json"), JSON.stringify({ url, token }));
+    const hint = `run kavri connect ${url}`;
+    expect((await kavri(["status"], { keychain })).out).toContain(hint);
+    expect((await kavri(["status"])).out).not.toContain(hint);
+  });
+
+  it("never puts the token in a file because a keychain is missing or fails", async () => {
+    const broken: (Keychain | undefined)[] = [
+      undefined,
       { read: async () => undefined, write: async () => {} },
       { read: async () => token, write: async () => { throw new Error("no"); } },
     ];
     for (const keychain of broken) {
-      expect((await kavri(["connect", url], { typed: token, keychain })).code).toBe(0);
-      expect(JSON.parse(await readFile(join(folder, "home", "config.json"), "utf8"))).toEqual({ url, keychain: false, token });
+      const { code, err } = await kavri(["connect", url, "--with-token"], { typed: token, ...(keychain && { keychain }) });
+      expect([code, err]).toEqual([1, expect.stringContaining("--no-keychain")]);
+      await expect(readFile(join(folder, "home", "config.json"), "utf8")).rejects.toThrow();
     }
   });
+
+  it("refuses to send anything over an address that is not encrypted", async () => {
+    const { code, err } = await kavri(["connect", "http://kavri.example.com", "--no-keychain"]);
+    expect([code, err]).toEqual([2, expect.stringContaining("https://")]);
+  });
+
+  it.skipIf(process.platform !== "win32")("Windows encrypts the token, and gives it back", async () => {
+    const keychain = systemKeychain()!;
+    const account = join(folder, "kavri");
+    await keychain.write(account, token);
+    expect(await readFile(`${account}.token`, "utf8")).not.toContain(token);
+    expect(await keychain.read(account)).toBe(token);
+  }, 60_000);
 
   it("never gives the system's program a token as an argument", async () => {
     for (const platform of ["linux", "darwin"]) {
@@ -275,16 +297,21 @@ describe("connect", () => {
       expect(asked.flatMap(({ args }) => args).join()).not.toContain(token);
     }
     await expect(systemKeychain("darwin", async () => "")!.write('a"b', token)).rejects.toThrow();
-    expect(systemKeychain("win32")).toBeUndefined();
+    const asked: string[] = [];
+    const windows = systemKeychain("win32", async (_program, args) => (asked.push(args.join()), "0a1b"))!;
+    await windows.write(join(folder, "kavri"), token);
+    expect(asked.join()).not.toContain(token);
+    expect(await readFile(join(folder, "kavri.token"), "utf8")).toBe("0a1b");
+    await expect(systemKeychain("win32", async () => token)!.write(join(folder, "kavri"), token)).rejects.toThrow();
   });
 
   it("does not save a token the server refuses", async () => {
-    expect(await kavri(["connect", url], { typed: "wrong" })).toMatchObject({ code: 1 });
+    expect(await kavri(["connect", url, "--with-token", "--no-keychain"], { typed: "wrong" })).toMatchObject({ code: 1 });
     expect((await kavri(["status", "--json"])).json.problem).toBe("not_connected");
   });
 
   it("refuses bad addresses and does not quote a damaged file", async () => {
-    expect((await kavri(["connect", "ftp://x"], { typed: "t" })).code).toBe(2);
+    expect((await kavri(["connect", "ftp://x"], {})).code).toBe(2);
     await mkdir(join(folder, "home"), { recursive: true });
     await writeFile(join(folder, "home", "config.json"), `{"token":"${token}`);
     const { code, err } = await kavri(["status"]);

@@ -39,9 +39,9 @@ const askLatest = async () => ({ code: 200, body: { tag_name: "v0.3.0", assets: 
  * A server of its own for each test, on any free port and in memory, so it can never reach a real copy.
  * Monday is a normal day. Tuesday has six hours without a break.
  */
-async function start() {
+async function start(clock: () => number) {
   const store = new Store(":memory:");
-  const app = await buildApp({ store, webRoot, now: () => NOW, readCalendar: async () => CALENDAR, askGitHub, version: "0.2.0", askLatest });
+  const app = await buildApp({ store, webRoot, now: clock, readCalendar: async () => CALENDAR, askGitHub, version: "0.2.0", askLatest });
   const made = NOW - 30 * DAY;
   const me = store.createUser({ name: "Ann Example", email: "ann@example.com", role: "owner", passwordHash }, made)!;
   const sam = store.createUser({ name: "Sam Example", email: "sam@example.com", role: "user", passwordHash: "x" }, made)!;
@@ -78,7 +78,7 @@ async function start() {
   );
 
   await app.listen({ host: "127.0.0.1", port: 0 });
-  return { app, store, me: me.id, sam: sam.id, open, strict, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, cookie: store.signIn(me.id, NOW) };
+  return { app, store, device: device.id, me: me.id, sam: sam.id, open, strict, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, cookie: store.signIn(me.id, clock()) };
 }
 
 type Server = Awaited<ReturnType<typeof start>>;
@@ -87,9 +87,10 @@ type Server = Awaited<ReturnType<typeof start>>;
  * `open` opens a page of the app, signed in, at a fixed moment. A test fails if the page throws or logs an error.
  * `server` is there to change what is on it first.
  */
-export const test = base.extend<{ server: Server; open: (hash: string) => Promise<void> }>({
-  server: async ({}, use) => {
-    const server = await start();
+export const test = base.extend<{ realTime: boolean; server: Server; open: (hash: string) => Promise<void> }>({
+  realTime: [false, { option: true }],
+  server: async ({ realTime }, use) => {
+    const server = await start(realTime ? () => Date.now() : () => NOW);
     await use(server);
     // Chromium opens connections it may never use, and closing would wait for them.
     const closed = server.app.close();

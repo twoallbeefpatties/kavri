@@ -1,5 +1,6 @@
+import type { TimerTask } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { labelOf, readSite, suggestSite, type Site } from "../src/sites.js";
+import { labelOf, readSite, suggestSite, suggestTask, type Site } from "../src/sites.js";
 
 const github: Site = { host: "github.com", path: "", repos: true };
 const docs: Site = { host: "docs.example.com", path: "", repos: false };
@@ -68,5 +69,16 @@ describe("choosing a site", () => {
     expect(suggestSite("https://github.com/notifications")).toBe("github.com");
     expect(suggestSite("https://docs.example.com/a/b")).toBe("docs.example.com");
     expect(suggestSite("chrome://settings")).toBeUndefined();
+  });
+});
+
+describe("suggesting a task", () => {
+  const task = (key: string): TimerTask => ({ id: key, key, name: "x", column: "doing", projectName: "x", repos: [], mine: true });
+  const tasks = [task("BOOK-1"), task("BOOK-12")];
+
+  it("finds the key in a title or a branch, and only the whole of it", () => {
+    expect(suggestTask("BOOK-12: fix totals", tasks)?.key).toBe("BOOK-12");
+    expect(suggestTask("https://github.com/acme/site/tree/book-1-start", tasks)?.key).toBe("BOOK-1");
+    expect(suggestTask("BOOK-123 and NOTEBOOK-1", tasks)).toBeUndefined();
   });
 });

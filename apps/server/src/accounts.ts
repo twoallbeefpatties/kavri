@@ -337,27 +337,45 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
     },
   );
 
-  api.post<{ Body: { code: string } }>(
-    "/auth/device",
+  api.post<{ Body: { name: string } }>(
+    "/auth/requests",
     {
       schema: {
-        summary: "Trade a one-time code for a new device's token",
-        description: "The code comes from `POST /v1/devices/code`. It works once, for 5 minutes.",
-        body: body({ code: text(200) }),
-        response: { 200: body({ name, token: { type: "string" } }), "4xx": errorBody },
+        summary: "Ask to connect a new device",
+        description:
+          "Open `/#connect=` with the code in a browser, where the person signs in, compares the code, and allows it. Ask for the token with the secret meanwhile. Both end after 10 minutes. Never show or log the secret.",
+        body: body({ name }),
+        response: { 200: body({ secret: { type: "string" }, code: { type: "string" }, expiresAt: time }), "4xx": errorBody },
+      },
+    },
+    (request) => pairing.ask(request.body.name.trim(), now()),
+  );
+
+  api.post<{ Body: { secret: string } }>(
+    "/auth/requests/token",
+    {
+      schema: {
+        summary: "Get the token of a device that was allowed",
+        description: "Ask every few seconds until the status is no longer `waiting`. The token is given once.",
+        body: body({ secret: text(200) }),
+        response: {
+          200: body({ status: { type: "string", enum: ["waiting", "refused", "allowed"] }, name, token: { type: "string" } }, ["name", "token"]),
+          "4xx": errorBody,
+        },
       },
     },
     (request) => {
-      const waiting = pairing.use(request.body.code, now());
+      const found = pairing.take(request.body.secret, now());
+      if (found === "waiting" || found === "refused") return { status: found };
       // The account may have been turned off or removed since.
-      if (!waiting || store.user(waiting.person)?.status !== "active") {
-        throw new ApiError(401, "bad_code", "That link was already used or has ended. Make a new one in the web app, under Devices.");
+      if (found === "gone" || store.user(found.person)?.status !== "active") {
+        throw new ApiError(401, "request_ended", "This request was already used or has ended. Start again on the device.");
       }
       const { token } = store.together(() => {
-        noteOwn(waiting.person, "device_added", waiting.name, "devices");
-        return store.createDevice(waiting.name, waiting.person, null, now());
+        noteOwn(found.person, "device_added", found.name, "devices");
+        return store.createDevice(found.name, found.person, null, now());
       });
-      return { name: waiting.name, token };
+      return { status: "allowed", name: found.name, token };
     },
   );
 
@@ -777,18 +795,47 @@ export async function addAccountRoutes(api: FastifyInstance, { store, now, requi
       },
     );
 
-    own.post<{ Body: { name: string } }>(
-      "/devices/code",
+    const requestEnded = (): never => {
+      throw new ApiError(404, "request_ended", "This request was already answered or has ended. Start again on the device.");
+    };
+    /** Codes are too long to guess, and this keeps it that way. Only wrong ones count. */
+    const byCode = <T>(request: FastifyRequest, work: () => T | undefined): T => {
+      const key = `request:${userId(request)}`;
+      if (!throttle.allow(key, now())) throw new ApiError(429, "too_many_tries", "Too many tries. Wait 15 minutes, then try again.");
+      const found = work() ?? requestEnded();
+      throttle.clear(key);
+      return found;
+    };
+
+    own.get<{ Params: { code: string } }>(
+      "/devices/requests/:code",
       {
         schema: {
-          summary: "Get a one-time code that adds a device, for a link that opens VS Code",
-          description: "The device is added when the code is used. A new code ends your last one.",
+          summary: "What a device that asks to be connected calls itself",
           security: signedIn,
-          body: body({ name }),
-          response: { 200: body({ code: { type: "string" }, expiresAt: time }), "4xx": errorBody },
+          params: body({ code: text(20) }),
+          response: { 200: body({ name }), "4xx": errorBody },
         },
       },
-      (request) => pairing.start(userId(request), request.body.name.trim(), now()),
+      (request) => byCode(request, () => pairing.find(request.params.code, now())),
+    );
+
+    own.post<{ Params: { code: string }; Body: { allow: boolean; name?: string } }>(
+      "/devices/requests/:code",
+      {
+        schema: {
+          summary: "Allow a device to connect as you, or refuse it",
+          description: "The device is added once it asks for its token.",
+          security: signedIn,
+          params: body({ code: text(20) }),
+          body: body({ allow: { type: "boolean" }, name }, ["name"]),
+          response: { 200: body({}), "4xx": errorBody },
+        },
+      },
+      (request) => {
+        const { allow, name } = request.body;
+        return byCode(request, () => (pairing.answer(request.params.code, allow ? userId(request) : undefined, name?.trim(), now()) ? {} : undefined));
+      },
     );
 
     own.put<{ Params: { id: string }; Body: { name: string } }>(

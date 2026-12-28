@@ -54,7 +54,7 @@ it("uploads what was saved before a restart, oldest first", async () => {
   expect((await reopened.peek(10)).map((item) => item.id)).toEqual(["a", "b"]);
   expect(await upload(reopened)).toEqual({ status: "done", saved: 2, refused: 0 });
   expect(stored()).toEqual(["a", "b"]);
-  expect(await queue.counts()).toEqual({ waiting: 0, refused: 0 });
+  expect(await queue.counts()).toEqual({ waiting: 0, locked: 0, refused: 0 });
 });
 
 it("keeps everything while the server is down", async () => {
@@ -75,7 +75,7 @@ it("counts events once when several windows upload together", async () => {
   for (let i = 0; i < 40; i++) await queue.add(event(`e${i}`, i));
   await Promise.all([upload(), upload(new DiskQueue<NewEvent>(folder)), upload(new DiskQueue<NewEvent>(folder))]);
   expect(stored()).toHaveLength(40);
-  expect(await queue.counts()).toEqual({ waiting: 0, refused: 0 });
+  expect(await queue.counts()).toEqual({ waiting: 0, locked: 0, refused: 0 });
 });
 
 it("sets aside events the server refuses and damaged files, and can retry them", async () => {
@@ -85,7 +85,7 @@ it("sets aside events the server refuses and damaged files, and can retry them",
   await writeFile(join(folder, "waiting", "0-broken.json"), "{");
   expect(await upload()).toEqual({ status: "done", saved: 2, refused: 1 });
   expect(stored()).toEqual(["good1", "good2"]);
-  expect(await queue.counts()).toEqual({ waiting: 0, refused: 2 });
+  expect(await queue.counts()).toEqual({ waiting: 0, locked: 0, refused: 2 });
   expect(await queue.retryRefused()).toBe(2);
   expect((await readdir(join(folder, "waiting"))).length).toBe(2);
 });
@@ -110,7 +110,7 @@ it("does not mistake another service for a saved upload, or follow it elsewhere"
     const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
     for (let i = 0; i < 3; i++) expect((await upload(queue, { ...connection, url })).status).toBe("unavailable");
     expect(paths).toEqual(["/v1/events", "/v1/events", "/v1/events"]);
-    expect(await queue.counts()).toEqual({ waiting: 1, refused: 0 });
+    expect(await queue.counts()).toEqual({ waiting: 1, locked: 0, refused: 0 });
   } finally {
     await new Promise((resolve) => other.close(resolve));
   }

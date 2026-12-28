@@ -80,17 +80,20 @@ async function digest(path: string): Promise<string> {
 /**
  * Puts a backup in place of the database, once it has been checked. The old database is kept.
  * Returns what the backup holds, and where the old database is now.
+ * @param passwords any of which may be the backup's
  */
-export async function restore(path: string, from: Readable, now: Date, password?: string): Promise<{ counts: Counts; kept?: string }> {
+export async function restore(path: string, from: Readable, now: Date, passwords: readonly string[] = []): Promise<{ counts: Counts; kept?: string }> {
   const incoming = `${path}.restore-${randomUUID()}`;
   const sealed = `${incoming}.sealed`;
   try {
     await pipeline(from, createWriteStream(incoming, { mode: 0o600 }));
     if (isSealed(incoming)) {
-      if (!password) throw new BackupError("That backup is encrypted. Set KAVRI_BACKUP_PASSWORD to its password. Nothing was changed.");
+      if (passwords.length === 0) throw new BackupError("That backup is encrypted. Set KAVRI_BACKUP_PASSWORD to its password, or KAVRI_SECRET_KEY if it had none. Nothing was changed.");
       renameSync(incoming, sealed);
-      if (!(await unseal(sealed, incoming, password))) {
-        throw new BackupError("KAVRI_BACKUP_PASSWORD is not that backup's password, or the file is damaged. Nothing was changed.");
+      let opened = false;
+      for (const password of passwords) opened ||= await unseal(sealed, incoming, password);
+      if (!opened) {
+        throw new BackupError("KAVRI_BACKUP_PASSWORD or KAVRI_SECRET_KEY is not that backup's password, or the file is damaged. Nothing was changed.");
       }
     }
     if (!startsLikeDatabase(incoming)) throw new BackupError("That is not a Kavri backup. Nothing was changed.");
@@ -117,11 +120,11 @@ export async function restore(path: string, from: Readable, now: Date, password?
  * Restores a backup beside the database, brings it up to date, and deletes it again. The real database is never opened.
  * @param upgrade opens the database at a path as the server would, and closes it
  */
-export async function tryRestore(path: string, from: Readable, now: Date, password: string | undefined, upgrade: (path: string) => void): Promise<{ counts: Counts; newest: number | null }> {
+export async function tryRestore(path: string, from: Readable, now: Date, passwords: readonly string[], upgrade: (path: string) => void): Promise<{ counts: Counts; newest: number | null }> {
   const folder = mkdtempSync(`${path}.check-`);
   try {
     const copy = join(folder, "kavri.sqlite");
-    const { counts } = await restore(copy, from, now, password);
+    const { counts } = await restore(copy, from, now, passwords);
     upgrade(copy);
     return withDatabase(copy, (db) => {
       const after = check(db);

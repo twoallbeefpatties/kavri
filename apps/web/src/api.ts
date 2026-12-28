@@ -313,9 +313,13 @@ export class Api {
     return this.#send<{ device: Device; token: string }>("POST", "/v1/devices", { name, ...(agent && { agent }) });
   }
 
-  /** For the link that opens VS Code. The device is added once VS Code uses it. */
-  deviceCode(name: string) {
-    return this.#send<{ code: string; expiresAt: number }>("POST", "/v1/devices/code", { name });
+  /** What a device that asks to be connected calls itself. */
+  deviceRequest(code: string) {
+    return this.#send<{ name: string }>("GET", `/v1/devices/requests/${encodeURIComponent(code)}`);
+  }
+
+  answerDevice(code: string, allow: boolean, name?: string) {
+    return this.#send("POST", `/v1/devices/requests/${encodeURIComponent(code)}`, { allow, ...(name && { name }) });
   }
 
   renameDevice(id: string, name: string) {

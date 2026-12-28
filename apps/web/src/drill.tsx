@@ -1,6 +1,7 @@
 import { formatDuration, shortKey } from "@kavri/core";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { dateText, timesOf, weekdayDate } from "./format.js";
+import { Chevron } from "./icons.js";
 import { LinkText } from "./links.js";
 import { sharedBy, stretchesOf, type Fact, type Listed, type Stretch } from "./report.js";
 import { To, useRemembered, useShared } from "./shared.js";
@@ -77,9 +78,7 @@ export function DrillRow(props: { id: string; name: string; title: ReactNode; en
         <th scope="row">
           <span className="pick">
             <button className="chevron" aria-expanded={open} aria-controls={open ? list : undefined} aria-label={`Entries of ${name}`} onClick={toggle}>
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                <path d="M7.5 5l5 5-5 5" />
-              </svg>
+              <Chevron size={16} />
             </button>
             <span>{title}</span>
           </span>
@@ -163,7 +162,9 @@ function Entries({ id: row, name, entries }: { id: string; name: string; entries
       <li key={inside ? `in ${key}` : key} className={[heads && "new-day", inside && "inside"].filter(Boolean).join(" ") || undefined}>
         {heads && (
           <span className="drill-day">
-            {date} <span className="muted">{formatDuration(dayTimes.get(day)!)}</span>
+            {date}
+            {/* The total of a single line is already beside it. */}
+            {stretches.filter((one) => one.day === day).length > 1 && <span className="day-sum">{formatDuration(dayTimes.get(day)!)}</span>}
           </span>
         )}
         <span className="drill-when">
@@ -182,15 +183,16 @@ function Entries({ id: row, name, entries }: { id: string; name: string; entries
         </span>
         {(about || own.length > 1) && !inside && (
           <span className="drill-what">
-            {about}
+            {about && <span>{about}</span>}
             {own.length > 1 && (
               <button
-                className="link"
+                className="count"
                 aria-expanded={isOpen}
                 aria-label={`${own.length} entries, ${date}, ${when}`}
                 onClick={() => setOpened(isOpen ? opened.filter((one) => one !== key) : [...opened, key])}
               >
                 {own.length} entries
+                <Chevron />
               </button>
             )}
           </span>
@@ -203,8 +205,9 @@ function Entries({ id: row, name, entries }: { id: string; name: string; entries
   return (
     <>
       {common && (
-        <p className="drill-what common">
-          <span className="muted">All of it:</span> {common}
+        <p className="drill-what common muted">
+          <span className="unseen">All of it: </span>
+          {common}
         </p>
       )}
       {picking && ids.length > 1 && (

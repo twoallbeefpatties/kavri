@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TimeEntry } from "@kavri/core";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { checkPassword, hashPassword, Throttle } from "../src/access.js";
 import { buildApp } from "../src/app.js";
 import { migrations, Store } from "../src/store.js";
@@ -439,9 +439,11 @@ describe("managing people", () => {
   it("deletes someone and everything of theirs, once their account is off, and nobody else's", async () => {
     // In a file, so that every table can be read afterwards.
     const folder = mkdtempSync(join(tmpdir(), "kavri-delete-"));
+    // Runs after the store is closed. Windows deletes no file that is still open.
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
     await app.close();
     store.close();
-    store = new Store(join(folder, "kavri.sqlite"));
+    store = new Store(join(folder, "kavri.sqlite"), { key: "a".repeat(64) });
     app = await buildApp({ store, now: () => now });
     const { zach, zachId, ada, sam } = await three();
     const project = (await call("POST", "/projects", zach, { name: "Site", repos: ["github.com/owner/repo"], needsReview: true })).json().id;
@@ -475,9 +477,8 @@ describe("managing people", () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'audit_log'").all();
     const holding = tables.filter(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(sam.id) || JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()).includes(device));
     db.close();
-    rmSync(folder, { recursive: true });
     expect(holding).toEqual([]);
-        expect(store.eventsBetween(sam.id, 0, now)).toEqual([]);
+    expect(store.eventsBetween(sam.id, 0, now)).toEqual([]);
     expect(store.entriesBetween(sam.id, 0, now)).toEqual([]);
     expect(await reviewed(ada.session)).toEqual(before);
     const left = (await call("GET", "/reviews?from=2026-01-05&to=2026-01-05", zach)).json().reviews;
@@ -514,41 +515,63 @@ it("lets people in when made-up emails fill the memory for wrong passwords", () 
   expect(throttle.allow("guessed", 0)).toBe(false);
 });
 
-describe("connecting a device with a link", () => {
-  const ask = async (who: Record<string, string>) => (await call("POST", "/devices/code", who, { name: " laptop " })).json().code as string;
-  const use = (value: string) => call("POST", "/auth/device", {}, { code: value });
+describe("connecting a device by signing in", () => {
+  const ask = async (name = " laptop ") => (await call("POST", "/auth/requests", {}, { name })).json() as { secret: string; code: string; expiresAt: number };
+  const take = (secret: string) => call("POST", "/auth/requests/token", {}, { secret });
+  const answer = (who: Record<string, string>, value: string, body: object) => call("POST", `/devices/requests/${value}`, who, body);
 
-  it("adds the device for whoever asked, once", async () => {
+  it("adds the device for whoever allows it, and gives its token once", async () => {
     const zach = await setUp();
     const sam = await invite(zach);
-    const waiting = await ask(sam.session);
+    const { secret, code: shown } = await ask();
+    expect(shown).toMatch(/^[B-Z]{4}-[B-Z]{4}$/);
+    expect((await take(secret)).json()).toEqual({ status: "waiting" });
+    expect((await call("GET", `/devices/requests/${shown}`, sam.session)).json()).toEqual({ name: "laptop" });
+    expect((await answer(sam.session, shown.toLowerCase().replace("-", ""), { allow: true, name: "work laptop" })).statusCode).toBe(200);
+    // Nobody else can answer it now, and nothing is added before the device asks.
+    expect(code(await answer(zach, shown, { allow: true }))).toEqual([404, "request_ended"]);
     expect((await call("GET", "/devices", sam.session)).json().devices).toEqual([]);
-    const reply = await use(waiting);
-    expect(reply.json()).toMatchObject({ name: "laptop" });
-    expect((await call("GET", "/timer-tasks", { authorization: `Bearer ${reply.json().token}` })).statusCode).toBe(200);
-    expect((await call("GET", "/devices", sam.session)).json().devices).toMatchObject([{ name: "laptop" }]);
+
+    const reply = (await take(secret)).json();
+    expect(reply).toMatchObject({ status: "allowed", name: "work laptop" });
+    expect((await call("GET", "/timer-tasks", { authorization: `Bearer ${reply.token}` })).statusCode).toBe(200);
+    expect((await call("GET", "/devices", sam.session)).json().devices).toMatchObject([{ name: "work laptop" }]);
     expect((await call("GET", "/devices", zach)).json().devices).toEqual([]);
-    expect(code(await use(waiting))).toEqual([401, "bad_code"]);
+    expect(code(await take(secret))).toEqual([401, "request_ended"]);
   });
 
-  it("ends after 5 minutes, with a newer code, and with the account", async () => {
+  it("gives nothing for a refusal, after 10 minutes, for the code alone, or once the account is off", async () => {
     const zach = await setUp();
     const sam = await invite(zach);
-    const late = await ask(sam.session);
-    now += 5 * MIN;
-    expect(code(await use(late))).toEqual([401, "bad_code"]);
-    const [first, second] = [await ask(sam.session), await ask(sam.session)];
-    expect(code(await use(first))).toEqual([401, "bad_code"]);
+    const refused = await ask();
+    await answer(sam.session, refused.code, { allow: false });
+    expect((await take(refused.secret)).json()).toEqual({ status: "refused" });
+
+    const late = await ask();
+    await answer(sam.session, late.code, { allow: true });
+    now += 10 * MIN;
+    expect(code(await take(late.secret))).toEqual([401, "request_ended"]);
+    expect(code(await take(late.code))).toEqual([401, "request_ended"]);
+
+    const off = await ask();
+    await answer(sam.session, off.code, { allow: true });
     await call("PUT", `/people/${sam.id}`, zach, { disabled: true });
-    expect(code(await use(second))).toEqual([401, "bad_code"]);
-    expect(code(await use("made up"))).toEqual([401, "bad_code"]);
+    expect(code(await take(off.secret))).toEqual([401, "request_ended"]);
   });
 
-  it("only a signed-in person can ask for one", async () => {
+  it("only a signed-in person can look at one or answer it, and not by guessing", async () => {
     const zach = await setUp();
     const { token } = (await call("POST", "/devices", zach, { name: "x" })).json();
-    expect((await call("POST", "/devices/code", {}, { name: "x" })).statusCode).toBe(401);
-    expect((await call("POST", "/devices/code", { authorization: `Bearer ${token}` }, { name: "x" })).statusCode).toBe(403);
+    const { code: shown, secret } = await ask();
+    const device = { authorization: `Bearer ${token}` };
+    for (const [who, status] of [[{}, 401], [device, 403]] as const) {
+      expect((await call("GET", `/devices/requests/${shown}`, who)).statusCode).toBe(status);
+      expect((await answer(who, shown, { allow: true })).statusCode).toBe(status);
+    }
+    expect((await take(secret)).json()).toEqual({ status: "waiting" });
+    let last = 404;
+    for (let i = 0; i < 30 && last === 404; i++) last = (await call("GET", "/devices/requests/BBBB-BBBB", zach)).statusCode;
+    expect(last).toBe(429);
   });
 });
 
@@ -582,8 +605,9 @@ it("devices are added and removed by the server's clock", async () => {
   const added = now;
 
   const own = (await call("POST", "/devices", sam.session, { name: "laptop" })).json().device.id as string;
-  const { code: once } = (await call("POST", "/devices/code", sam.session, { name: "desktop" })).json();
-  expect((await call("POST", "/auth/device", {}, { code: once })).statusCode).toBe(200);
+  const { secret, code: shown } = (await call("POST", "/auth/requests", {}, { name: "desktop" })).json();
+  await call("POST", `/devices/requests/${shown}`, sam.session, { allow: true });
+  expect((await call("POST", "/auth/requests/token", {}, { secret })).statusCode).toBe(200);
   const paired = store.listDevices().find(({ name }) => name === "desktop")!.id;
   expect([times(own), times(paired)]).toEqual([[[added, null]], [[added, null]]]);
 

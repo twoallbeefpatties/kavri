@@ -25,6 +25,7 @@ addEventListener("message", ({ data: { settings, server } }: MessageEvent<ToSett
   setText("server", server.url);
   setText("server-state", server.state);
   get("disconnect").hidden = !server.connected;
+  setText("connect", server.connected ? "Change server" : "Sign in");
 });
 
 for (const mode of modes) {
@@ -37,7 +38,6 @@ for (const key of ["fillLabel", "showTime", "recordCommits"] as const) {
   box.addEventListener("change", () => send({ type: "set", key, value: box.checked }));
 }
 onClick("skip", "kavri.chooseSkippedRepos");
-onClick("change-server", "kavri.changeServer");
 onClick("connect", "kavri.connect");
 onClick("disconnect", "kavri.disconnect");
 onClick("log", "kavri.showLog");

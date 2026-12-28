@@ -6,17 +6,80 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body class="popup">
-    <p id="state" role="status">Loading…</p>
-    <p id="detail" class="muted"></p>
-    <p id="problem" class="problem" hidden></p>
-    <p id="update" class="muted" hidden></p>
-    <div class="actions">
-      <button id="add" class="primary" hidden>Record this site…</button>
-      <button id="pause" hidden>Pause</button>
-      <button id="open" hidden>Open Kavri</button>
-      <button id="show-update" hidden>Show update</button>
-      <button id="settings">Settings</button>
-    </div>
+    <header>
+      <img src="icon-48.png" alt="" width="24" height="24" />
+      <h1>Kavri</h1>
+      <button id="settings" class="quiet icon" aria-label="Settings" title="Settings"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg></button>
+    </header>
+    <main>
+      <p id="problem" class="notice" role="status" hidden></p>
+
+      <section id="setup" class="card" hidden>
+        <strong class="big">Connect to your server</strong>
+        <p id="setup-text" class="muted"></p>
+        <button id="connect" class="primary">Connect</button>
+      </section>
+
+      <section id="now" class="card" hidden>
+        <p id="state" role="status"></p>
+        <div class="line"><strong id="label" class="big"></strong><span id="recorded" class="big"></span></div>
+        <p id="detail" class="muted"></p>
+        <div class="row">
+          <button id="add" class="primary" hidden>Record this site…</button>
+          <button id="resume" class="primary" hidden>Resume</button>
+          <button id="pause" aria-expanded="false" aria-controls="lengths" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path d="M7 5v10M13 5v10"/></svg> Pause</button>
+          <button id="open-timer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path class="solid" d="M7 5l8 5-8 5z"/></svg> Start timer</button>
+        </div>
+        <div id="lengths" class="row" role="group" aria-label="Pause for" hidden>
+          <button data-minutes="15">15 min</button>
+          <button data-minutes="60">1 hour</button>
+          <button data-minutes="">Until I resume</button>
+        </div>
+      </section>
+
+      <section id="running" class="card on" hidden>
+        <p class="ink">Timer running</p>
+        <div id="clock" role="timer"></div>
+        <div><strong id="running-name"></strong><p id="running-detail" class="muted"></p></div>
+        <button id="stop" class="primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path class="solid" d="M6 6h8v8H6z"/></svg> Stop timer</button>
+      </section>
+
+      <form id="timer" class="card" hidden>
+        <div class="line"><strong class="big">Start a timer</strong><button id="cancel" type="button" class="quiet">Cancel</button></div>
+        <label>Working on <input id="work" maxlength="500" autocomplete="off" required /></label>
+        <label id="task-field">Task <select id="task"></select></label>
+        <p id="suggested" class="muted" hidden></p>
+        <button class="primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path class="solid" d="M7 5l8 5-8 5z"/></svg> Start timer</button>
+      </form>
+
+      <section id="gap" class="card" hidden>
+        <p id="gap-text"></p>
+        <div class="row">
+          <button data-choice="same">Same</button>
+          <button data-choice="call">A call</button>
+          <button id="gap-other" aria-expanded="false" aria-controls="other">Other…</button>
+          <button data-choice="leave" aria-label="No, leave it out">No</button>
+        </div>
+        <form id="other" class="row" hidden>
+          <input id="other-text" aria-label="What it was" placeholder="What was it?" maxlength="500" autocomplete="off" required />
+          <button>Add</button>
+        </form>
+      </section>
+
+      <section id="today" hidden>
+        <h2><span>Today</span><span id="total"></span></h2>
+        <ul id="lines"></ul>
+      </section>
+    </main>
+    <footer id="foot" hidden>
+      <form id="note" class="row">
+        <input id="note-text" aria-label="Add a note to your day" placeholder="Add a note" maxlength="2000" autocomplete="off" />
+        <button>Add</button>
+      </form>
+      <div class="line"><span id="said" class="ink" role="status"></span><button id="open" class="quiet">Open timesheet</button></div>
+      <p id="update" class="muted" hidden></p>
+      <button id="show-update" class="quiet" hidden>Show update</button>
+    </footer>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

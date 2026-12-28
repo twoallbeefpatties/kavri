@@ -171,8 +171,8 @@ function BackupState() {
             kept{count > 0 && ` (${count} now)`}.
             <span className="sub">
               {encrypted
-                ? "They are encrypted. Restoring one needs the backup password, so keep it somewhere other than this server."
-                : "They are not encrypted, so anyone who gets hold of one can read everyone's time, password hashes, and two-factor keys. Set KAVRI_BACKUP_PASSWORD on the server to change that."}
+                ? "They are encrypted. Restoring one needs the backup password, or KAVRI_SECRET_KEY without one, so keep it somewhere other than this server."
+                : "They are not encrypted, so anyone who gets hold of one can read everyone's time and password hashes. Set KAVRI_SECRET_KEY on the server to change that."}
             </span>
           </p>
           {!copy ? (

@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyBaseLogger } from "fastify";
@@ -6,6 +7,7 @@ import { buildApp } from "./app.js";
 import { cleanEmail, isEmail } from "./access.js";
 import { Daily, filesIn } from "./daily.js";
 import { BackupError, backUp, restore, tryRestore, useOldName, type Counts } from "./backup.js";
+import { WrongKey, type Keys } from "./secrets.js";
 import { Store } from "./store.js";
 
 const usage = `Usage:
@@ -23,11 +25,15 @@ const usage = `Usage:
   server restore <file>         Replace the database with a backup. "-" reads it. Stop the server first
   server check-backup [file]    Restore a backup into a temporary place, say what it holds, and delete that
                                 again. Without a file, checks the newest daily backup and its copy
+  server forget-secrets         For a lost KAVRI_SECRET_KEY: turns off everyone's two-factor, and removes GitHub
+                                tokens and calendar addresses, which cannot be read without it. Stop the server first
 
 Settings (environment variables):
   KAVRI_DB     Database file   (default ./data/kavri.sqlite)
   KAVRI_HOST   Listen address  (default 127.0.0.1, this computer only)
   KAVRI_PORT   Port            (default 4170)
+  KAVRI_SECRET_KEY       Encrypts the secrets in the database, and backups without a password of their own.
+                         At least 32 characters, such as from "openssl rand -hex 32". Keep a copy elsewhere
   KAVRI_BACKUPS          Folder for the daily backups (default "backups" next to the database)
   KAVRI_BACKUP_COPY      A second folder, on another disk or computer, that each one is copied to.
                          It must exist already
@@ -36,7 +42,7 @@ Settings (environment variables):
 
 async function main(args: string[]) {
   const [command, action, ...rest] = args;
-  if (command !== undefined && !["device", "user", "backup", "restore", "check-backup"].includes(command)) return fail(usage);
+  if (command !== undefined && !["device", "user", "backup", "restore", "check-backup", "forget-secrets"].includes(command)) return fail(usage);
 
   const port = Number(process.env.KAVRI_PORT ?? 4170);
   if (!Number.isInteger(port) || port < 0 || port > 65535) return fail("KAVRI_PORT must be a port number");
@@ -45,6 +51,11 @@ async function main(args: string[]) {
   if (!Number.isInteger(keep) || keep < 0) return fail("KAVRI_BACKUP_KEEP must be a whole number, or 0 for no daily backups");
   const password = process.env.KAVRI_BACKUP_PASSWORD || undefined;
   if (password && password.length < 12) return fail("KAVRI_BACKUP_PASSWORD must have at least 12 characters");
+
+  const secretKey = process.env.KAVRI_SECRET_KEY?.trim() || undefined;
+  if (secretKey && secretKey.length < 32) return fail('KAVRI_SECRET_KEY must have at least 32 characters. "openssl rand -hex 32" makes a good one');
+  // A key that only this computer has must not lock a backup, which is there for when this computer is gone.
+  const passwords = [password, secretKey].filter((value) => value !== undefined);
 
   // New files are readable by this user only. Has no effect on Windows.
   process.umask(0o077);
@@ -61,7 +72,7 @@ async function main(args: string[]) {
     const file = [action, ...rest].join(" ").trim();
     if (!file) return fail(usage);
     try {
-      await (command === "backup" ? makeBackup(path, file, password) : restoreBackup(path, file, password));
+      await (command === "backup" ? makeBackup(path, file, passwords[0]) : restoreBackup(path, file, passwords, secretKey));
     } catch (error) {
       const known = error instanceof BackupError || (error as NodeJS.ErrnoException).code !== undefined;
       if (!known) throw error;
@@ -73,9 +84,16 @@ async function main(args: string[]) {
   const copyTo = process.env.KAVRI_BACKUP_COPY ? resolve(process.env.KAVRI_BACKUP_COPY) : undefined;
   if (command === "check-backup") {
     const file = [action, ...rest].join(" ").trim();
-    return checkBackups(path, file ? [file] : [folder, ...(copyTo ? [copyTo] : [])].map(newestIn), password);
+    return checkBackups(path, file ? [file] : [folder, ...(copyTo ? [copyTo] : [])].map(newestIn), passwords, keysFor(path, secretKey));
   }
-  const store = new Store(path);
+  if (command === "forget-secrets") return forgetSecrets(path, keysFor(path, secretKey));
+  let store: Store;
+  try {
+    store = new Store(path, { ...keysFor(path, secretKey), make: () => makeKey(path), change: command === undefined });
+  } catch (error) {
+    if (!(error instanceof WrongKey)) throw error;
+    return fail(`${error.message} Set KAVRI_SECRET_KEY to the right one. If it is lost, see "server forget-secrets".`);
+  }
 
   if (command !== undefined) {
     try {
@@ -100,12 +118,13 @@ async function main(args: string[]) {
     folder,
     copyTo,
     keep,
-    password,
+    password: passwords[0],
     log: { info: (message) => log?.info(message), error: (error, message) => log?.error(error, message) },
   });
   const app = await buildApp({ store, logger: true, version, backups: () => daily.status(), ...(existsSync(webRoot) ? { webRoot } : {}) });
   log = app.log;
-  if (keep > 0 && !password) log.warn("The daily backups are not encrypted. They hold everyone's time, password hashes, and two-factor keys. Set KAVRI_BACKUP_PASSWORD to encrypt them");
+  if (!secretKey) log.warn(`KAVRI_SECRET_KEY is not set, so the key for the secrets in the database is in ${keyFile(path)}, right next to it. Set one, and keep a copy elsewhere`);
+  if (keep > 0 && passwords.length === 0) log.warn("The daily backups are not encrypted. They hold everyone's time and password hashes. Set KAVRI_SECRET_KEY or KAVRI_BACKUP_PASSWORD to encrypt them");
   app.addHook("onClose", async () => {
     await daily.stop();
     store.close();
@@ -129,7 +148,7 @@ async function makeBackup(path: string, file: string, password?: string) {
   const counts = await backUp(path, file === "-" ? process.stdout : resolve(file), password);
   console.error(
     `Backed up ${summary(counts)}. ` +
-      (password ? "It is encrypted with KAVRI_BACKUP_PASSWORD." : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
+      (password ? `It is encrypted with ${process.env.KAVRI_BACKUP_PASSWORD ? "KAVRI_BACKUP_PASSWORD" : "KAVRI_SECRET_KEY"}.` : "It is not encrypted and holds everyone's time, so keep it somewhere private."),
   );
 }
 
@@ -144,33 +163,70 @@ function newestIn(folder: string): string {
 }
 
 /** Every one is tried, even after one fails. */
-async function checkBackups(path: string, files: string[], password?: string) {
+async function checkBackups(path: string, files: string[], passwords: string[], keys: Keys) {
   for (const file of files) {
     try {
       if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server check-backup - < kavri-backup.sqlite");
       if (file !== "-" && (!existsSync(file) || statSync(file).isDirectory())) throw new BackupError("There is no backup here.");
       const from = file === "-" ? process.stdin : createReadStream(resolve(file));
-      const { counts, newest } = await tryRestore(path, from, new Date(), password, (copy) => new Store(copy).close());
+      const { counts, newest } = await tryRestore(path, from, new Date(), passwords, (copy) => new Store(copy, keys).close());
       console.error(`${file}: can be restored. It holds ${summary(counts)}.${newest === null ? "" : ` The newest is from ${new Date(newest).toISOString().slice(0, 16).replace("T", " ")} UTC.`}`);
     } catch (error) {
-      const known = error instanceof BackupError || (error as NodeJS.ErrnoException).code !== undefined;
+      const known = error instanceof BackupError || error instanceof WrongKey || (error as NodeJS.ErrnoException).code !== undefined;
       if (!known) throw error;
       fail(`${file}: ${(error as Error).message}`);
     }
   }
 }
 
-async function restoreBackup(path: string, file: string, password?: string) {
+async function restoreBackup(path: string, file: string, passwords: string[], secretKey?: string) {
   if (file === "-" && process.stdin.isTTY) return fail("Send it a file, such as: server restore - < kavri-backup.sqlite");
-  const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date(), password);
+  const { counts, kept } = await restore(path, file === "-" ? process.stdin : createReadStream(resolve(file)), new Date(), passwords);
   // Brings an older backup up to date now, rather than when the server starts.
   const store = new Store(path);
   store.audit.add({ via: "command", area: "server", action: "restored", detail: "Anything after the backup is gone, from this log too" }, Date.now());
   store.close();
+  let fits = true;
+  try {
+    new Store(path, keysFor(path, secretKey)).close();
+  } catch (error) {
+    if (!(error instanceof WrongKey)) throw error;
+    fits = false;
+  }
   console.error(
     `Restored ${summary(counts)}.${kept ? `\nThe database from before is at ${kept}` : ""}\n` +
-      "Everyone has to sign in again. Passwords, and devices you stopped since the backup, are back as they were, so check them.",
+      "Everyone has to sign in again. Passwords, and devices you stopped since the backup, are back as they were, so check them." +
+      (fits ? "" : '\nIts secrets were encrypted with another key. Set KAVRI_SECRET_KEY to that one before you start the server. If it is lost, see "server forget-secrets".'),
   );
+}
+
+/** For a server without KAVRI_SECRET_KEY. Backups never have it. */
+const keyFile = (path: string) => `${path}.key`;
+
+function keysFor(path: string, key: string | undefined): Keys {
+  return { key, made: existsSync(keyFile(path)) ? readFileSync(keyFile(path), "utf8").trim() || undefined : undefined };
+}
+
+function makeKey(path: string): string {
+  const key = randomBytes(32).toString("hex");
+  writeFileSync(keyFile(path), `${key}\n`, { mode: 0o600, flag: "wx", flush: true });
+  return key;
+}
+
+function forgetSecrets(path: string, keys: Keys) {
+  if (!existsSync(path)) return fail(`There is no database at ${path}`);
+  if (keys.key ?? keys.made) {
+    try {
+      new Store(path, keys).close();
+      return fail("The key fits, so nothing has to be forgotten. Nothing was changed.");
+    } catch (error) {
+      if (!(error instanceof WrongKey)) throw error;
+    }
+  }
+  const store = new Store(path);
+  store.forgetSecrets(Date.now());
+  store.close();
+  console.log("Forgotten. Two-factor is off for everyone, and GitHub and calendars have to be connected again. Start the server now.");
 }
 
 /** What the command line does is in the audit log too, without a name, since anyone at the server can run it. */
