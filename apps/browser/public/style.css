@@ -84,6 +84,10 @@ kbd { padding: 0.2rem 0.55rem; border: 1px solid var(--edge); border-radius: 7px
 .popup h2 { display: flex; justify-content: space-between; padding: 0 0.25rem 0.25rem; }
 .popup li { padding-inline: 0.25rem; }
 .popup #total, .popup #recorded, .popup li > :last-child { font-variant-numeric: tabular-nums; }
+.popup li small, .popup #offer small { display: block; }
+.popup .card.line { display: flex; padding-block: 0.5rem; }
+/* With nothing in it, a row would still leave its gap. */
+.popup #now > .line:not(:has(> :not([hidden]))) { display: none; }
 .popup #open { margin-left: auto; }
 .popup #note button { flex: none; }
 .popup footer { display: grid; gap: 0.25rem; padding: 0.65rem 1rem; border-top: 1px solid var(--line); }

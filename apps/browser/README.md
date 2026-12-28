@@ -27,7 +27,7 @@ The server has to be updated before the extension.
 
 ## Choose sites
 
-Nothing is recorded until you add a site. Click the button on a page and choose **Record this site**, or type one in **Settings**. Your browser asks you to allow each one.
+Nothing is recorded until you add a site. Click the button on a page and choose **Record…**, or type one in **Settings**. Your browser asks you to allow each one.
 
 - `github.com/acme` records only the repos of that owner. `github.com` records every repo you open there.
 - **The repo a page is in** uses the same name as VS Code, so both count for the same project. Pages that are not in a repo are left out. On a GitLab server, only pages inside a project count, not its first page.
@@ -39,7 +39,7 @@ The button shows a dot while it records, how long a timer has run, and **!** whe
 
 - Start and stop a timer, for a task or your own label. If the page's title or address has a task's key, such as `BOOK-12`, that task is suggested. The title is read only when you open the popup, and never sent.
 - Pause recording for a while, or until you resume.
-- See today's time, say what a gap was, and add a note.
+- See today's time by repo or task, say what a gap was, and add a note. An answer about a gap can be undone for 10 seconds, and is sent only after that.
 
 **Alt+Shift+K** opens it and **Alt+Shift+S** starts or stops a timer. You can change both in your browser. The settings also turn off recording by itself, questions about gaps, and task suggestions.
 

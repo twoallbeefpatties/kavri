@@ -141,11 +141,22 @@ test("the popup runs timers for tasks, asks about gaps, and adds notes", async (
   };
   await expect(popup.locator("#total")).toHaveText(/\dm$/);
   if (!early) {
-    await expect(popup.locator("#gap")).toContainText("Was it work?");
+    await expect(popup.locator("#gap")).toContainText("More me/app?");
     await shot("gap");
-    await popup.getByRole("button", { name: "A call" }).click();
+    const marks = () => server.store.exportOf(server.me).marks.filter(({ kind }) => kind === "start").length;
+    const before = marks();
+    await popup.getByRole("button", { name: "Not work" }).click();
     await expect(popup.locator("#gap")).toBeHidden();
-    await expect(popup.locator("#lines")).toContainText("Call");
+    await popup.getByRole("button", { name: "Undo" }).click();
+    await expect(popup.locator("#gap")).toBeVisible();
+    await popup.getByRole("button", { name: "A call" }).click();
+    await expect(popup.locator("#undo")).toContainText("Call");
+    await shot("undo");
+    expect(marks()).toBe(before);
+    // It is sent once it can no longer be taken back.
+    await expect(popup.locator("#lines")).toContainText("Call", { timeout: 20_000 });
+    await expect(popup.locator("#undo")).toBeHidden();
+    await expect(popup.locator("#lines")).toContainText("2 stretches");
   }
 
   await popup.getByRole("button", { name: "Start timer" }).first().click();
@@ -165,4 +176,36 @@ test("the popup runs timers for tasks, asks about gaps, and adds notes", async (
   await expect(popup.getByText("Note added")).toBeVisible();
   await shot("quiet");
   expect(errors).toEqual([]);
+});
+
+test("the popup keeps what was typed when saving fails, and never offers to record Kavri", async ({ server, browser_ }) => {
+  const { context, id } = browser_;
+  await signIn(browser_, server);
+  /** The popup opens in a tab here, so it is told which page it was opened on. */
+  const popupOn = async (url: string) => {
+    const popup = await context.newPage();
+    await popup.setViewportSize({ width: 380, height: 600 });
+    await popup.addInitScript((url) => {
+      const { chrome } = globalThis as any;
+      chrome.tabs.query = async () => [{ url, title: "" }];
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = async (message: any) => (message.type === "note" ? { ...(await send({ type: "view" })), error: "Something went wrong. Try again." } : send(message));
+    }, url);
+    await popup.goto(`chrome-extension://${id}/popup.html`);
+    await expect(popup.locator("#now")).toBeVisible();
+    return popup;
+  };
+  const other = await popupOn("https://docs.example.com/private");
+  await expect(other.locator("#site")).toHaveText("docs.example.com");
+  await expect(other.getByRole("button", { name: "Record…" })).toBeVisible();
+  if (process.env.SHOT_DIR) await other.screenshot({ path: `${process.env.SHOT_DIR}/popup-offer.png` });
+  await other.getByLabel("Add a note to your day").fill("Long thought");
+  await other.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(other.getByText("Something went wrong")).toBeVisible();
+  await expect(other.getByLabel("Add a note to your day")).toHaveValue("Long thought");
+
+  const own = await popupOn(`${server.url}/#timesheet`);
+  await expect(own.getByText("This is your Kavri server.")).toBeVisible();
+  await expect(own.getByRole("button", { name: "Record…" })).toBeHidden();
+  await expect(own.getByRole("button", { name: "Start timer" }).first()).toBeVisible();
 });

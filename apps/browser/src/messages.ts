@@ -1,4 +1,5 @@
 import type { GapChoice, TimerTask, Update, WorkContext } from "@kavri/core";
+import type { Group } from "./today.js";
 import type { Problem } from "./storage.js";
 import type { Site } from "./sites.js";
 
@@ -13,12 +14,13 @@ export type Ask =
   | { type: "start"; label: string; taskId?: string }
   | { type: "note"; text: string }
   | { type: "gap"; start: number; choice: GapChoice; label?: string }
+  | { type: "undoGap"; start: number }
   | { type: "switch"; key: Switch; on: boolean }
   | { type: "add"; site: Site }
   | { type: "remove"; site: Site };
 
 export interface Today {
-  lines: { label: string; start: number; length: number }[];
+  groups: Group[];
   /** Without the timer that runs. */
   total: number;
   dayStart: number;
@@ -42,6 +44,8 @@ export interface View {
   today?: Today;
   tasks: TimerTask[];
   gap?: { start: number; end: number; away: boolean; label: string };
+  /** The last answer about a gap, while it can be taken back. */
+  undo?: { start: number; end: number; label?: string; until: number } | undefined;
   waiting: number;
   refused: number;
   problem?: Problem;

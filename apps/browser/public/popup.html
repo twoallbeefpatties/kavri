@@ -23,9 +23,9 @@
       <section id="now" class="card" hidden>
         <p id="state" role="status"></p>
         <div class="line"><strong id="label" class="big"></strong><span id="recorded" class="big"></span></div>
+        <div id="offer" class="line" hidden><span><strong id="site"></strong><small>Not recorded</small></span><button id="add">Record…</button></div>
         <p id="detail" class="muted"></p>
         <div class="row">
-          <button id="add" class="primary" hidden>Record this site…</button>
           <button id="resume" class="primary" hidden>Resume</button>
           <button id="pause" aria-expanded="false" aria-controls="lengths" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path d="M7 5v10M13 5v10"/></svg> Pause</button>
           <button id="open-timer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path class="solid" d="M7 5l8 5-8 5z"/></svg> Start timer</button>
@@ -52,13 +52,15 @@
         <button class="primary"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path class="solid" d="M7 5l8 5-8 5z"/></svg> Start timer</button>
       </form>
 
+      <section id="undo" class="card line" hidden><span id="undo-text" role="status"></span><button id="undo-gap">Undo</button></section>
+
       <section id="gap" class="card" hidden>
         <p id="gap-text"></p>
         <div class="row">
-          <button data-choice="same">Same</button>
+          <button data-choice="same">Yes</button>
           <button data-choice="call">A call</button>
           <button id="gap-other" aria-expanded="false" aria-controls="other">Other…</button>
-          <button data-choice="leave" aria-label="No, leave it out">No</button>
+          <button data-choice="leave">Not work</button>
         </div>
         <form id="other" class="row" hidden>
           <input id="other-text" aria-label="What it was" placeholder="What was it?" maxlength="500" autocomplete="off" required />

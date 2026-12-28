@@ -42,6 +42,11 @@ export function suggestSite(address: string): string | undefined {
   return repo ? repo.split("/").slice(0, 2).join("/") : site.host;
 }
 
+/** Whether a page is one of Kavri's own, which is not work to record. */
+export function isServer(address: string | undefined, server: string | undefined): boolean {
+  return address !== undefined && server !== undefined && URL.canParse(address) && new URL(address).origin === new URL(server).origin;
+}
+
 /** Sites known to hold repos. For any other, such as a company's own GitLab, the person says so. */
 export const holdsRepos = (host: string) => REPO_HOSTS.has(host);
 

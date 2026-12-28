@@ -1,19 +1,21 @@
 import { clock, formatDuration, openTasks, shortKey } from "@kavri/core";
 import { get, say } from "./dom.js";
 import { ask, type Answer, type Ask, type View } from "./messages.js";
-import { labelOf, suggestSite, suggestTask } from "./sites.js";
+import { isServer, labelOf, suggestSite, suggestTask } from "./sites.js";
 
 const CLOCK_WARNING_MS = 2 * 60_000;
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const MOST_LINES = 3;
+const MOST_GROUPS = 3;
 
 // Clicking the button lets Kavri see this one page, until the tab goes elsewhere. It is only used here, and never sent.
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-const suggestion = tab?.url === undefined ? undefined : suggestSite(tab.url);
 const work = get<HTMLInputElement>("work");
 const task = get<HTMLSelectElement>("task");
 let view: View;
 let choosing = false;
+
+/** What could be recorded here. Kavri's own pages are not work. */
+const suggestionFor = (server: string | undefined) => (tab?.url === undefined || isServer(tab.url, server) ? undefined : suggestSite(tab.url));
 
 function problemOf({ problem, clockAhead, refused, waiting }: View): string | undefined {
   if (problem === "unauthorized") return "The server no longer accepts this browser. Sign in again.";
@@ -24,10 +26,12 @@ function problemOf({ problem, clockAhead, refused, waiting }: View): string | un
 
 function draw(next: View) {
   view = next;
-  const { paused, pausedUntil, label, recordedFor, sites, server, manual, running, gap, today, update, problem } = view;
+  const { paused, pausedUntil, label, recordedFor, sites, server, manual, running, gap, undo, today, update, problem } = view;
   const connected = server !== undefined && problem !== "unauthorized";
   const chosen = labelOf(tab?.url, sites) !== undefined;
   const recording = label !== undefined && !manual;
+  const suggestion = suggestionFor(server);
+  const offers = !paused && !manual && !recording && !chosen && suggestion !== undefined;
   say("problem", server ? problemOf(view) : undefined);
 
   get("setup").hidden = connected;
@@ -37,9 +41,11 @@ function draw(next: View) {
   get("running").hidden = !running;
   get("timer").hidden = !connected || !choosing || !!running;
   get("now").hidden = !connected || choosing || !!running;
-  say("state", paused ? `Paused${pausedUntil ? ` until ${time.format(pausedUntil)}` : ""}` : recording ? "Recording" : manual ? "Timers only" : "Not recording this page");
+  say("state", offers ? undefined : paused ? `Paused${pausedUntil ? ` until ${time.format(pausedUntil)}` : ""}` : recording ? "Recording" : manual ? "Timers only" : "Not recording this page");
   get("state").className = paused ? "waiting" : recording ? "ink dot" : "muted";
-  say("label", paused || manual ? undefined : recording ? shortKey(label) : chosen ? undefined : suggestion);
+  say("label", paused || manual ? undefined : recording ? shortKey(label) : undefined);
+  get("offer").hidden = !offers;
+  say("site", suggestion);
   say("recorded", recording && !paused && recordedFor !== undefined ? formatDuration(recordedFor) : undefined);
   say(
     "detail",
@@ -49,13 +55,15 @@ function draw(next: View) {
         ? undefined
         : chosen
           ? "It starts once you use the page."
-          : suggestion === undefined
-            ? "Not a website."
-            : "Kavri would send the repo or the site's name. Never the address, title, or page.",
+          : offers
+            ? undefined
+            : isServer(tab?.url, server)
+              ? "This is your Kavri server."
+              : "Not a website.",
   );
-  get("add").hidden = paused || manual || chosen || suggestion === undefined;
+  get("open-timer").classList.toggle("primary", !paused && !recording);
   get("resume").hidden = !paused;
-  get("pause").hidden = paused || manual || sites.length === 0 || !get("add").hidden;
+  get("pause").hidden = paused || manual || sites.length === 0 || offers;
   if (get("pause").hidden) openLengths(false);
 
   if (running) {
@@ -64,17 +72,18 @@ function draw(next: View) {
   }
   get("gap").hidden = !connected || !gap || choosing;
   if (gap) {
-    say("gap-text", `${gap.away ? "Away" : "Nothing recorded"} ${time.formatRange(gap.start, gap.end)}. Was it work?`);
-    document.querySelector<HTMLElement>("[data-choice=same]")!.title = shortKey(gap.label);
+    say("gap-text", `${gap.away ? "Away" : "Nothing recorded"} ${time.formatRange(gap.start, gap.end)} (${formatDuration(gap.end - gap.start)}). More ${shortKey(gap.label)}?`);
   }
+  get("undo").hidden = !connected || !undo || choosing;
+  if (undo) say("undo-text", `${time.formatRange(undo.start, undo.end)}: ${undo.label === undefined ? "not work" : shortKey(undo.label)}`);
   get("today").hidden = !connected || !today || choosing;
   get("lines").replaceChildren(
-    ...(today?.lines ?? []).slice(0, MOST_LINES).map(({ label, start, length }) => {
+    ...(today?.groups ?? []).slice(0, MOST_GROUPS).map(({ label, task, start, end, length, count }) => {
       const [item, name, at, long] = [document.createElement("li"), document.createElement("span"), document.createElement("small"), document.createElement("span")];
-      name.textContent = shortKey(label);
-      at.textContent = time.format(start);
+      name.textContent = task ? `${task.key} ${task.name}` : shortKey(label);
+      at.textContent = [task && shortKey(label), count > 1 ? `${count} stretches` : time.formatRange(start, end)].filter(Boolean).join(", ");
       long.textContent = formatDuration(length);
-      name.append(" ", at);
+      name.append(at);
       item.append(name, long);
       return item;
     }),
@@ -87,7 +96,13 @@ function draw(next: View) {
 
 /** Only the numbers that move. */
 function tick() {
-  const { running, today } = view;
+  const { running, today, undo } = view;
+  // Too late to take back, so the answer is sent, and today has it.
+  if (undo && Date.now() >= undo.until) {
+    view = { ...view, undo: undefined };
+    get("undo").hidden = true;
+    void ask({ type: "refresh" }).then((answer) => draw(answer.view));
+  }
   if (running) say("clock", clock(Date.now() - running.start));
   if (today) say("total", formatDuration(today.total + (running ? Math.max(0, Date.now() - Math.max(running.start, today.dayStart)) : 0)));
 }
@@ -125,7 +140,7 @@ get("settings").onclick = get("connect").onclick = () => {
   void chrome.runtime.openOptionsPage().then(() => window.close());
 };
 // The browser closes this popup when it asks for access, so sites are added on the settings page.
-get("add").onclick = () => openPage(`options.html#${encodeURIComponent(suggestion!)}`);
+get("add").onclick = () => openPage(`options.html#${encodeURIComponent(suggestionFor(view.server)!)}`);
 get("open").onclick = () => openPage(`${view.server}/#timesheet`);
 get("show-update").onclick = () => openPage(view.update!.url);
 get("pause").onclick = () => openLengths(get("lengths").hidden === true);
@@ -141,8 +156,9 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-minutes
   button.onclick = () => void send({ type: "pause", ...(minutes > 0 && { minutes }) });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-choice]")) {
-  button.onclick = () => view.gap && void send({ type: "gap", start: view.gap.start, choice: button.dataset.choice as "same" | "call" | "leave" }, button.dataset.choice === "leave" ? "Left out" : "Added");
+  button.onclick = () => view.gap && void send({ type: "gap", start: view.gap.start, choice: button.dataset.choice as "same" | "call" | "leave" });
 }
+get("undo-gap").onclick = () => view.undo && void send({ type: "undoGap", start: view.undo.start });
 get("gap-other").onclick = () => {
   const open = get("other").hidden === true;
   get("other").hidden = !open;
@@ -161,8 +177,11 @@ function onSubmit(id: string, work: () => Promise<unknown>) {
   });
 }
 onSubmit("other", async () => {
-  if (view.gap) await send({ type: "gap", start: view.gap.start, choice: "other", label: get<HTMLInputElement>("other-text").value }, "Added");
+  const text = get<HTMLInputElement>("other-text");
+  if (!view.gap || (await send({ type: "gap", start: view.gap.start, choice: "other", label: text.value })).error) return;
+  text.value = "";
   get("other").hidden = true;
+  get("gap-other").ariaExpanded = "false";
 });
 onSubmit("timer", async () => {
   const here = labelOf(tab?.url, view.sites);
@@ -175,8 +194,9 @@ onSubmit("timer", async () => {
 onSubmit("note", async () => {
   const text = get<HTMLInputElement>("note-text");
   if (!text.value.trim()) return;
-  await send({ type: "note", text: text.value }, "Note added");
-  text.value = "";
+  const { error } = await send({ type: "note", text: text.value }, "Note added");
+  // What was typed stays, to try again.
+  if (!error) text.value = "";
 });
 
 draw((await ask({ type: "view" })).view);

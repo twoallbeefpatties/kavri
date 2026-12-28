@@ -18,10 +18,12 @@ import {
   type Tracker,
   type UploadResult,
 } from "@kavri/core";
+import { hold, release, takeBack } from "./gaps.js";
 import { lastInput } from "./last-input.js";
 import type { Answer, Ask, View } from "./messages.js";
 import { labelOf, nameOf, type Site } from "./sites.js";
 import { Storage, type Saved } from "./storage.js";
+import { groupLines } from "./today.js";
 import { seal, unseal } from "./vault.js";
 import { act, endWatch, isPaused, newWatched, watch, type WatchOptions, type Watching } from "./watch.js";
 
@@ -108,6 +110,7 @@ async function openServer(): Promise<{ url: string; token: string } | undefined>
 }
 
 async function send() {
+  await storage.change((saved) => release(saved, Date.now()));
   const server = await openServer();
   if (!server) return;
   const { askedAt } = await storage.read();
@@ -221,6 +224,12 @@ async function gapNow({ asksGaps, manual, watched }: Saved): Promise<Gap | undef
   return asksGaps && !manual && today ? lastGap(today.review, today.day, watched.tracker.settled ?? []) : undefined;
 }
 
+/** What came before a gap, by its task if it has one. */
+async function nameOfWork({ before }: Gap): Promise<string> {
+  const task = taskName((await session())[TODAY]?.tasks ?? [], before.taskId);
+  return task ? `${task.key} ${task.name}` : before.context.key;
+}
+
 const MAX_LABEL = 500;
 /** What to count, for a task, for the repo in front, or with a label of the person's own. */
 function workOf(label: string, front: string | undefined, task: TimerTask | undefined) {
@@ -277,18 +286,32 @@ async function answer(message: Ask): Promise<string | undefined> {
       return void upload();
     }
     case "gap": {
-      const gap = await gapNow(await storage.read());
-      // Another click was first.
-      if (gap?.start !== message.start) return undefined;
       const other = contextFrom((message.label ?? "").slice(0, MAX_LABEL), undefined);
       if (message.choice === "other" && !other) return "Say what it was.";
-      const { context, taskId } = gap.before;
-      await doWith((tracker) => {
-        tracker.settle({ start: gap.start, end: gap.end });
-        if (message.choice === "same") tracker.add(gap, context, taskId);
-        else if (message.choice !== "leave") tracker.add(gap, message.choice === "call" ? { key: "Call" } : other!);
+      let found = false;
+      await storage.change(async (saved) => {
+        const gap = await gapNow(saved);
+        // Another click was first.
+        if (gap?.start !== message.start) return;
+        found = true;
+        const { start, end, before } = gap;
+        const work = { same: before.context, call: { key: "Call" }, other, leave: undefined }[message.choice];
+        const done = act(saved.watched, Date.now(), optionsFor(saved), (tracker) => {
+          tracker.settle({ start, end });
+          if (work) tracker.add(gap, work, message.choice === "same" ? before.taskId : undefined);
+        });
+        return hold(saved, done, { start, end }, message.choice === "same" ? await nameOfWork(gap) : work?.key, Date.now());
       });
-      return void (await refresh());
+      return found ? void upload() : "That gap was already answered.";
+    }
+    case "undoGap": {
+      let undone = false;
+      await storage.change((saved) => {
+        const change = takeBack(saved, message.start);
+        undone = change !== undefined;
+        return change;
+      });
+      return undone ? undefined : "It was already saved. You can change it on the timesheet.";
     }
     case "switch":
       if (message.key === "manual" && message.on) {
@@ -308,7 +331,7 @@ async function answer(message: Ask): Promise<string | undefined> {
 
 async function view(): Promise<View> {
   const saved = await storage.read();
-  const { server, sites, watched, events, marks, refused, problem, clockAhead, serverRelease, manual, asksGaps, suggestsTasks } = saved;
+  const { server, sites, watched, events, marks, held, refused, problem, clockAhead, serverRelease, manual, asksGaps, suggestsTasks } = saved;
   const { version, version_name = version } = chrome.runtime.getManifest();
   const update = updateFor("the extension", version_name, serverRelease);
   const { [SIGN_IN]: signingIn, [SIGN_IN_PROBLEM]: signInProblem, [TODAY]: found } = await session();
@@ -333,10 +356,11 @@ async function view(): Promise<View> {
     ...(running && {
       running: { context: running.context, start: running.start, ...(((task) => task && { task })(taskName(today?.tasks ?? [], running.taskId))) },
     }),
-    ...(day && { today: { lines: day.lines.map(({ context, start, length }) => ({ label: context.key, start, length })), total: day.total ?? 0, dayStart: day.dayStart } }),
+    ...(day && { today: { groups: groupLines(day.lines), total: day.total ?? 0, dayStart: day.dayStart } }),
     tasks: today?.tasks ?? [],
-    ...(gap && { gap: { start: gap.start, end: gap.end, away: gap.away, label: gap.before.context.key } }),
-    waiting: events.length + marks.length,
+    ...(gap && { gap: { start: gap.start, end: gap.end, away: gap.away, label: await nameOfWork(gap) } }),
+    ...(held && Date.now() < held.until && { undo: { ...held.gap, ...(held.label !== undefined && { label: held.label }), until: held.until } }),
+    waiting: events.length + marks.length + (held?.marks.length ?? 0),
     refused,
     ...(problem && { problem }),
     clockAhead,

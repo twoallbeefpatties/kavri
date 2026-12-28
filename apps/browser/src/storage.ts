@@ -1,4 +1,5 @@
 import type { NewEvent, NewMark, Queue } from "@kavri/core";
+import type { Held } from "./gaps.js";
 import type { Site } from "./sites.js";
 import type { Sealed } from "./vault.js";
 import { newWatched, type Watched } from "./watch.js";
@@ -17,6 +18,8 @@ export interface Saved {
   watched: Watched;
   events: NewEvent[];
   marks: NewMark[];
+  /** The last answer about a gap, while it can be taken back. */
+  held?: Held | undefined;
   /** How many records the server will never take. */
   refused: number;
   /** What the server last said about this person. Unknown until it answers. */
@@ -41,7 +44,7 @@ export interface Area {
 }
 
 /** What tells about the person's work. It is encrypted, and version 0.2 and older kept it as it is. */
-const PRIVATE = ["sites", "watched", "events", "marks"] as const;
+const PRIVATE = ["sites", "watched", "events", "marks", "held"] as const;
 
 /** `vault.ts`, or something simpler in tests. */
 export interface Vault {

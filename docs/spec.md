@@ -185,6 +185,8 @@ The server has to be updated before the extension, since an older one refuses a 
 - It never records private windows, and it puts no script in any page
 - A page counts while it is in front and the person used the computer in the last 2 minutes. The browser is asked how long ago that was, which is one number for the whole computer
 - It keeps its records until the server has them, reports breaks as VS Code does, and has its own pause. The button shows when it records and when it stopped working
+- An answer about a gap waits in the browser for 10 seconds, encrypted, so it can be undone. After that it is sent, and a device still only adds
+- It never offers to record the Kavri server itself
 - Adding a site changes time from then on only
 
 **When a device goes quiet**

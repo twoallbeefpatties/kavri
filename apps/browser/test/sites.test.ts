@@ -1,6 +1,6 @@
 import type { TimerTask } from "@kavri/core";
 import { describe, expect, it } from "vitest";
-import { labelOf, readSite, suggestSite, suggestTask, type Site } from "../src/sites.js";
+import { isServer, labelOf, readSite, suggestSite, suggestTask, type Site } from "../src/sites.js";
 
 const github: Site = { host: "github.com", path: "", repos: true };
 const docs: Site = { host: "docs.example.com", path: "", repos: false };
@@ -81,4 +81,14 @@ describe("suggesting a task", () => {
     expect(suggestTask("https://github.com/acme/site/tree/book-1-start", tasks)?.key).toBe("BOOK-1");
     expect(suggestTask("BOOK-123 and NOTEBOOK-1", tasks)).toBeUndefined();
   });
+});
+
+it("knows the pages of the Kavri server", () => {
+  const server = "https://time.example.com";
+  expect(isServer("https://time.example.com/#timesheet", server)).toBe(true);
+  expect(isServer("https://time.example.com.evil.net/", server)).toBe(false);
+  expect(isServer("https://example.com/", server)).toBe(false);
+  expect(isServer("not an address", server)).toBe(false);
+  expect(isServer(undefined, server)).toBe(false);
+  expect(isServer("https://time.example.com/", undefined)).toBe(false);
 });
