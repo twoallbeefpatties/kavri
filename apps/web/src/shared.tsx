@@ -249,7 +249,7 @@ export interface DayTime {
   toAccept?: number;
 }
 
-/** A bar for each day of a week. Time to accept lies on top, in the lighter color that Reports gives it. */
+/** A bar for each day of a week. Time to accept lies on top, striped as in Reports. */
 export function DayBars({ days }: { days: readonly DayTime[] }) {
   const most = Math.max(1, ...days.map(({ accepted, toAccept = 0 }) => accepted + toAccept));
   const textOf = ({ day, accepted, toAccept = 0 }: DayTime) =>

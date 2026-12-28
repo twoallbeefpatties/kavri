@@ -199,7 +199,7 @@ export function ReportsPage({ week = "" }: { week?: string }) {
       {review && (
         <>
           <div className="card figures">
-            <div className={kind === "week" && sum.total > 0 ? "with-chart" : undefined}>
+            <div className={kind === "week" && sum.total > 0 ? "main with-chart" : "main"}>
               <div>
                 <p>{who === "agent" ? "Agent time" : "Total time"}</p>
                 <strong className="big">{formatDuration(sum.total)}</strong>
@@ -220,6 +220,10 @@ export function ReportsPage({ week = "" }: { week?: string }) {
                 role="img"
                 aria-label={`${percent}% accepted`}
               >
+                <pattern id="to-accept" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect width="5" height="5" />
+                  <path d="M0 0v5" />
+                </pattern>
                 <circle cx="40" cy="40" r="33" pathLength="100" className="rest" />
                 {percent > 0 && (
                   <circle
@@ -247,12 +251,12 @@ export function ReportsPage({ week = "" }: { week?: string }) {
                 <dd>{formatDuration(sum.toReview)}</dd>
               </dl>
             </div>}
-            <div>
+            <div className="side">
               <p>Days with time</p>
               <strong className="big">{days.length}</strong>
             </div>
-            <div>
-              <p>Average on those days</p>
+            <div className="side">
+              <p>Average of those</p>
               <strong className="big">{formatDuration(days.length ? sum.total / days.length : 0)}</strong>
             </div>
             {sum.amount > 0 && (

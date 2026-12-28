@@ -92,6 +92,7 @@ Zach dropped the two-week trial on Dec 24, 2026. Whether automatic sessions are 
 - A list says only what differs. What most rows share gets a check, a dash, or one line above them, and only what is left to do gets a `badge` or the highlight color. Buttons repeated on every row look like buttons only on the row in use, but stay in sight for touch. `foldCommits` puts three or more commits in a row behind their number.
 - In the calendar, accepted time is filled and time to accept is a dashed outline. Never tell them apart by color alone.
 - `--page` lies behind, and `--surface` is what lies on it: cards, tables, fields, menus. `LIGHT_PAGE` and `DARK_PAGE` in `look.ts` must match `--page` when light and `--surface` when dark, since text colors are worked out from them.
+- Distances between things and corners come from `--gap-*` and `--round-*` in `style.css`, never a number of their own (`style.test.ts`). In charts, time to accept is striped (`--stripes`), not only lighter.
 - Help that a person can do without goes in a `Hint` (`ui.tsx`), beside a heading or label, never as a paragraph on the page. Warnings, state, what is shared or sent, and anything that cannot be undone stay in plain sight.
 - Keep `cssTarget` in `apps/web/vite.config.js`. Without it the build makes `light-dark()` follow the system and ignore the chosen theme.
 - Totals never count deleted time. Reports show accepted time and time to review side by side.
