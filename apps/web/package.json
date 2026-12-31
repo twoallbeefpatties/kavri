@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/figtree": "^6.0.0",
     "@kavri/core": "0.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
